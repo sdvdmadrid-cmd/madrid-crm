@@ -1,14 +1,43 @@
 import "server-only";
 
 import { getOpenAiClient } from "@/lib/openai-client";
+import { resolveLocalAi } from "@/lib/local-ai";
+import { ensureOllamaReady } from "@/lib/ollama-supervisor";
+import { externalAiFallbackAllowed } from "@/lib/ollama-policy";
 import { runAiCompletion } from "@/lib/ai-service";
 import { WORKSPACE_OPERATIONS_TOOLS } from "./tools/definitions.js";
 import { executeWorkspaceTool } from "./tools/execute.js";
-import { buildOperationsAgentSystemPrompt } from "./operations-prompt.js";
+import { localToolResultView, preferListedRecords } from "@/lib/local-ai-answer";
+import {
+  buildLocalOperationsPrompt,
+  buildOperationsAgentSystemPrompt,
+} from "./operations-prompt.js";
 
 export { shouldRunOperationsAgent } from "./operations-intent.js";
 
 const MAX_TOOL_TURNS = 8;
+const MINI_MODEL = process.env.OPENAI_MODEL_DEFAULT || "gpt-4.1-mini";
+const STRONG_MODEL = process.env.OPENAI_MODEL_STRONG || "gpt-4.1";
+
+function replyLanguage(message, fallback = "en") {
+  const text = String(message || "");
+  if (
+    /[áéíóúñ¿¡]/i.test(text) ||
+    /\b(hazme|muestrame|muéstrame|créame|creame|estimado|cotizaci[oó]n|presupuesto|factura|cliente|trabajo|agenda|nomina|nómina|sin pagar)\b/i.test(
+      text,
+    )
+  ) {
+    return "es";
+  }
+  if (/\b(zrób|faktura|klient|kosztorys|wynagrodzenie)\b/i.test(text)) return "pl";
+  return fallback === "es" || fallback === "pl" ? fallback : "en";
+}
+
+function isMissingModelError(err) {
+  const code = String(err?.code || err?.error?.code || "");
+  const msg = String(err?.message || "");
+  return code === "model_not_found" || /model .*does not exist|invalid model/i.test(msg);
+}
 
 /**
  * Run tool-calling operations agent. Returns { handled, answer, actions, summaries }.
@@ -22,17 +51,38 @@ export async function runOperationsAgent({
   context,
   language = "en",
 }) {
-  const client = getOpenAiClient();
+  const local = await resolveLocalAi();
+  let client = local?.client || null;
+  let model = local?.model || STRONG_MODEL;
+  let brain = local ? "local" : "openai";
+  let localRecoveryUsed = false;
+  if (!client && externalAiFallbackAllowed()) {
+    try {
+      client = getOpenAiClient();
+    } catch {
+      client = null;
+    }
+  }
   if (!client) {
+    const spokenNow = replyLanguage(message, language);
     return {
       handled: true,
-      answer: "AI is not configured. Set OPENAI_API_KEY to enable action mode.",
+      answer:
+        spokenNow === "es"
+          ? "El asistente local no está listo. No envié los datos de tu negocio fuera de esta computadora."
+          : "The local assistant is not ready. Business data was not sent off this computer.",
       actions: [],
       summaries: [],
+      source: "operations_agent_local",
     };
   }
+  const source = () => (brain === "local" ? "operations_agent_local" : "operations_agent");
 
-  const systemPrompt = buildOperationsAgentSystemPrompt({ context, language });
+  const spoken = replyLanguage(message, language);
+  const systemPrompt =
+    brain === "local"
+      ? buildLocalOperationsPrompt({ context, language: spoken })
+      : buildOperationsAgentSystemPrompt({ context, language: spoken });
   const historyMessages = (Array.isArray(history) ? history : [])
     .filter((m) => m && (m.role === "user" || m.role === "assistant") && m.content)
     .slice(-12)
@@ -53,17 +103,82 @@ export async function runOperationsAgent({
   let lastToolResults = [];
 
   for (let turn = 0; turn < MAX_TOOL_TURNS; turn += 1) {
-    const completion = await client.chat.completions.create(
-      {
-        model: process.env.OPENAI_MODEL_DEFAULT || "gpt-4.1-mini",
-        messages,
-        tools: WORKSPACE_OPERATIONS_TOOLS,
-        tool_choice: "auto",
-        temperature: 0.2,
-        max_tokens: 1200,
-      },
-      { timeout: Number(process.env.AI_REQUEST_TIMEOUT_MS || 18000) },
-    );
+    let completion;
+    const timeoutMs =
+      brain === "local"
+        ? 120000
+        : Math.max(Number(process.env.AI_REQUEST_TIMEOUT_MS || 0), 45000);
+    try {
+      completion = await client.chat.completions.create(
+        {
+          model,
+          messages,
+          tools:
+            brain === "local"
+              ? WORKSPACE_OPERATIONS_TOOLS.filter((tool) =>
+                  [
+                    "searchClients",
+                    "createClient",
+                    "searchJobs",
+                    "createJob",
+                    "searchEstimates",
+                    "createEstimate",
+                    "searchInvoices",
+                    "createInvoice",
+                    "searchAppointments",
+                    "createAppointment",
+                    "getOutstandingInvoices",
+                  ].includes(tool.function?.name),
+                )
+              : WORKSPACE_OPERATIONS_TOOLS,
+          tool_choice: "auto",
+          temperature: 0.2,
+          max_tokens: brain === "local" ? 900 : 1800,
+        },
+        { timeout: timeoutMs },
+      );
+    } catch (err) {
+      if (brain === "local" && !localRecoveryUsed) {
+        localRecoveryUsed = true;
+        try {
+          const recovered = await ensureOllamaReady();
+          if (recovered?.client) {
+            client = recovered.client;
+            model = recovered.model;
+            turn -= 1;
+            continue;
+          }
+        } catch {
+          /* Stay on the local path. */
+        }
+        if (externalAiFallbackAllowed()) {
+          try {
+            client = getOpenAiClient();
+            model = STRONG_MODEL;
+            brain = "openai";
+            turn -= 1;
+            continue;
+          } catch {
+            /* OpenAI is not configured. */
+          }
+        }
+      }
+      if (brain === "openai" && model !== MINI_MODEL && isMissingModelError(err)) {
+        model = MINI_MODEL;
+        turn -= 1;
+        continue;
+      }
+      return {
+        handled: true,
+        answer:
+          spoken === "es"
+            ? "No pude hablar con la IA en este momento. Inténtalo otra vez en un momento."
+            : "The AI service did not respond. Try again in a moment.",
+        actions: collectedActions,
+        summaries,
+        source: source(),
+      };
+    }
 
     const choice = completion.choices?.[0]?.message;
     if (!choice) break;
@@ -73,22 +188,31 @@ export async function runOperationsAgent({
     const toolCalls = choice.tool_calls || [];
     if (!toolCalls.length) {
       const answer = String(choice.content || "").trim();
+      const spokenAnswer =
+        brain === "local"
+          ? preferListedRecords(spoken, lastToolResults, answer)
+          : answer;
       return {
         handled: true,
-        answer: answer || formatFallbackAnswer(lastToolResults, summaries),
+        answer: spokenAnswer || formatFallbackAnswer(lastToolResults, summaries),
         actions: collectedActions,
         summaries,
-        source: "operations_agent",
+        source: source(),
       };
     }
 
     for (const call of toolCalls) {
       const name = call.function?.name || "";
       let args = {};
-      try {
-        args = JSON.parse(call.function?.arguments || "{}");
-      } catch {
-        args = {};
+      const rawArgs = call.function?.arguments;
+      if (rawArgs && typeof rawArgs === "object") {
+        args = rawArgs;
+      } else {
+        try {
+          args = JSON.parse(rawArgs || "{}");
+        } catch {
+          args = {};
+        }
       }
 
       let result;
@@ -99,20 +223,28 @@ export async function runOperationsAgent({
       }
 
       if (result?.requiresConfirmation) {
+        const preview = result.preview || result.message || "Confirm action";
+        const answer =
+          spoken === "es"
+            ? `${preview}. Pulsa **Aplicar plan** para hacerlo.`
+            : spoken === "pl"
+              ? `${preview}. Naciśnij **Zastosuj plan**, aby to wykonać.`
+              : result.message || `${preview}. Press **Apply plan** to confirm.`;
         return {
           handled: true,
-          answer: result.message || "Confirmation required.",
+          answer,
           requiresConfirmation: true,
           plan: {
             type: "ai_tool",
             toolName: name,
             args,
-            title: "Confirm action",
+            title: spoken === "es" ? "Confirmar acción" : "Confirm action",
+            steps: [preview],
             summaries: result.preview ? [result.preview] : [],
           },
           actions: [],
           summaries: result.preview ? [result.preview] : [],
-          source: "operations_agent",
+          source: source(),
         };
       }
 
@@ -136,7 +268,7 @@ export async function runOperationsAgent({
       messages.push({
         role: "tool",
         tool_call_id: call.id,
-        content: JSON.stringify(result).slice(0, 8000),
+        content: JSON.stringify(brain === "local" ? localToolResultView(result) : result).slice(0, 8000),
       });
     }
   }
@@ -163,7 +295,7 @@ export async function runOperationsAgent({
     answer: fallback.text || formatFallbackAnswer(lastToolResults, summaries),
     actions: collectedActions,
     summaries,
-    source: "operations_agent",
+    source: source(),
   };
 }
 

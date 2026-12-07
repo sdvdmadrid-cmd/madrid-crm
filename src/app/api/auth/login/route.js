@@ -1,4 +1,5 @@
 import { buildSessionCookie, clearLogoutGuardCookie, createSessionToken } from "@/lib/auth";
+import { clearLegacySessionCookieHeaders } from "@/lib/session-cookie";
 import {
   checkLoginRateLimit,
   clearLoginRateLimit,
@@ -170,6 +171,9 @@ export async function POST(request) {
 
     const headers = new Headers({ "Content-Type": "application/json" });
     headers.append("Set-Cookie", buildSessionCookie(token));
+    for (const cookie of clearLegacySessionCookieHeaders()) {
+      headers.append("Set-Cookie", cookie);
+    }
     headers.append("Set-Cookie", clearLogoutGuardCookie());
 
     return new Response(

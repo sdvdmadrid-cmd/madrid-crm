@@ -7,13 +7,13 @@ export const WORKSPACE_OPERATIONS_TOOLS = [
     type: "function",
     function: {
       name: "searchClients",
-      description: "Find clients by name, phone, email, or address.",
+      description:
+        "Find clients by name, phone, email, or address. Leave query empty to list the most recent clients. Do not put words like show, list, all, or mis into query.",
       parameters: {
         type: "object",
         properties: {
-          query: { type: "string", description: "Search text" },
+          query: { type: "string", description: "Name, phone, email, or address. Omit to list recent clients." },
         },
-        required: ["query"],
       },
     },
   },
@@ -21,11 +21,11 @@ export const WORKSPACE_OPERATIONS_TOOLS = [
     type: "function",
     function: {
       name: "searchJobs",
-      description: "Find jobs/projects by title or client name.",
+      description:
+        "Find jobs by title or client name. Leave query empty to list the most recent jobs.",
       parameters: {
         type: "object",
-        properties: { query: { type: "string" } },
-        required: ["query"],
+        properties: { query: { type: "string", description: "Title or client. Omit to list recent jobs." } },
       },
     },
   },
@@ -33,11 +33,11 @@ export const WORKSPACE_OPERATIONS_TOOLS = [
     type: "function",
     function: {
       name: "searchEstimates",
-      description: "Find estimates by client name or estimate number.",
+      description:
+        "Find estimates by client name or estimate number. Leave query empty to list the most recent estimates.",
       parameters: {
         type: "object",
-        properties: { query: { type: "string" } },
-        required: ["query"],
+        properties: { query: { type: "string", description: "Client or estimate number. Omit to list recent estimates." } },
       },
     },
   },
@@ -45,7 +45,8 @@ export const WORKSPACE_OPERATIONS_TOOLS = [
     type: "function",
     function: {
       name: "searchInvoices",
-      description: "Find invoices; use status unpaid for open balances.",
+      description:
+        "Find invoices. Use status unpaid for open balances and leave query empty unless the user named a client or invoice number.",
       parameters: {
         type: "object",
         properties: {
@@ -59,11 +60,11 @@ export const WORKSPACE_OPERATIONS_TOOLS = [
     type: "function",
     function: {
       name: "searchAppointments",
-      description: "Find calendar appointments by title, client, or date text.",
+      description:
+        "Find calendar appointments by title, client, or date. Leave query empty to list the latest appointments.",
       parameters: {
         type: "object",
-        properties: { query: { type: "string" } },
-        required: ["query"],
+        properties: { query: { type: "string", description: "Title, client, or date. Omit to list recent appointments." } },
       },
     },
   },

@@ -1,7 +1,8 @@
-# FieldBase / madrid-app — Supabase project config
+# FieldBase — Supabase local config
+# The hosted project in the dashboard is named fieldbaseapp.
 # Docs: https://supabase.com/docs/guides/cli/config
 
-project_id = "fhcbnupmdpphzdafmmgd"
+project_id = "fieldbase"
 
 [api]
 enabled = true

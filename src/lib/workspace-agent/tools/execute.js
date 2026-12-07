@@ -47,6 +47,7 @@ import {
   estimateRefInvoiceNumber,
   isMissingEstimateIdColumnError,
 } from "@/lib/contract-estimate-link";
+import { isBrowseQuery } from "./browse-query.js";
 import {
   nextEstimateNumberForTenant,
   nextInvoiceNumberForTenant,
@@ -84,7 +85,29 @@ function recomputeSubtotal(services) {
   return cents / 100;
 }
 
+async function listRecentRows(tenantId, table, fields, limit = 8) {
+  const { data, error } = await supabaseAdmin
+    .from(table)
+    .select(fields)
+    .eq("tenant_id", tenantId)
+    .order("updated_at", { ascending: false })
+    .limit(limit);
+  if (error) throw new Error(error.message);
+  return data || [];
+}
+
 async function findClients(tenantId, query, limit = 8) {
+  if (isBrowseQuery(query)) {
+    const { data, error } = await supabaseAdmin
+      .from("clients")
+      .select("id, name, email, phone, address, city, state, zip_code")
+      .eq("tenant_id", tenantId)
+      .order("updated_at", { ascending: false })
+      .limit(limit);
+    if (error) throw new Error(error.message);
+    return (data || []).map((row) => serializeClient(row));
+  }
+
   const { data, error } = await supabaseAdmin
     .from("clients")
     .select("id, name, email, phone, address, city, state, zip_code")
@@ -241,9 +264,11 @@ async function executeWorkspaceToolImpl(toolName, args, ctx) {
 
   switch (toolName) {
     case "searchClients": {
-      const clients = await findClients(tenantId, args.query || "");
+      const query = args.query || "";
+      const clients = await findClients(tenantId, query);
       return {
         ok: true,
+        listedRecent: isBrowseQuery(query),
         clients: Array.isArray(clients) ? clients : [],
         message: clients.length
           ? undefined
@@ -251,22 +276,30 @@ async function executeWorkspaceToolImpl(toolName, args, ctx) {
       };
     }
     case "searchJobs": {
-      const jobs = await findByTable(
-        tenantId,
-        "jobs",
-        "id, title, client_name, status, price, due_date",
-        args.query || "",
-      );
-      return { ok: true, jobs };
+      const query = args.query || "";
+      const fields = "id, title, client_name, status, price, due_date";
+      const jobs = isBrowseQuery(query)
+        ? await listRecentRows(tenantId, "jobs", fields)
+        : await findByTable(tenantId, "jobs", fields, query);
+      return {
+        ok: true,
+        listedRecent: isBrowseQuery(query),
+        jobs,
+        message: jobs.length ? undefined : "No jobs matched that search.",
+      };
     }
     case "searchEstimates": {
-      const estimates = await findByTable(
-        tenantId,
-        "estimates",
-        "id, estimate_number, client_name, status, total",
-        args.query || "",
-      );
-      return { ok: true, estimates };
+      const query = args.query || "";
+      const fields = "id, estimate_number, client_name, status, total";
+      const estimates = isBrowseQuery(query)
+        ? await listRecentRows(tenantId, "estimates", fields)
+        : await findByTable(tenantId, "estimates", fields, query);
+      return {
+        ok: true,
+        listedRecent: isBrowseQuery(query),
+        estimates,
+        message: estimates.length ? undefined : "No estimates matched that search.",
+      };
     }
     case "searchInvoices": {
       const statusFilter = String(args.status || "").trim().toLowerCase();
@@ -285,7 +318,8 @@ async function executeWorkspaceToolImpl(toolName, args, ctx) {
         );
       }
       const q = args.query || "";
-      if (q) {
+      const browse = isBrowseQuery(q);
+      if (!browse && q) {
         rows = rows
           .map((row) => ({
             row,
@@ -298,16 +332,26 @@ async function executeWorkspaceToolImpl(toolName, args, ctx) {
           .sort((a, b) => b.score - a.score)
           .map((r) => r.row);
       }
-      return { ok: true, invoices: rows.slice(0, 12) };
+      const invoices = rows.slice(0, 12);
+      return {
+        ok: true,
+        listedRecent: browse,
+        invoices,
+        message: invoices.length ? undefined : "No invoices matched that search.",
+      };
     }
     case "searchAppointments": {
-      const rows = await findByTable(
-        tenantId,
-        "appointments",
-        "id, title, client, date, time, location, status",
-        args.query || "",
-      );
-      return { ok: true, appointments: rows };
+      const query = args.query || "";
+      const fields = "id, title, client, date, time, location, status";
+      const appointments = isBrowseQuery(query)
+        ? await listRecentRows(tenantId, "appointments", fields)
+        : await findByTable(tenantId, "appointments", fields, query);
+      return {
+        ok: true,
+        listedRecent: isBrowseQuery(query),
+        appointments,
+        message: appointments.length ? undefined : "No appointments matched that search.",
+      };
     }
     case "createClient": {
       const body = {

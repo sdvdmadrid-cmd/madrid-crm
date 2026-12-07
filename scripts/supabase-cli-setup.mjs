@@ -4,8 +4,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { loadEnvLocal } from "./load-env-local.mjs";
-
-const PROJECT_REF = "fhcbnupmdpphzdafmmgd";
+import { fieldbaseProjectRef } from "./fieldbase-project.mjs";
 const root = process.cwd();
 
 function run(label, args) {
@@ -31,6 +30,14 @@ if (!loaded.ok) {
 const password = String(process.env.SUPABASE_DB_PASSWORD || "").trim();
 if (!password) {
   console.error("[supabase-setup] Set SUPABASE_DB_PASSWORD in .env.local first.");
+  process.exit(1);
+}
+
+let PROJECT_REF;
+try {
+  PROJECT_REF = fieldbaseProjectRef();
+} catch (error) {
+  console.error(`[supabase-setup] ${error.message}`);
   process.exit(1);
 }
 

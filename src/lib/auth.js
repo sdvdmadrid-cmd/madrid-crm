@@ -6,18 +6,22 @@ import {
   LOGOUT_GUARD_COOKIE,
   LOGOUT_GUARD_MAX_AGE_SECONDS,
 } from "@/lib/auth-logout-guard.js";
+import {
+  SESSION_COOKIE_NAME,
+  SESSION_COOKIE_CANDIDATES,
+  acceptedSessionAudiences,
+  acceptedSessionIssuers,
+  sessionJwtAudience,
+  sessionJwtIssuer,
+} from "@/lib/session-cookie";
 
-const SESSION_COOKIE_NAME =
-  process.env.NODE_ENV === "production"
-    ? "__Host-madrid_session"
-    : "madrid_session";
 const SESSION_TTL_SECONDS = Number(
   process.env.SESSION_TTL_SECONDS || 60 * 60 * 24 * 7,
 );
 const SESSION_PERSISTENT_COOKIE = process.env.SESSION_PERSISTENT_COOKIE === "1";
 const MIN_SECRET_LENGTH = Number(process.env.SESSION_SECRET_MIN_LENGTH || 32);
-const JWT_ISSUER = process.env.SESSION_JWT_ISSUER || "madrid-app";
-const JWT_AUDIENCE = process.env.SESSION_JWT_AUDIENCE || "madrid-app-users";
+const JWT_ISSUER = sessionJwtIssuer();
+const JWT_AUDIENCE = sessionJwtAudience();
 const SESSION_VERSION = process.env.SESSION_VERSION || "2026-05-05-global-logout-1";
 
 function assertSessionSecret() {
@@ -96,8 +100,8 @@ export function verifySessionToken(token) {
   try {
     const payload = jwt.verify(token, sessionSecret, {
       algorithms: ["HS256"],
-      issuer: JWT_ISSUER,
-      audience: JWT_AUDIENCE,
+      issuer: acceptedSessionIssuers(),
+      audience: acceptedSessionAudiences(),
     });
     if (!payload || payload.sv !== SESSION_VERSION) {
       return null;
@@ -136,7 +140,8 @@ export function getSessionFromRequest(request) {
     : "";
 
   const cookieMap = parseCookieHeader(request.headers.get("cookie") || "");
-  const cookieToken = cookieMap[SESSION_COOKIE_NAME] || "";
+  const cookieToken =
+    SESSION_COOKIE_CANDIDATES.map((name) => cookieMap[name]).find(Boolean) || "";
 
   const token = bearer || cookieToken;
   return verifySessionToken(token);

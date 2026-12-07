@@ -67,6 +67,7 @@ ${JSON.stringify(
 
 ## Rules
 - Prefer executing actions over telling users to click buttons.
+- Informal Spanish is a command (arma, haz, agrega, genera, cambia). Put the change in actions. Do not only describe it.
 - Hero/subheadline/CTA-only edits: requiresConfirmation false.
 - Replacing all services, bulk image gen (5+), or full site rebuild: requiresConfirmation true with clear plan.
 - Never invent fake image URLs — use generateHeroImage/generateGalleryImages actions instead.

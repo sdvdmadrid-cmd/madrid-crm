@@ -1,5 +1,6 @@
 import { loadClientDetailsBundle } from "@/lib/client-details-data";
 import { createClientErrorResponse } from "@/lib/client-records";
+import { cookieHeaderHasSession } from "@/lib/session-cookie";
 import {
   getAuthenticatedTenantContext,
   getSubscriptionBlockedResponse,
@@ -14,8 +15,7 @@ function hasAuthCredentials(request) {
 
   const cookieHeader = String(request.headers.get("cookie") || "");
   return (
-    cookieHeader.includes("__Host-madrid_session=") ||
-    cookieHeader.includes("madrid_session=")
+    cookieHeaderHasSession(cookieHeader)
   );
 }
 

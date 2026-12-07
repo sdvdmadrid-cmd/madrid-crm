@@ -52,7 +52,7 @@ export async function POST(request) {
   if (error || !user) {
     // Do NOT clear the app session cookie here.
     // The browser Supabase client fires onAuthStateChange with no session
-    // even when a valid server-side madrid_session cookie exists (set by
+    // even when a valid server-side FieldBase session cookie exists (set by
     // the auth callback). Clearing the cookie here would destroy that session.
     return new Response(
       JSON.stringify({ success: true, data: { synced: false } }),

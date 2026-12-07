@@ -1,5 +1,5 @@
 -- Run in Supabase SQL Editor if `npm run db:apply-connect` fails locally.
--- Project: https://supabase.com/dashboard/project/fhcbnupmdpphzdafmmgd/sql/new
+-- Project: the live FieldBase Supabase project, SQL Editor
 
 alter table if exists public.company_profiles
   add column if not exists stripe_connect_account_id text,

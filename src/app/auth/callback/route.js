@@ -8,6 +8,10 @@ import {
 } from "@/lib/supabase-auth";
 import { hydrateSessionSubscriptionFields } from "@/lib/subscription-access";
 import { supabaseAdmin } from "@/lib/supabase-admin";
+import {
+  SESSION_COOKIE_NAME,
+  expireLegacySessionCookies,
+} from "@/lib/session-cookie";
 
 function getSafeRedirectPath(value, user) {
   const sanitized = sanitizeRedirectPath(value, {
@@ -32,11 +36,6 @@ function maskToken(value) {
 function getIncomingCookieNames(request) {
   return request.cookies.getAll().map((cookie) => cookie.name);
 }
-
-const SESSION_COOKIE_NAME =
-  process.env.NODE_ENV === "production"
-    ? "__Host-madrid_session"
-    : "madrid_session";
 
 const SESSION_COOKIE_MAX_AGE = Number(
   process.env.SESSION_TTL_SECONDS || 60 * 60 * 24 * 7,
@@ -71,6 +70,7 @@ function setSessionOnRedirect(target, sessionToken) {
     secure: process.env.NODE_ENV === "production",
     maxAge: SESSION_COOKIE_MAX_AGE,
   });
+  expireLegacySessionCookies(response);
   return response;
 }
 

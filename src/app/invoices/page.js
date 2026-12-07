@@ -5,15 +5,12 @@ import { buildLoginRedirectPath } from "@/lib/auth-redirect";
 import { listInvoicesForTenant } from "@/lib/invoices-list-server";
 import { normalizeAppRole } from "@/lib/access-control";
 import InvoicesPageClient from "./InvoicesPageClient";
+import { readCookieStoreSession } from "@/lib/session-cookie";
 
-const SESSION_COOKIE_NAME =
-  process.env.NODE_ENV === "production"
-    ? "__Host-madrid_session"
-    : "madrid_session";
 
 export default async function InvoicesPage() {
   const cookieStore = await cookies();
-  const token = cookieStore.get(SESSION_COOKIE_NAME)?.value || "";
+  const token = readCookieStoreSession(cookieStore);
   const session = verifySessionToken(token);
 
   if (!session) {

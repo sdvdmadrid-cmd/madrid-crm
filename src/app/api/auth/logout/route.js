@@ -1,9 +1,9 @@
 import { cookies } from "next/headers";
+import { buildLogoutGuardCookie } from "@/lib/auth";
 import {
-  buildLogoutGuardCookie,
-  clearLogoutGuardCookie,
-  clearSessionCookie,
-} from "@/lib/auth";
+  clearSessionCookieHeaders,
+  readRequestSessionCookie,
+} from "@/lib/session-cookie";
 import { invalidateCachedSession } from "@/lib/session-cache";
 import { createSupabaseRouteHandlerClient } from "@/lib/supabase-ssr";
 
@@ -17,9 +17,7 @@ function jsonResponse(body, status, extraCookies = []) {
 
 export async function POST(request) {
   try {
-    const cookie =
-      request.cookies.get("__Host-madrid_session")?.value ||
-      request.cookies.get("madrid_session")?.value;
+    const cookie = readRequestSessionCookie(request);
     if (cookie) {
       await invalidateCachedSession(cookie);
     }
@@ -33,7 +31,7 @@ export async function POST(request) {
     }
 
     return jsonResponse({ success: true }, 200, [
-      clearSessionCookie(),
+      ...clearSessionCookieHeaders(),
       buildLogoutGuardCookie(),
     ]);
   } catch (error) {

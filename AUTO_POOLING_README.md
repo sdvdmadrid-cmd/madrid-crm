@@ -92,7 +92,7 @@ node scripts/verify-pooling.mjs
 
 ## 💡 Alternativa manual (si no tienes Management API token):
 
-1. Ve a: https://supabase.com/dashboard/project/fhcbnupmdpphzdafmmgd/database
+1. Open the live FieldBase project in the Supabase Dashboard → Database.
 2. Click en Settings → Database → Connection Pooling
 3. Enable Pooling
 4. Configura:

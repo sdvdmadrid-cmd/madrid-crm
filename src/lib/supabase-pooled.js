@@ -50,7 +50,7 @@ export const supabasePooled = createClient(restUrl, supabaseServiceRoleKey, {
   },
   global: {
     headers: {
-      "x-client-info": "madrid-app-pooled",
+      "x-client-info": "fieldbase-pooled",
     },
   },
 });

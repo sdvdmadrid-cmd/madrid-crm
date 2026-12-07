@@ -9,10 +9,6 @@
   ],
   "publicAccessApproved": [
     {
-      "table": "contractor_websites",
-      "reason": "Published marketing sites readable via anon policy"
-    },
-    {
       "table": "contractor_website_leads",
       "reason": "Public lead capture insert policy"
     },

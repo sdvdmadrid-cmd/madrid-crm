@@ -8,6 +8,7 @@ import { sanitizePayloadDeep } from "@/lib/input-sanitizer";
 import { enforceSameOriginForMutation } from "@/lib/request-security";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { logSupabaseError } from "@/lib/supabase-db";
+import { cookieHeaderHasSession } from "@/lib/session-cookie";
 import {
   canDelete,
   canWrite,
@@ -27,8 +28,7 @@ function hasAuthCredentials(request) {
 
   const cookieHeader = String(request.headers.get("cookie") || "");
   return (
-    cookieHeader.includes("__Host-madrid_session=") ||
-    cookieHeader.includes("madrid_session=")
+    cookieHeaderHasSession(cookieHeader)
   );
 }
 

@@ -66,7 +66,7 @@ export async function GET(_request, { params }) {
       const [websiteResult, companyProfile, socialProfiles] = await Promise.all([
         supabaseAdmin
           .from("contractor_websites")
-          .select("headline, draft_content, site_meta")
+          .select("headline, site_meta")
           .eq("tenant_id", job.tenant_id)
           .maybeSingle(),
         getCompanyProfileByTenant({ tenantId: job.tenant_id }).catch(() => null),
@@ -75,7 +75,6 @@ export async function GET(_request, { params }) {
       const website = websiteResult?.data || null;
       companyName =
         String(companyProfile?.companyName || "").trim() ||
-        String(website?.draft_content?.businessName || "").trim() ||
         String(website?.headline || "").trim();
 
       const socialLinks =

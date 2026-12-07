@@ -10,6 +10,7 @@ import {
   createSubscriptionCheckoutSession,
   getOrCreateStripeCustomer,
   getStripeServerClient,
+  publicStripeErrorMessage,
 } from "@/lib/stripe-payments";
 import { getRequestOrigin } from "@/lib/supabase-auth";
 import {
@@ -131,11 +132,14 @@ export async function POST(request) {
       sessionId: checkout.sessionId,
     });
   } catch (error) {
-    console.error("[subscriptions/checkout] error:", error);
+    console.error(
+      "[subscriptions/checkout] error:",
+      publicStripeErrorMessage(error, "Unable to start checkout"),
+    );
     return json(
       {
         success: false,
-        error: error.message || "Unable to start checkout",
+        error: publicStripeErrorMessage(error, "Unable to start checkout"),
       },
       500,
     );

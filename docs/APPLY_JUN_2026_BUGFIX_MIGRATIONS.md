@@ -16,7 +16,7 @@ Apply **before** or **immediately after** merging/deploying the app code. Order 
 
 ## Option A — Supabase SQL Editor (recommended)
 
-1. Open [Supabase Dashboard](https://supabase.com/dashboard/project/fhcbnupmdpphzdafmmgd/sql/new) → **SQL Editor**.
+1. Open the live FieldBase project in the Supabase Dashboard → **SQL Editor**.
 2. Paste and run **migration 1** (full file `20260604130000_appointments_address_geo.sql`).
 3. Paste and run **migration 2** (full file `20260604140000_invoice_client_addresses.sql`).
 
@@ -30,7 +30,7 @@ Each file is idempotent (`IF NOT EXISTS` / safe defaults).
 # .env.local (not committed):
 # SUPABASE_DB_PASSWORD=<Database password from Project Settings → Database>
 
-npx supabase link --project-ref fhcbnupmdpphzdafmmgd
+npx supabase link --project-ref "$SUPABASE_PROJECT_REF"
 npm run db:migrate
 # or: npx supabase db push
 ```

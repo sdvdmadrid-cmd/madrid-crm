@@ -142,6 +142,14 @@ export function getStripeSecretKey() {
   return getServerEnvValue("STRIPE_SECRET_KEY");
 }
 
+export function publicStripeErrorMessage(error, fallback = "Stripe request failed") {
+  const message = String(error?.message || "");
+  if (/invalid api key/i.test(message) || /\b[sr]k_(live|test)_/i.test(message)) {
+    return "Stripe rejected the secret key. In the Stripe dashboard, open Developers → API keys and replace STRIPE_SECRET_KEY with the full secret key.";
+  }
+  return fallback;
+}
+
 export function getStripeWebhookSecrets() {
   const env = {
     STRIPE_WEBHOOK_SECRET: getServerEnvValue("STRIPE_WEBHOOK_SECRET"),

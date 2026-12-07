@@ -776,7 +776,7 @@
         "autoSplitOvertime": "When enabled, hours above your standard weekly threshold are moved to overtime on import and calculate. Turn off to keep all hours as regular unless marked overtime in time tracking."
       },
       "placeholders": {
-        "employerLegalName": "Madrid Landscaping LLC"
+        "employerLegalName": "Your Company LLC"
       },
       "schedules": {
         "weekly": "Every week",

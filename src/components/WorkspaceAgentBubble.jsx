@@ -12,6 +12,51 @@ import {
   normalizeAgentSummaries,
 } from "@/lib/workspace-agent/client-executor";
 
+const EXAMPLES = {
+  en: {
+    ops: [
+      "Show unpaid invoices",
+      "Create a client named Maria Lopez",
+      "Make an estimate for spring cleanup",
+      "Schedule the job next Tuesday at 8 AM",
+    ],
+    web: [
+      "Build my cleaning company website",
+      "Make the hero more premium",
+      "Add three testimonials",
+      "Generate 6 gallery photos",
+    ],
+  },
+  es: {
+    ops: [
+      "Muéstrame las facturas sin pagar",
+      "Crea el cliente María López",
+      "Hazme un estimado de limpieza de primavera",
+      "Agenda el trabajo el martes a las 8 AM",
+    ],
+    web: [
+      "Arma mi sitio de limpieza",
+      "Haz el inicio más premium",
+      "Agrega tres testimonios",
+      "Genera 6 fotos de galería",
+    ],
+  },
+  pl: {
+    ops: [
+      "Pokaż niezapłacone faktury",
+      "Dodaj klienta Maria Lopez",
+      "Zrób kosztorys wiosennego sprzątania",
+      "Umów pracę na wtorek o 8:00",
+    ],
+    web: [
+      "Zbuduj stronę firmy sprzątającej",
+      "Zrób hero bardziej premium",
+      "Dodaj trzy opinie",
+      "Wygeneruj 6 zdjęć galerii",
+    ],
+  },
+};
+
 const TEXT = {
   en: {
     open: "AI Assistant",
@@ -46,12 +91,21 @@ const TEXT = {
   es: {
     open: "Asistente IA",
     close: "Cerrar",
-    title: "Asistente FieldBase",
-    subtitle: "Operador del espacio de trabajo — pregunta, planifica y aplica cambios.",
+    title: "Asistente de operaciones",
+    titleWebsite: "Diseñador web IA",
+    subtitle:
+      "Pídeme clientes, estimados, facturas, trabajos, agenda y nómina. Lo hago yo.",
+    subtitleWebsite:
+      "Arma, cambia y publica tu sitio hablando: textos, fotos, SEO y secciones.",
     agentMode: "Modo agente",
-    agentModeHint: "Cuando está activo, puedo aplicar cambios aprobados en el espacio de trabajo.",
-    placeholder: "Pregunta o usa /help, /audit, /hero, /leads…",
-    slashHint: "Comandos rápidos",
+    agentModeHint: "Activado: aplico los cambios en tu negocio.",
+    agentModeHintWebsite: "Activado: edito el sitio — textos, fotos y secciones.",
+    placeholder:
+      "Ej. Muéstrame las facturas sin pagar, crea el cliente María, haz un estimado…",
+    placeholderWebsite:
+      "Ej. Arma mi sitio de limpieza, agrega testimonios, genera 6 fotos…",
+    slashHint: "Prueba en español, sin comandos",
+    slashHintWebsite: "Prueba /build /hero /images /seo",
     send: "Enviar",
     voice: "Voz",
     voiceStop: "Detener",
@@ -346,32 +400,15 @@ export default function WorkspaceAgentBubble({
             ) : messages.length === 0 ? (
               <div style={{ color: "#94a3b8", fontSize: 13, lineHeight: 1.55 }}>
                 <p style={{ marginBottom: 8, fontWeight: 700, color: "#cbd5e1" }}>
-                  {t.slashHint}
+                  {ui.slashHint}
                 </p>
                 <ul style={{ margin: "0 0 12px 18px", padding: 0 }}>
-                  <li>
-                    <code style={codeStyle}>/audit</code> — site health check
-                  </li>
-                  <li>
-                    <code style={codeStyle}>/hero premium</code> — rewrite hero (auto-applies)
-                  </li>
-                  <li>
-                    <code style={codeStyle}>/pricing</code> — remove service prices
-                  </li>
-                  <li>
-                    <code style={codeStyle}>/services</code> — landscaping catalog
-                  </li>
-                  <li>
-                    <code style={codeStyle}>/leads</code> — summarize new leads
-                  </li>
-                  <li>
-                    <code style={codeStyle}>/leads contacted</code> — mark new as contacted
-                  </li>
-                  <li>
-                    <code style={codeStyle}>/help</code> — full command list
-                  </li>
+                  {(onWebsiteBuilder ? EXAMPLES[lang].web : EXAMPLES[lang].ops).map((example) => (
+                    <li key={example} style={{ marginBottom: 4 }}>
+                      {example}
+                    </li>
+                  ))}
                 </ul>
-                <p style={{ margin: 0 }}>Or describe changes in plain English.</p>
               </div>
             ) : (
               messages.map((msg) => (
