@@ -8,6 +8,7 @@ const PREMIUM_WORKSPACE_PREFIXES = [
   "/jobs",
   "/invoices",
   "/estimates",
+  "/cad",
   "/smart-estimator",
   "/calendar",
   "/lead-inbox",

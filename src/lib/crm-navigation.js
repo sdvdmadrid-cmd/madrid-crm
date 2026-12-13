@@ -14,6 +14,7 @@ const TENANT_SECTIONS = {
     labelKey: "sidebar.invoiceTotals",
   },
   estimates: { href: "/estimates", labelKey: "sidebar.estimates" },
+  cad: { href: "/cad", labelKey: "sidebar.cad" },
   contracts: { href: "/contracts", labelKey: "sidebar.contracts" },
   "lead-inbox": { href: "/lead-inbox", labelKey: "sidebar.leadInbox" },
   reputation: { href: "/reputation", labelKey: "sidebar.reputation" },

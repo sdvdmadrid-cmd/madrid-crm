@@ -1,0 +1,259 @@
+"use client";
+
+import { useEffect, useRef } from "react";
+import { buildExtrusionMeshes, sceneBoundsFromMeshes } from "@/lib/cad-geometry-3d";
+import styles from "./cad.module.css";
+
+/**
+ * Real Three.js orbit view of the same inch geometry (2D is source of truth).
+ * Dynamically imports `three` so the CRM bundle stays light until 3D opens.
+ */
+export default function CadView3D({ geometry }) {
+  const hostRef = useRef(null);
+
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host) return undefined;
+    let disposed = false;
+    let renderer;
+    let animationId = 0;
+    let controls = null;
+    let resizeObserver;
+
+    (async () => {
+      const THREE = await import("three");
+      if (disposed) return;
+
+      const meshes = buildExtrusionMeshes(geometry);
+      const bounds = sceneBoundsFromMeshes(meshes);
+
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color("#0b1220");
+
+      const camera = new THREE.PerspectiveCamera(45, 1, 1, 100000);
+      const span = bounds.span;
+      camera.position.set(bounds.cx + span * 0.9, span * 0.75, bounds.cy + span * 0.9);
+      camera.lookAt(bounds.cx, 0, bounds.cy);
+
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(host.clientWidth || 800, host.clientHeight || 600);
+      host.innerHTML = "";
+      host.appendChild(renderer.domElement);
+
+      const ambient = new THREE.AmbientLight(0xffffff, 0.55);
+      scene.add(ambient);
+      const sun = new THREE.DirectionalLight(0xffffff, 0.85);
+      sun.position.set(span, span * 1.4, span * 0.4);
+      scene.add(sun);
+
+      const ground = new THREE.Mesh(
+        new THREE.PlaneGeometry(span * 2.4, span * 2.4),
+        new THREE.MeshStandardMaterial({ color: "#1e293b", roughness: 1 }),
+      );
+      ground.rotation.x = -Math.PI / 2;
+      ground.position.set(bounds.cx, -0.5, bounds.cy);
+      scene.add(ground);
+
+      const textureCache = new Map();
+      const makePatternMap = (pattern, baseColor) => {
+        const key = `${pattern}|${baseColor}`;
+        if (textureCache.has(key)) return textureCache.get(key);
+        if (typeof document === "undefined" || !pattern) {
+          textureCache.set(key, null);
+          return null;
+        }
+        const size = 64;
+        const canvas = document.createElement("canvas");
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          textureCache.set(key, null);
+          return null;
+        }
+        ctx.fillStyle = baseColor;
+        ctx.fillRect(0, 0, size, size);
+        ctx.strokeStyle = "rgba(0,0,0,0.22)";
+        ctx.fillStyle = "rgba(255,255,255,0.08)";
+        ctx.lineWidth = 1;
+        if (pattern === "soldier") {
+          for (let y = 0; y < size; y += 16) {
+            ctx.strokeRect(1, y + 1, size - 2, 14);
+          }
+        } else if (pattern === "herringbone") {
+          for (let y = 0; y < size; y += 16) {
+            for (let x = 0; x < size; x += 16) {
+              ctx.beginPath();
+              ctx.moveTo(x, y + 8);
+              ctx.lineTo(x + 8, y);
+              ctx.lineTo(x + 16, y + 8);
+              ctx.stroke();
+            }
+          }
+        } else if (pattern === "running" || pattern === "field") {
+          for (let y = 0; y < size; y += 12) {
+            const offset = (y / 12) % 2 === 0 ? 0 : 10;
+            for (let x = -10; x < size; x += 20) {
+              ctx.strokeRect(x + offset, y + 1, 18, 10);
+            }
+          }
+        } else if (pattern === "basket") {
+          for (let y = 0; y < size; y += 16) {
+            for (let x = 0; x < size; x += 16) {
+              if (((x + y) / 16) % 2 === 0) ctx.fillRect(x, y, 16, 16);
+              ctx.strokeRect(x, y, 16, 16);
+            }
+          }
+        }
+        const map = new THREE.CanvasTexture(canvas);
+        map.wrapS = THREE.RepeatWrapping;
+        map.wrapT = THREE.RepeatWrapping;
+        map.colorSpace = THREE.SRGBColorSpace;
+        textureCache.set(key, map);
+        return map;
+      };
+
+      const group = new THREE.Group();
+      for (const mesh of meshes) {
+        const opacity = Number(mesh.opacity ?? 0.9);
+        const roughness = Number(mesh.roughness ?? 0.7);
+        const metalness = Number(mesh.metalness ?? 0.05);
+        const mapScale = Math.max(4, Number(mesh.mapScale || 18));
+        const map = makePatternMap(mesh.pattern, mesh.color);
+        if (map) {
+          map.repeat.set(Math.max(1, 48 / mapScale), Math.max(1, 48 / mapScale));
+        }
+        if (mesh.kind === "cylinder") {
+          const geo = new THREE.CylinderGeometry(mesh.r, mesh.r, mesh.heightIn, 16);
+          const mat = new THREE.MeshStandardMaterial({
+            color: mesh.color,
+            map: map || null,
+            transparent: opacity < 0.999,
+            opacity,
+            roughness,
+            metalness,
+          });
+          const obj = new THREE.Mesh(geo, mat);
+          obj.position.set(mesh.cx, mesh.heightIn / 2, mesh.cy);
+          group.add(obj);
+          continue;
+        }
+        const shape2d = new THREE.Shape();
+        mesh.points.forEach((p, i) => {
+          if (i === 0) shape2d.moveTo(p.x, p.y);
+          else shape2d.lineTo(p.x, p.y);
+        });
+        shape2d.closePath();
+        const geo = new THREE.ExtrudeGeometry(shape2d, {
+          depth: mesh.heightIn,
+          bevelEnabled: false,
+        });
+        // Extrude along +Z in local space; rotate so Z becomes world Y (up).
+        geo.rotateX(-Math.PI / 2);
+        const mat = new THREE.MeshStandardMaterial({
+          color: mesh.color,
+          map: map || null,
+          transparent: opacity < 0.999,
+          opacity,
+          roughness,
+          metalness,
+        });
+        const obj = new THREE.Mesh(geo, mat);
+        group.add(obj);
+      }
+      scene.add(group);
+
+      // Lightweight orbit (no OrbitControls dependency): drag + wheel.
+      const state = {
+        theta: Math.PI / 4,
+        phi: Math.PI / 3.2,
+        radius: span * 1.35,
+        target: new THREE.Vector3(bounds.cx, 0, bounds.cy),
+        dragging: false,
+        lastX: 0,
+        lastY: 0,
+      };
+
+      const placeCamera = () => {
+        const sinPhi = Math.sin(state.phi);
+        camera.position.set(
+          state.target.x + state.radius * sinPhi * Math.cos(state.theta),
+          state.target.y + state.radius * Math.cos(state.phi),
+          state.target.z + state.radius * sinPhi * Math.sin(state.theta),
+        );
+        camera.lookAt(state.target);
+      };
+      placeCamera();
+
+      const onPointerDown = (event) => {
+        state.dragging = true;
+        state.lastX = event.clientX;
+        state.lastY = event.clientY;
+        renderer.domElement.setPointerCapture?.(event.pointerId);
+      };
+      const onPointerUp = (event) => {
+        state.dragging = false;
+        renderer.domElement.releasePointerCapture?.(event.pointerId);
+      };
+      const onPointerMove = (event) => {
+        if (!state.dragging) return;
+        const dx = event.clientX - state.lastX;
+        const dy = event.clientY - state.lastY;
+        state.lastX = event.clientX;
+        state.lastY = event.clientY;
+        state.theta -= dx * 0.01;
+        state.phi = Math.min(Math.PI * 0.48, Math.max(0.12, state.phi + dy * 0.01));
+        placeCamera();
+      };
+      const onWheel = (event) => {
+        event.preventDefault();
+        state.radius = Math.min(span * 6, Math.max(span * 0.35, state.radius * (event.deltaY > 0 ? 1.08 : 0.92)));
+        placeCamera();
+      };
+
+      renderer.domElement.addEventListener("pointerdown", onPointerDown);
+      renderer.domElement.addEventListener("pointerup", onPointerUp);
+      renderer.domElement.addEventListener("pointermove", onPointerMove);
+      renderer.domElement.addEventListener("wheel", onWheel, { passive: false });
+      controls = { onPointerDown, onPointerUp, onPointerMove, onWheel };
+
+      const resize = () => {
+        const w = host.clientWidth || 800;
+        const h = host.clientHeight || 600;
+        camera.aspect = w / Math.max(1, h);
+        camera.updateProjectionMatrix();
+        renderer.setSize(w, h);
+      };
+      resize();
+      resizeObserver = new ResizeObserver(resize);
+      resizeObserver.observe(host);
+
+      const tick = () => {
+        if (disposed) return;
+        animationId = requestAnimationFrame(tick);
+        renderer.render(scene, camera);
+      };
+      tick();
+    })();
+
+    return () => {
+      disposed = true;
+      cancelAnimationFrame(animationId);
+      resizeObserver?.disconnect();
+      if (renderer && controls) {
+        renderer.domElement.removeEventListener("pointerdown", controls.onPointerDown);
+        renderer.domElement.removeEventListener("pointerup", controls.onPointerUp);
+        renderer.domElement.removeEventListener("pointermove", controls.onPointerMove);
+        renderer.domElement.removeEventListener("wheel", controls.onWheel);
+      }
+      if (renderer) {
+        renderer.dispose();
+        if (renderer.domElement?.parentNode === host) host.removeChild(renderer.domElement);
+      }
+      host.innerHTML = "";
+    };
+  }, [geometry]);
+
+  return <div className={styles.view3d} data-testid="cad-view-3d" ref={hostRef} />;
+}
