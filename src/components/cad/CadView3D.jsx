@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { buildExtrusionMeshes, sceneBoundsFromMeshes } from "@/lib/cad-geometry-3d";
-import styles from "./cad.module.css";
+import styles from "./studio/studio.module.css";
 
 /**
  * Real Three.js orbit view of the same inch geometry (2D is source of truth).
@@ -28,11 +28,11 @@ export default function CadView3D({ geometry }) {
       const bounds = sceneBoundsFromMeshes(meshes);
 
       const scene = new THREE.Scene();
-      scene.background = new THREE.Color("#0b1220");
+      scene.background = new THREE.Color("#1b2a3d");
 
       const camera = new THREE.PerspectiveCamera(45, 1, 1, 100000);
       const span = bounds.span;
-      camera.position.set(bounds.cx + span * 0.9, span * 0.75, bounds.cy + span * 0.9);
+      camera.position.set(bounds.cx + span * 1.35, span * 1.05, bounds.cy + span * 1.35);
       camera.lookAt(bounds.cx, 0, bounds.cy);
 
       renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
@@ -41,15 +41,15 @@ export default function CadView3D({ geometry }) {
       host.innerHTML = "";
       host.appendChild(renderer.domElement);
 
-      const ambient = new THREE.AmbientLight(0xffffff, 0.55);
+      const ambient = new THREE.AmbientLight(0xffffff, 0.95);
       scene.add(ambient);
-      const sun = new THREE.DirectionalLight(0xffffff, 0.85);
+      const sun = new THREE.DirectionalLight(0xffffff, 1.1);
       sun.position.set(span, span * 1.4, span * 0.4);
       scene.add(sun);
 
       const ground = new THREE.Mesh(
         new THREE.PlaneGeometry(span * 2.4, span * 2.4),
-        new THREE.MeshStandardMaterial({ color: "#1e293b", roughness: 1 }),
+        new THREE.MeshStandardMaterial({ color: "#3b5236", roughness: 1 }),
       );
       ground.rotation.x = -Math.PI / 2;
       ground.position.set(bounds.cx, -0.5, bounds.cy);
@@ -168,7 +168,7 @@ export default function CadView3D({ geometry }) {
       const state = {
         theta: Math.PI / 4,
         phi: Math.PI / 3.2,
-        radius: span * 1.35,
+        radius: span * 1.9,
         target: new THREE.Vector3(bounds.cx, 0, bounds.cy),
         dragging: false,
         lastX: 0,
@@ -190,11 +190,11 @@ export default function CadView3D({ geometry }) {
         state.dragging = true;
         state.lastX = event.clientX;
         state.lastY = event.clientY;
-        renderer.domElement.setPointerCapture?.(event.pointerId);
+        try { renderer.domElement.setPointerCapture?.(event.pointerId); } catch {}
       };
       const onPointerUp = (event) => {
         state.dragging = false;
-        renderer.domElement.releasePointerCapture?.(event.pointerId);
+        try { renderer.domElement.releasePointerCapture?.(event.pointerId); } catch {}
       };
       const onPointerMove = (event) => {
         if (!state.dragging) return;

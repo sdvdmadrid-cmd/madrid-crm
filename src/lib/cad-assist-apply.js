@@ -1,6 +1,7 @@
 import {
   createBackyardPatio,
   createBorderedPatio,
+  createConnectedWalkway,
   createFirePitRing,
   createHouseFromCorners,
   createWalkway,
@@ -51,6 +52,44 @@ function mergePack(geometry, pack = {}) {
 
 function hasHouse(geometry) {
   return (geometry.layers || []).some((layer) => layer.shapes?.some((shape) => shape.label === "Building"));
+}
+
+/** Last patio-like hardscape (not a walkway) that a walkway can attach to. */
+function findConnectablePatio(geometry) {
+  const shapes = (geometry.layers || []).flatMap((layer) => layer.shapes || []);
+  const fields = shapes.filter(
+    (shape) => shape.hardscapeRole === "field" && !shape.attachedToGroupId && shape.type === "rect",
+  );
+  if (fields.length) return fields[fields.length - 1];
+  const polys = shapes.filter(
+    (shape) => shape.layerId === "layer-hardscape" && shape.type === "poly" && shape.closed,
+  );
+  return polys.length ? polys[polys.length - 1] : null;
+}
+
+/** x position to the right of existing hardscape so a second free patio never overlaps. */
+function freePatioOrigin(geometry) {
+  const hardscape = (geometry.layers || [])
+    .filter((layer) => layer.id === "layer-hardscape")
+    .flatMap((layer) => layer.shapes || [])
+    .filter((shape) => shape.type === "rect");
+  if (!hardscape.length) return null;
+  const right = Math.max(...hardscape.map((shape) => Number(shape.x || 0) + Number(shape.width || 0)));
+  const top = Math.min(...hardscape.map((shape) => Number(shape.y || 0)));
+  return { x: right + 96, y: top };
+}
+
+function hardscapeEastEdge(geometry) {
+  const rects = (geometry.layers || [])
+    .filter((layer) => layer.id === "layer-hardscape")
+    .flatMap((layer) => layer.shapes || [])
+    .filter((shape) => shape.type === "rect");
+  if (!rects.length) return null;
+  return {
+    x: Math.max(...rects.map((shape) => Number(shape.x || 0) + Number(shape.width || 0))),
+    top: Math.min(...rects.map((shape) => Number(shape.y || 0))),
+    bottom: Math.max(...rects.map((shape) => Number(shape.y || 0) + Number(shape.height || 0))),
+  };
 }
 
 function stripPatio(geometry) {
@@ -112,7 +151,7 @@ export function applyCadActions(geometry, actions = [], options = {}) {
     if (action.type === "patio_free") {
       const widthIn = Math.max(96, Number(action.widthFt || 24) * 12);
       const heightIn = Math.max(96, Number(action.depthFt || 24) * 12);
-      const anchor = patioAnchor(next) || houseCentroid(next) || { x: 48, y: 48 };
+      const anchor = patioAnchor(next) || houseCentroid(next) || freePatioOrigin(next) || { x: 48, y: 48 };
       next = mergePack(
         next,
         createBorderedPatio({
@@ -134,6 +173,19 @@ export function applyCadActions(geometry, actions = [], options = {}) {
       continue;
     }
     if (action.type === "walk") {
+      const patio = findConnectablePatio(next);
+      if (patio) {
+        next = mergePack(
+          next,
+          createConnectedWalkway(patio, {
+            lengthIn: Math.max(96, Number(action.lengthFt || 18) * 12),
+            widthIn: Math.max(36, Number(action.widthFt || 4) * 12),
+            geometry: next,
+          }),
+        );
+        notes.push("walk");
+        continue;
+      }
       const house = houseCentroid(next) || { x: 48, y: 48 };
       next = mergePack(
         next,
@@ -148,14 +200,16 @@ export function applyCadActions(geometry, actions = [], options = {}) {
       continue;
     }
     if (action.type === "tree") {
-      const at = patioAnchor(next) || houseCentroid(next) || { x: 96, y: 96 };
       const count = Math.min(8, Math.max(1, Number(action.count || 3)));
+      const edge = hardscapeEastEdge(next);
+      const at = patioAnchor(next) || houseCentroid(next) || { x: 96, y: 96 };
       const plants = Array.from({ length: count }, (_, index) => ({
         id: `tree-${Date.now()}-${index}`,
         type: "block",
         layerId: "layer-plants",
-        x: at.x + (index - (count - 1) / 2) * 48,
-        y: at.y + 72,
+        // Trees go in a row just outside the east edge of the patio, never on top of it.
+        x: edge ? edge.x + 60 : at.x + (index - (count - 1) / 2) * 48,
+        y: edge ? edge.top + ((index + 0.5) / count) * (edge.bottom - edge.top) : at.y + 72,
         r: 22,
         symbol: "tree",
         label: "Tree",

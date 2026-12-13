@@ -218,3 +218,24 @@ export async function archiveCadDrawing(tenantId, drawingId) {
   if (error) throw new Error(error.message);
   return Boolean(data?.id);
 }
+
+export async function updateCadDrawingMeta(tenantId, drawingId, patch = {}) {
+  const update = { updated_at: new Date().toISOString() };
+  if (typeof patch.title === "string") {
+    const title = patch.title.trim().slice(0, 160);
+    if (title) update.title = title;
+  }
+  if (patch.clientId !== undefined) update.client_id = patch.clientId || null;
+  if (patch.jobId !== undefined) update.job_id = patch.jobId || null;
+
+  const { data, error } = await supabaseAdmin
+    .from("cad_drawings")
+    .update(update)
+    .eq("tenant_id", tenantId)
+    .eq("id", drawingId)
+    .select("*")
+    .maybeSingle();
+
+  if (error) throw new Error(error.message);
+  return data ? serializeDrawing(data) : null;
+}

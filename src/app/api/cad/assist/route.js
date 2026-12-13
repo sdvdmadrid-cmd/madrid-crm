@@ -11,6 +11,24 @@ import {
 
 export const dynamic = "force-dynamic";
 
+function parseAssistJson(raw) {
+  const text = String(raw || "")
+    .trim()
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/i, "")
+    .trim();
+  try {
+    return JSON.parse(text);
+  } catch {
+    const start = text.indexOf("{");
+    const end = text.lastIndexOf("}");
+    if (start >= 0 && end > start) {
+      return JSON.parse(text.slice(start, end + 1));
+    }
+    throw new Error("assist_json_parse_failed");
+  }
+}
+
 export async function POST(request) {
   const csrf = applyMutationCsrfGuard(request);
   if (csrf) return csrf;
@@ -42,11 +60,12 @@ export async function POST(request) {
       model: String(process.env.OPENAI_MODEL || "gpt-4o-mini").trim(),
       temperature: 0.1,
       max_tokens: 500,
+      response_format: { type: "json_object" },
       messages: [
         {
           role: "system",
           content:
-            'You are the FieldBase outdoor CAD agent (OpenAI). The user speaks Spanish or English. Always do the work; do not refuse. Reply JSON only: {"reply":"short Spanish of what you are drawing","actions":[...]}. Action types: load_site (query:address), draw_house, patio_back (widthFt,depthFt), patio_free (widthFt,depthFt for a free patio when no house), fire_pit, walk (lengthFt,widthFt), tree (count), zoom_in, zoom_out, fit, undo. Combine actions in one turn. "patio 24x24" without house → patio_free. "patio atrás" / arrimar → patio_back. zoom/acercar mapa → zoom_in. Never return empty actions when they asked to draw.',
+            'You are the FieldBase outdoor CAD agent (OpenAI). The user speaks Spanish or English. Always do the work; do not refuse. Reply JSON only: {"reply":"short Spanish of what you are drawing","actions":[...]}. Action types: load_site (query:address), draw_house, patio_back (widthFt,depthFt), patio_free (widthFt,depthFt for a free patio when no house), fire_pit, walk (lengthFt,widthFt), tree (count), zoom_in, zoom_out, fit, undo. Combine actions in one turn. "patio 24x24" without house → patio_free. "patio atrás" / arrimar → patio_back. zoom/acercar mapa → zoom_in. Never return empty actions when they asked to draw. Use double-quoted JSON keys/strings only; no trailing commas.',
         },
         {
           role: "user",
@@ -55,7 +74,7 @@ export async function POST(request) {
       ],
     });
     const raw = String(completion.choices?.[0]?.message?.content || "").trim();
-    const json = JSON.parse(raw.replace(/^```json\s*|\s*```$/g, ""));
+    const json = parseAssistJson(raw);
     const merged = mergeCadAssist(fallback, json);
     return Response.json({
       success: true,
