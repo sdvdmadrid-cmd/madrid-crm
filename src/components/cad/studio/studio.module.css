@@ -1076,3 +1076,8 @@
   font: inherit;
   cursor: pointer;
 }
+
+.notice[data-tone="warn"] {
+  border-color: #f59e0b;
+  color: #fcd34d;
+}

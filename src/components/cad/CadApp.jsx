@@ -843,7 +843,7 @@ export default function CadApp() {
         URL.revokeObjectURL(geometryRef.current.site.imageUrl);
       }
       commit((prev) => ({ ...prev, site }));
-      if (!cadEarthAvailable() && site?.widthIn) applyFit(site, unitSystem, 12);
+      if (site?.widthIn) applyFit(site, unitSystem, 12);
       setStatus(`Sitio importado: ${site.address || "referencia aérea"} · dibuja encima de la imagen`);
     },
     [applyFit, commit, unitSystem],
