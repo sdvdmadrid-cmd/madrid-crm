@@ -1,5 +1,5 @@
 import { cadFeatureDisabledResponse } from "@/lib/cad-access";
-import { geocodeAddress, siteMetaFromPlace } from "@/lib/cad-satellite";
+import { geocodeAddress, googleConfigured, siteMetaFromPlace } from "@/lib/cad-satellite";
 import {
   canRead,
   forbiddenResponse,
@@ -21,7 +21,11 @@ export async function GET(request) {
     if (!context.authenticated) return unauthenticatedResponse();
     if (!canRead(context.role)) return forbiddenResponse();
 
-    const query = String(new URL(request.url).searchParams.get("q") || "").trim();
+    const params = new URL(request.url).searchParams;
+    if (params.get("status")) {
+      return Response.json({ success: true, data: { google: googleConfigured() } });
+    }
+    const query = String(params.get("q") || "").trim();
     if (query.length < 3) {
       return Response.json({ success: false, error: "Escribe la dirección de la casa" }, { status: 400 });
     }

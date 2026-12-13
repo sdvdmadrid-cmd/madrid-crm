@@ -1,5 +1,5 @@
 import { cadFeatureDisabledResponse } from "@/lib/cad-access";
-import { fetchSatelliteJpeg } from "@/lib/cad-satellite";
+import { fetchSatelliteImage } from "@/lib/cad-satellite";
 import {
   canRead,
   forbiddenResponse,
@@ -28,9 +28,14 @@ export async function GET(request) {
       return Response.json({ success: false, error: "Missing coordinates" }, { status: 400 });
     }
 
-    const photo = await fetchSatelliteJpeg(lat, lng);
-    if (!photo) {
-      return new Response("Satellite photo unavailable", { status: 502 });
+    const source = url.searchParams.get("source") === "google" ? "google" : "esri";
+    const maptype = url.searchParams.get("maptype") === "hybrid" ? "hybrid" : "satellite";
+    const photo = await fetchSatelliteImage(lat, lng, { source, maptype });
+    if (!photo.ok) {
+      return Response.json(
+        { success: false, code: photo.code, error: photo.message, source },
+        { status: photo.code === "not_configured" ? 409 : 502 },
+      );
     }
 
     return new Response(photo.buffer, {
@@ -38,9 +43,13 @@ export async function GET(request) {
       headers: {
         "Content-Type": photo.mime,
         "Cache-Control": "private, max-age=600",
+        "X-Site-Source": photo.source,
+        "X-Site-Zoom": String(photo.zoom),
+        "X-Site-Width-Px": String(photo.widthPx),
+        "X-Site-Height-Px": String(photo.heightPx),
+        "X-Site-Attribution": photo.attribution,
       },
-    });
-  } catch (error) {
-    return new Response(error.message || "Satellite photo failed", { status: 500 });
+    });  } catch (error) {
+    return Response.json({ success: false, code: "unavailable", error: error.message || "Satellite photo failed" }, { status: 500 });
   }
 }
