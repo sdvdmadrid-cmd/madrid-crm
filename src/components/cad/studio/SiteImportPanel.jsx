@@ -49,6 +49,9 @@ export default function SiteImportPanel({
   onClearReference,
   onReferenceFile,
   onReferenceWidth,
+  onTraceFootprint,
+  onTraceManual,
+  onStreetView,
   onClose,
 }) {
   const [query, setQuery] = useState("");
@@ -64,6 +67,8 @@ export default function SiteImportPanel({
   const [knownFt, setKnownFt] = useState(20);
   const [calibMsg, setCalibMsg] = useState("");
   const imgRef = useRef(null);
+  const [autoTrace, setAutoTrace] = useState(true);
+  const [fp, setFp] = useState({ status: "idle", candidates: [], message: "", chosen: "" });
 
   useEffect(() => {
     let alive = true;
@@ -75,6 +80,30 @@ export default function SiteImportPanel({
       alive = false;
     };
   }, []);
+
+  /** Look up OpenStreetMap footprints around the site and (optionally) trace the best one as a building. */
+  const findFootprints = async (siteObj, { trace = true } = {}) => {
+    if (!siteObj?.lat) return;
+    setFp({ status: "loading", candidates: [], message: "", chosen: "" });
+    try {
+      const response = await apiFetch(`/api/cad/site/footprint?lat=${siteObj.lat}&lng=${siteObj.lng}`, { timeoutMs: 45000 });
+      const body = await response.json().catch(() => null);
+      if (!response.ok || !body?.success) {
+        setFp({ status: "error", candidates: [], message: body?.error || "No se pudo consultar OpenStreetMap.", chosen: "" });
+        return;
+      }
+      const candidates = body.data.candidates || [];
+      if (!candidates.length) {
+        setFp({ status: "empty", candidates: [], message: "OpenStreetMap no tiene una casa dibujada en ese punto. Traza la casa a mano sobre la foto.", chosen: "" });
+        return;
+      }
+      const best = candidates[0];
+      setFp({ status: "ok", candidates, message: "", chosen: best.id });
+      if (trace) onTraceFootprint?.(best, siteObj);
+    } catch {
+      setFp({ status: "error", candidates: [], message: "OpenStreetMap no respondió. Traza la casa a mano.", chosen: "" });
+    }
+  };
 
   const load = async (event) => {
     event?.preventDefault?.();
@@ -130,12 +159,15 @@ export default function SiteImportPanel({
       });
       if (!normalized) throw new Error("No encontramos esa dirección");
       setNotices(messages);
-      onLoad({
+      const loaded = {
         ...normalized,
         source: result ? meta.source : "generated",
         imageUrl: result?.imageUrl || makeFakeAerialDataUrl(),
         fakeHouse: !result,
-      });
+      };
+      onLoad(loaded);
+      setFp({ status: "idle", candidates: [], message: "", chosen: "" });
+      if (autoTrace && result) findFootprints(loaded);
     } catch (err) {
       setFailed(true);
       setError(err.message || "No se pudo importar el sitio. Puedes seguir dibujando en la rejilla.");
@@ -181,13 +213,13 @@ export default function SiteImportPanel({
   return (
     <div className={styles.float} data-testid="cad-site-panel" style={{ maxHeight: "80vh", overflowY: "auto" }}>
       <div className={styles.floatHead}>
-        <span>Importar sitio</span>
+        <span>Google Earth · importar sitio</span>
         <button type="button" className={styles.iconBtn} aria-label="Cerrar" onClick={onClose}>
           ✕
         </button>
       </div>
       <p className={styles.hint}>
-        Opcional. Pone una imagen aérea de referencia debajo de la rejilla; tu diseño no depende de ella.
+        Escribe la dirección: ponemos la foto aérea debajo del plano (a escala real en pies) y trazamos la casa desde OpenStreetMap.
       </p>
       <label className={styles.field}>
         <span>Fuente de imagen</span>
@@ -209,7 +241,7 @@ export default function SiteImportPanel({
       </label>
       {googleDisabled ? (
         <div className={styles.hint} data-testid="cad-google-unset">
-          Google no configurado: usamos Esri y, si falla, un plano generado.
+          Google no está configurado en el servidor (falta GOOGLE_MAPS_API_KEY): la foto viene de Esri y la casa de OpenStreetMap. Street View necesita la llave de Google; mientras tanto puedes subir una foto.
         </div>
       ) : null}
       {preferred === "google" || (!preferred && googleOk) ? (
@@ -280,6 +312,54 @@ export default function SiteImportPanel({
               Quitar imagen del sitio
             </button>
           </div>
+        </div>
+      ) : null}
+
+      {site && !site.fakeHouse ? (
+        <div className={styles.section} data-testid="cad-footprint-section">
+          <div className={styles.sectionTitle}>Casa de la propiedad</div>
+          <label className={styles.check}>
+            <input type="checkbox" checked={autoTrace} onChange={(event) => setAutoTrace(event.target.checked)} data-testid="cad-autotrace" />
+            Trazar la casa automáticamente al cargar
+          </label>
+          <button type="button" className={styles.btn} data-variant="primary" disabled={fp.status === "loading"} onClick={() => findFootprints(site)} data-testid="cad-trace-osm">
+            {fp.status === "loading" ? "Buscando en OpenStreetMap…" : "Trazar casa desde OpenStreetMap"}
+          </button>
+          {fp.status === "ok" ? (
+            <div data-testid="cad-footprint-candidates">
+              <div className={styles.hint}>
+                {fp.candidates.length} construcción(es) cerca. Elige la correcta; la casa se dibuja a escala y en su posición.
+              </div>
+              {fp.candidates.map((item) => (
+                <label key={item.id} className={styles.check}>
+                  <input
+                    type="radio"
+                    name="osm-footprint"
+                    checked={fp.chosen === item.id}
+                    onChange={() => {
+                      setFp((current) => ({ ...current, chosen: item.id }));
+                      onTraceFootprint?.(item, site);
+                    }}
+                    data-testid={`cad-footprint-${item.id.replace("/", "-")}`}
+                  />
+                  {item.contains ? "Sobre el punto" : `A ${Math.round(item.distanceM)} m`} · {item.areaSqFt} sq ft
+                  {item.address ? ` · ${item.address}` : ""}
+                </label>
+              ))}
+              <div className={styles.hint}>Datos © colaboradores de OpenStreetMap (ODbL). Verifica el contorno contra la foto.</div>
+            </div>
+          ) : null}
+          {fp.status === "empty" || fp.status === "error" ? (
+            <div className={styles.notice} data-tone="warn" data-testid="cad-footprint-message">
+              {fp.message}
+            </div>
+          ) : null}
+          <button type="button" className={styles.btn} onClick={onTraceManual} data-testid="cad-trace-manual">
+            Trazar a mano sobre la foto
+          </button>
+          <button type="button" className={styles.btn} onClick={onStreetView} data-testid="cad-open-streetview">
+            Street View y gotero de color
+          </button>
         </div>
       ) : null}
 

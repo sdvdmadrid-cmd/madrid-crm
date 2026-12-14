@@ -4,11 +4,12 @@ import { useMemo, useState } from "react";
 import { CAD_PRODUCT_CATEGORIES } from "@/lib/cad-product-library";
 import { listProductBrands } from "@/lib/cad-product-brands";
 import { CATEGORY_LABELS } from "./tools";
+import { ExteriorPanel, OpeningLookEditor } from "./HouseMaterialsPanel";
 import styles from "./studio.module.css";
 
 const LIST_CAP = 40;
 
-export default function MaterialsTab({ products, category, onCategory, query, onQuery, activeProductId, onPick, selectedLabel, onApplyToSelected }) {
+export default function MaterialsTab({ products, category, onCategory, query, onQuery, activeProductId, onPick, selectedLabel, onApplyToSelected, house }) {
   const [brand, setBrand] = useState("all");
 
   const scoped = useMemo(() => {
@@ -31,6 +32,29 @@ export default function MaterialsTab({ products, category, onCategory, query, on
 
   return (
     <div className={styles.tabBody} data-testid="cad-product-palette">
+      {house ? (
+        <div className={styles.section} data-testid="cad-materials-house">
+          <div className={styles.sectionTitle}>Casa: siding, techo, puertas y ventanas</div>
+          {house.building ? (
+            <>
+              <p className={styles.hint}>Editando «{house.building.label}». Los cambios se guardan, se deshacen y van a Cantidades.</p>
+              {house.opening ? <OpeningLookEditor opening={house.opening} h={house.h} /> : null}
+              <ExteriorPanel building={house.building} geometry={house.geometry} h={house.h} unitSystem={house.unitSystem} />
+            </>
+          ) : house.buildings.length ? (
+            <>
+              <p className={styles.hint}>Elige la casa para editar sus acabados:</p>
+              {house.buildings.map((item) => (
+                <button key={item.id} type="button" className={styles.btn} data-testid={`cad-materials-pick-${item.id}`} onClick={() => house.onSelectBuilding(item.id)}>
+                  {item.label}
+                </button>
+              ))}
+            </>
+          ) : (
+            <p className={styles.hint}>Dibuja o importa una casa (herramienta Casa o «Importar sitio → Trazar casa») para elegir siding, techo, puertas y ventanas.</p>
+          )}
+        </div>
+      ) : null}
       <div className={styles.section}>
         <input
           className={styles.input}

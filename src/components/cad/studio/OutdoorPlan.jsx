@@ -8,6 +8,7 @@ import {
 } from "@/lib/cad-building";
 import { bedPlantPoints, deckBoardLines, deckStairGeometry } from "@/lib/cad-outdoor";
 import { formatLength } from "@/lib/cad-geometry";
+import { buildingPatternDefs } from "./HouseSvg";
 
 function poly(points = []) {
   if (!points.length) return "";
@@ -27,6 +28,13 @@ export function BuildingPlan({ shape, selected, geometry, selectedOpeningId = ""
   const wallW = Number(shape.wallIn || 6) * k;
   const stroke = selected ? "#f8fafc" : shape.stroke || "#e2e8f0";
   const walls = buildingWalls(shape, k);
+  const { ids: patIds, defs: patDefs } = buildingPatternDefs(shape, shape.id);
+  const wallQuad = (wall) => [
+    { x: wall.x1, y: wall.y1 },
+    { x: wall.x2, y: wall.y2 },
+    { x: wall.x2 - wall.nx * wallW, y: wall.y2 - wall.ny * wallW },
+    { x: wall.x1 - wall.nx * wallW, y: wall.y1 - wall.ny * wallW },
+  ];
   const areaLabel = unitSystem === "metric" ? `${(stats.areaSqFt * 0.092903).toFixed(1)} m²` : `${Math.round(stats.areaSqFt * 10) / 10} sq ft`;
   return (
     <g data-testid={`cad-building-${shape.id}`} data-building="true">
@@ -34,16 +42,13 @@ export function BuildingPlan({ shape, selected, geometry, selectedOpeningId = ""
         <clipPath id={clipId}>
           <path d={poly(shape.points)} />
         </clipPath>
+        {patDefs}
       </defs>
       <path d={poly(shape.points)} fill="rgba(148,163,184,0.14)" stroke="none" />
-      <path
-        d={poly(shape.points)}
-        fill="none"
-        stroke="rgba(203,213,225,0.82)"
-        strokeWidth={wallW * 2}
-        clipPath={`url(#${clipId})`}
-        strokeLinejoin="miter"
-      />
+      <path d={poly(shape.points)} fill={`url(#${patIds.roof})`} fillOpacity={0.4} stroke="none" data-testid={`cad-building-roof-fill-${shape.id}`} />
+      {walls.map((wall) => (
+        <path key={wall.id} d={poly(wallQuad(wall))} fill={`url(#${patIds.walls[wall.index]})`} stroke="rgba(15,23,42,0.55)" strokeWidth={0.5} vectorEffect="non-scaling-stroke" data-testid={`cad-wall-band-${shape.id}-${wall.index}`} />
+      ))}
       <path d={poly(shape.points)} fill="none" stroke={stroke} strokeWidth={selected ? 1.8 : 1.2} vectorEffect="non-scaling-stroke" strokeLinejoin="miter" />
       {(shape.openings || []).map((opening) => {
         const parts = openingPlanParts(shape, opening, k);
@@ -53,19 +58,33 @@ export function BuildingPlan({ shape, selected, geometry, selectedOpeningId = ""
         return (
           <g key={opening.id} data-testid={`cad-opening-${opening.id}`} data-opening-kind={opening.kind}>
             <path d={poly(parts.gap)} fill="#0e1116" stroke={color} strokeWidth={active ? 1.6 : 0.9} vectorEffect="non-scaling-stroke" />
-            {parts.leaf ? (
-              <path d={segs([parts.leaf])} stroke={color} strokeWidth={1} vectorEffect="non-scaling-stroke" fill="none" />
+            {parts.bay ? (
+              <path d={`M ${parts.bay.map((p) => `${p.x} ${p.y}`).join(" L ")}`} stroke={color} strokeWidth={1} fill="rgba(125,211,252,0.18)" vectorEffect="non-scaling-stroke" />
             ) : null}
-            {parts.swing ? (
+            {parts.leaves.length ? (
+              <path d={segs(parts.leaves)} stroke={color} strokeWidth={1} vectorEffect="non-scaling-stroke" fill="none" />
+            ) : null}
+            {parts.swings.map((swing, i) => (
               <path
-                d={`M ${parts.swing.from.x} ${parts.swing.from.y} A ${parts.swing.radius} ${parts.swing.radius} 0 0 ${parts.swing.sweep} ${parts.swing.to.x} ${parts.swing.to.y}`}
+                key={`s${i}`}
+                d={`M ${swing.from.x} ${swing.from.y} A ${swing.radius} ${swing.radius} 0 0 ${swing.sweep} ${swing.to.x} ${swing.to.y}`}
                 stroke={color}
                 strokeWidth={0.8}
                 strokeDasharray="3 2"
                 fill="none"
                 vectorEffect="non-scaling-stroke"
               />
-            ) : null}
+            ))}
+            {parts.arcs.map((arc, i) => (
+              <path
+                key={`a${i}`}
+                d={`M ${arc.from.x} ${arc.from.y} A ${arc.radius} ${arc.radius} 0 0 ${arc.sweep} ${arc.to.x} ${arc.to.y}`}
+                stroke={color}
+                strokeWidth={0.9}
+                fill="none"
+                vectorEffect="non-scaling-stroke"
+              />
+            ))}
             {parts.ticks.length ? (
               <path d={segs(parts.ticks)} stroke={color} strokeWidth={0.8} fill="none" vectorEffect="non-scaling-stroke" />
             ) : null}

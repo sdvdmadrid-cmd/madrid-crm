@@ -13,10 +13,14 @@ import {
 import {
   BUILDING_TYPES,
   addOpening,
+  buildingWalls,
+  createOpening,
   listBuildings,
+  normalizeBuilding,
   pointsBox,
   wallBySide,
 } from "./cad-building.js";
+import { OPENING_STYLES } from "./cad-house-materials.js";
 import {
   createAttachedBed,
   createAttachedDeck,
@@ -179,6 +183,53 @@ function stripPatio(geometry) {
   };
 }
 
+/**
+ * Spread `count` windows over the walls (longest free wall first), evenly spaced and clear of doors.
+ * Returns the updated building.
+ */
+export function placeWindows(building, count, { style = "double-hung", color } = {}) {
+  const n = Math.max(0, Math.min(24, Math.round(Number(count) || 0)));
+  if (!n) return building;
+  const walls = buildingWalls(building);
+  if (!walls.length) return building;
+  const spec = OPENING_STYLES[style] || OPENING_STYLES["double-hung"];
+  const perWall = walls.map(() => 0);
+  for (let i = 0; i < n; i += 1) {
+    let best = 0;
+    let bestScore = -1;
+    walls.forEach((wall, index) => {
+      const free = wall.lengthIn - (building.openings || []).filter((o) => o.wall === index).reduce((s, o) => s + o.widthIn, 0);
+      const score = free / (perWall[index] + 1);
+      if (score > bestScore) {
+        bestScore = score;
+        best = index;
+      }
+    });
+    perWall[best] += 1;
+  }
+  let current = building;
+  walls.forEach((wall, index) => {
+    const m = perWall[index];
+    for (let i = 0; i < m; i += 1) {
+      const target = ((i + 1) / (m + 1)) * wall.lengthIn;
+      const taken = (current.openings || []).filter((o) => o.wall === index);
+      // slide along the wall until the slot is clear of existing openings
+      let offset = target;
+      for (const delta of [0, 30, -30, 60, -60, 96, -96, 144, -144]) {
+        const probe = target + delta;
+        if (probe < spec.widthIn / 2 + 8 || probe > wall.lengthIn - spec.widthIn / 2 - 8) continue;
+        if (taken.every((o) => Math.abs(o.offsetIn - probe) >= (o.widthIn + spec.widthIn) / 2 + 6)) {
+          offset = probe;
+          break;
+        }
+      }
+      const opening = createOpening(current, { style, wall: index, offsetIn: offset, color });
+      if (opening) current = { ...current, openings: [...(current.openings || []), opening] };
+    }
+  });
+  return current;
+}
+
 /** Apply design actions onto a geometry copy. Camera/load are returned as effects. */
 export function applyCadActions(geometry, actions = [], options = {}) {
   let next = geometry;
@@ -195,6 +246,62 @@ export function applyCadActions(geometry, actions = [], options = {}) {
     }
     if (action.type === "fit" || action.type === "zoom_in" || action.type === "zoom_out") {
       effects.push({ type: action.type });
+      continue;
+    }
+    if (action.type === "style_house") {
+      let building = mainBuilding(next);
+      if (!building) {
+        const k = UNIT_K(next);
+        const widthIn = 480 * k;
+        const heightIn = 336 * k;
+        const at = placeNewBuilding(next, widthIn, heightIn);
+        next = mergePackInto(next, createBuildingPack({ x: at.x, y: at.y, widthIn, heightIn, name: nextBuildingName(next, "house") }));
+        building = mainBuilding(next);
+        notes.push("house");
+      }
+      if (!building) continue;
+      const patch = {};
+      if (action.sidingType || action.sidingColor) {
+        patch.siding = {
+          type: action.sidingType || building.siding?.type || "vinyl-lap",
+          color: action.sidingColor || (action.sidingType && action.sidingType !== building.siding?.type ? "" : building.siding?.color),
+        };
+        patch.wallFinish = {};
+      }
+      if (action.roofType) patch.roofType = action.roofType;
+      if (action.roofMaterial) patch.roofMaterial = action.roofMaterial;
+      if (action.roofColor) patch.roofColor = action.roofColor;
+      if (action.roofPitch) patch.roofPitch = action.roofPitch;
+      building = normalizeBuilding({ ...building, ...patch });
+      if (action.doorColor || action.doorStyle) {
+        const front = wallBySide(building, "front");
+        let door = (building.openings || []).find((o) => o.wall === front?.index && (o.kind === "door" || o.kind === "slider"));
+        if (!door && front) {
+          const out = addOpening(building, { style: action.doorStyle || "entry-panel", wall: front.index, color: action.doorColor || undefined });
+          building = out.building;
+          door = out.opening;
+        }
+        if (door) {
+          const spec = OPENING_STYLES[action.doorStyle];
+          building = {
+            ...building,
+            openings: building.openings.map((o) =>
+              o.id === door.id
+                ? { ...o, ...(action.doorColor ? { color: action.doorColor } : {}), ...(spec ? { style: action.doorStyle, kind: spec.kind, widthIn: spec.widthIn, heightIn: spec.heightIn, label: spec.label } : {}) }
+                : o,
+            ),
+          };
+        }
+        building = normalizeBuilding(building);
+      }
+      if (action.windowCount) {
+        building = placeWindows(building, action.windowCount, { style: action.windowStyle || "double-hung", color: action.windowColor || undefined });
+      }
+      if (action.windowColor) {
+        building = { ...building, openings: building.openings.map((o) => (o.kind === "window" ? { ...o, color: action.windowColor } : o)) };
+      }
+      next = replaceBuilding(next, normalizeBuilding(building));
+      notes.push("style_house");
       continue;
     }
     if (action.type === "draw_house") {

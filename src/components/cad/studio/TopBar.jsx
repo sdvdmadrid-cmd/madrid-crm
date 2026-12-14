@@ -177,9 +177,9 @@ export default function TopBar({
 
       <span className={styles.sep} />
 
-      <button type="button" className={styles.btn} data-active={siteOpen} data-testid="cad-site-toggle" title="Importar sitio (dirección e imagen de referencia)" onClick={onToggleSite}>
+      <button type="button" className={styles.btn} data-active={siteOpen} data-testid="cad-site-toggle" title="Google Earth: importar sitio (dirección, foto aérea, casa y Street View)" aria-label="Importar sitio (Google Earth)" onClick={onToggleSite}>
         <Icon name="globe" />
-        <span className={styles.btnLabel}>Importar sitio</span>
+        <span>Google Earth</span>
       </button>
       <button type="button" className={styles.btn} data-testid="cad-export-pdf" title="Exportar PDF" onClick={onExportPdf} disabled={exporting}>
         <Icon name="pdf" />

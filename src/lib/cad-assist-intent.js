@@ -2,8 +2,11 @@
  * CAD outdoor-design intents. Used by the studio bar, bubble, and /api/cad/assist.
  */
 
+import { colorFromWord, roofColorFromWord, roofMaterialFromWord, sidingTypeFromWord, normalizeHex } from "./cad-house-materials.js";
+
 export const CAD_ASSIST_TYPES = [
   "load_site",
+  "style_house",
   "draw_house",
   "add_door",
   "add_deck",
@@ -100,6 +103,22 @@ export function sanitizeCadActions(actions = []) {
       action.widthFt = Number(raw.widthFt || 0) > 2 ? Number(raw.widthFt) : 4;
     }
     if (type === "load_site" && raw.query) action.query = String(raw.query).slice(0, 200);
+    if (type === "style_house") {
+      const pick = (value, list) => (list.includes(value) ? value : "");
+      const hex = (value) => normalizeHex(value, "");
+      action.sidingType = pick(raw.sidingType, ["vinyl-lap", "dutch-lap", "board-batten", "shake", "fiber-cement", "brick", "stone", "stucco", "clapboard"]);
+      action.sidingColor = hex(raw.sidingColor);
+      action.roofMaterial = pick(raw.roofMaterial, ["asphalt", "metal", "tile", "slate", "membrane"]);
+      action.roofColor = hex(raw.roofColor);
+      action.roofType = pick(raw.roofType, ["gable", "hip", "shed", "flat"]);
+      action.roofPitch = Number(raw.roofPitch) >= 1 && Number(raw.roofPitch) <= 18 ? Number(raw.roofPitch) : 0;
+      action.doorColor = hex(raw.doorColor);
+      action.doorStyle = pick(raw.doorStyle, ["entry-panel", "entry-glass", "entry-double", "french", "sliding"]);
+      action.windowColor = hex(raw.windowColor);
+      action.windowStyle = pick(raw.windowStyle, ["single-hung", "double-hung", "casement", "window-slider", "picture", "bay", "arched"]);
+      action.windowCount = Math.min(24, Math.max(0, Math.round(Number(raw.windowCount) || 0)));
+      if (!Object.entries(action).some(([key, value]) => key !== "type" && value)) continue;
+    }
     out.push(action);
   }
   return out;
@@ -130,12 +149,74 @@ function sizeOf(clause = "") {
  * House / door / deck / garden / walk-to-street clauses. Returns the actions plus the
  * text that is left over for the legacy patio/zoom rules.
  */
+const COUNT_WORDS = { un: 1, una: 1, uno: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7, ocho: 8, nueve: 9, diez: 10, doce: 12 };
+
+/** "siding azul", "techo negro", "puerta roja", "6 ventanas" → a partial style_house spec (or null). */
+export function parseFinishClause(clause = "") {
+  const text = String(clause || "").toLowerCase();
+  const spec = {};
+  const bits = [];
+  if (/siding|revestimiento|fachada|paredes?\b|exterior/.test(text) || (/\bcasa\b/.test(text) && /ladrillo|piedra|estuco|stucco/.test(text))) {
+    const type = sidingTypeFromWord(text);
+    const color = colorFromWord(text.replace(/siding|revestimiento|fachada|paredes?|exterior/g, " "));
+    if (type || color) {
+      spec.sidingType = type || (color ? "vinyl-lap" : "");
+      spec.sidingColor = color;
+      bits.push(`Siding${color ? " del color pedido" : ""}.`);
+    }
+  } else if (/techo|tejado|\broof\b/.test(text)) {
+    spec.roofColor = roofColorFromWord(text);
+    spec.roofMaterial = roofMaterialFromWord(text);
+    if (/cuatro aguas|\bhip\b/.test(text)) spec.roofType = "hip";
+    else if (/una agua|\bshed\b|monopendiente/.test(text)) spec.roofType = "shed";
+    else if (/plano|\bflat\b/.test(text)) spec.roofType = "flat";
+    else if (/dos aguas|gable/.test(text)) spec.roofType = "gable";
+    const pitch = text.match(/(\d{1,2})\s*\/\s*12/);
+    if (pitch) spec.roofPitch = Number(pitch[1]);
+    if (spec.roofColor || spec.roofMaterial || spec.roofType || spec.roofPitch) bits.push("Techo.");
+    else return null;
+  } else if (/ventana/.test(text)) {
+    const digit = text.match(/(\d{1,2})\s*ventanas?/);
+    const word = text.match(/\b(un|una|uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|doce)\s+ventanas?/);
+    const count = digit ? Number(digit[1]) : word ? COUNT_WORDS[word[1]] : 0;
+    const color = colorFromWord(text.replace(/ventanas?/g, " "));
+    if (count > 1 || (count && color) || color) {
+      spec.windowCount = count;
+      spec.windowColor = color;
+      if (/casement|batiente/.test(text)) spec.windowStyle = "casement";
+      else if (/doble hung|double hung/.test(text)) spec.windowStyle = "double-hung";
+      else if (/corrediza|slider/.test(text)) spec.windowStyle = "window-slider";
+      else if (/arqueada|arched/.test(text)) spec.windowStyle = "arched";
+      else if (/bay|salient/.test(text)) spec.windowStyle = "bay";
+      bits.push(`${count || ""} ventana(s).`.trim());
+    } else return null;
+  } else if (/puerta/.test(text) && !/garaje|garage|corrediza|slider/.test(text)) {
+    const color = colorFromWord(text.replace(/puerta/g, " "));
+    const doble = /doble|francesa|french/.test(text);
+    if (color || doble) {
+      spec.doorColor = color;
+      if (/francesa|french/.test(text)) spec.doorStyle = "french";
+      else if (/doble/.test(text)) spec.doorStyle = "entry-double";
+      else if (/vidrio|glass/.test(text)) spec.doorStyle = "entry-glass";
+      bits.push("Puerta.");
+    } else return null;
+  } else return null;
+  return { spec, bits };
+}
+
 function parseStructures(text = "") {
   const clauses = text.split(/\s*(?:,|;|\by\b|\bluego\b|\bademás\b|\band\b|\bcon\b)\s*/).filter(Boolean);
   const actions = [];
   const bits = [];
   const rest = [];
+  const finish = {};
   for (const clause of clauses) {
+    const parsed = parseFinishClause(clause);
+    if (parsed) {
+      for (const [key, value] of Object.entries(parsed.spec)) if (value) finish[key] = value;
+      bits.push(...parsed.bits);
+      continue;
+    }
     const size = sizeOf(clause);
     const hasDoorWord = /puerta|door|corrediza|slider/.test(clause);
     if (/\bdeck\b|tarima|terraza de madera|\bterraza\b/.test(clause)) {
@@ -180,6 +261,7 @@ function parseStructures(text = "") {
       rest.push(clause);
     }
   }
+  if (Object.keys(finish).length) actions.unshift({ type: "style_house", ...finish });
   return { actions, bits, rest: rest.join(" y ") };
 }
 
@@ -192,7 +274,7 @@ export function parseCadIntent(message = "", rawSnapshot = {}) {
   const text = structures.rest;
   const snapshot = {
     ...rawSnapshot,
-    hasHouse: Boolean(rawSnapshot.hasHouse) || structures.actions.some((a) => a.type === "draw_house"),
+    hasHouse: Boolean(rawSnapshot.hasHouse) || structures.actions.some((a) => a.type === "draw_house" || a.type === "style_house"),
   };
   const structureActions = structures.actions;
 

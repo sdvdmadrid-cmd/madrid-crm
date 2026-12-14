@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { buildExtrusionMeshes, sceneBoundsFromMeshes } from "@/lib/cad-geometry-3d";
+import { patternSpec } from "@/lib/cad-house-materials";
 import styles from "./studio/studio.module.css";
 
 /**
@@ -114,14 +115,55 @@ export default function CadView3D({ geometry }) {
         return map;
       };
 
+      // Procedural siding / roofing textures from the shared recipes (same as the SVG patterns on the plan).
+      const specCache = new Map();
+      const makeSpecMap = (patternId, baseColor) => {
+        const spec = patternSpec(patternId);
+        if (!spec || typeof document === "undefined") return null;
+        const key = `${patternId}|${baseColor}`;
+        if (specCache.has(key)) return specCache.get(key);
+        const px = 128;
+        const canvas = document.createElement("canvas");
+        canvas.width = px;
+        canvas.height = px;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return null;
+        ctx.fillStyle = baseColor;
+        ctx.fillRect(0, 0, px, px);
+        for (const op of spec.ops) {
+          const tone = op.tone === "light" ? "rgba(255,255,255,0.22)" : "rgba(0,0,0,0.32)";
+          if (op.t === "l") {
+            ctx.strokeStyle = tone;
+            ctx.lineWidth = Math.max(1, (op.w || 1) * 1.1);
+            ctx.beginPath();
+            ctx.moveTo(op.x1 * px, op.y1 * px);
+            ctx.lineTo(op.x2 * px, op.y2 * px);
+            ctx.stroke();
+          } else {
+            ctx.fillStyle = tone;
+            ctx.fillRect(op.x * px, op.y * px, op.w * px, op.h * px);
+          }
+        }
+        const map = new THREE.CanvasTexture(canvas);
+        map.wrapS = THREE.RepeatWrapping;
+        map.wrapT = THREE.RepeatWrapping;
+        map.colorSpace = THREE.SRGBColorSpace;
+        map.anisotropy = 4;
+        // plan/world units are inches: one tile = tileW x tileH inches
+        map.repeat.set(1 / spec.tileW, 1 / spec.tileH);
+        specCache.set(key, map);
+        return map;
+      };
+
       const group = new THREE.Group();
       for (const mesh of meshes) {
         const opacity = Number(mesh.opacity ?? 0.9);
         const roughness = Number(mesh.roughness ?? 0.7);
         const metalness = Number(mesh.metalness ?? 0.05);
         const mapScale = Math.max(4, Number(mesh.mapScale || 18));
-        const map = makePatternMap(mesh.pattern, mesh.color);
-        if (map) {
+        const specMap = makeSpecMap(mesh.pattern, mesh.color);
+        const map = specMap || makePatternMap(mesh.pattern, mesh.color);
+        if (map && !specMap) {
           map.repeat.set(Math.max(1, 48 / mapScale), Math.max(1, 48 / mapScale));
         }
         if (mesh.kind === "cylinder") {
@@ -142,9 +184,17 @@ export default function CadView3D({ geometry }) {
         if (mesh.kind === "trimesh") {
           const geo = new THREE.BufferGeometry();
           geo.setAttribute("position", new THREE.Float32BufferAttribute(mesh.positions, 3));
+          if (specMap) {
+            const uv = [];
+            for (let i = 0; i < mesh.positions.length; i += 3) uv.push(mesh.positions[i], mesh.positions[i + 2]);
+            geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+          }
           geo.computeVertexNormals();
           const mat = new THREE.MeshStandardMaterial({
-            color: mesh.color,
+            color: specMap ? "#ffffff" : mesh.color,
+            map: specMap || null,
+            transparent: opacity < 0.999,
+            opacity,
             roughness,
             metalness,
             side: THREE.DoubleSide,
@@ -167,7 +217,7 @@ export default function CadView3D({ geometry }) {
         geo.rotateX(-Math.PI / 2);
         if (mesh.baseIn) geo.translate(0, mesh.baseIn, 0);
         const mat = new THREE.MeshStandardMaterial({
-          color: mesh.color,
+          color: specMap ? "#ffffff" : mesh.color,
           map: map || null,
           transparent: opacity < 0.999,
           opacity,

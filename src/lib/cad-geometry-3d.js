@@ -4,7 +4,8 @@
  */
 
 import { listShapes, shapePoints, wallPolygon } from "./cad-geometry.js";
-import { buildingRoofTriangles, buildingWallPieces, openingFrame, isBuildingShape } from "./cad-building.js";
+import { buildingRoofTriangles, buildingWallPieces, openingFrame, isBuildingShape, wallSiding } from "./cad-building.js";
+import { OPENING_STYLES, roofMaterial, sidingType } from "./cad-house-materials.js";
 import { deckStairGeometry, isBedShape, isDeckShape } from "./cad-outdoor.js";
 
 const DEFAULT_HEIGHTS = Object.freeze({
@@ -159,67 +160,251 @@ function sq(cx, cy, half) {
   ];
 }
 
-/** Walls (with door/window cut-outs), door/glass leaves and a simple roof for one building. */
+const shade = (hex, amount) => {
+  const h = String(hex || "#888888").replace("#", "");
+  const n = parseInt(h.length === 3 ? h.split("").map((c) => c + c).join("") : h, 16) || 0;
+  const f = (v) => Math.max(0, Math.min(255, Math.round(v * (1 - amount))));
+  const to = (v) => f(v).toString(16).padStart(2, "0");
+  return `#${to((n >> 16) & 255)}${to((n >> 8) & 255)}${to(n & 255)}`;
+};
+const GLASS = "#a9cde4";
+
+/**
+ * Door / window / garage parts in 3D: frame, glass, grids, panels, bay and arched heads.
+ * All built from prisms and triangles anchored to the exterior wall face.
+ */
+function openingMeshes(shape, opening, k, wallColor) {
+  const frame = openingFrame(shape, opening, k);
+  if (!frame) return [];
+  const { p1, n, u } = frame;
+  const spec = OPENING_STYLES[opening.style] || {};
+  const id = `${shape.id}#op-${opening.id}`;
+  const W = Number(opening.widthIn || 0);
+  const sill = Number(opening.sillIn || 0);
+  const H = Number(opening.heightIn || 80);
+  const color = opening.color || (opening.kind === "window" ? "#f4f3ee" : "#7c4a2d");
+  const at = (s, d) => ({ x: p1.x + u.x * s + n.x * d, y: p1.y + u.y * s + n.y * d });
+  const box = (s0, s1, d0, d1, base, height, c, extra = {}) => ({
+    id: `${id}-${Math.random().toString(36).slice(2, 7)}`,
+    kind: "prism",
+    points: [at(s0, d0), at(s1, d0), at(s1, d1), at(s0, d1)],
+    baseIn: base,
+    heightIn: Math.max(0.2, height),
+    color: c,
+    label: opening.label,
+    role: "opening",
+    roughness: 0.5,
+    metalness: 0.05,
+    opacity: 1,
+    mapScale: 48,
+    ...extra,
+  });
+  const glass = (s0, s1, base, height) =>
+    box(s0, s1, -frame.thickness * 0.55, -frame.thickness * 0.45, base, height, GLASS, { roughness: 0.1, metalness: 0.2, opacity: 0.5 });
+  const out = [];
+  const t = frame.thickness;
+  const depth = Math.max(1.5 * k, t * 0.35);
+  const fw = Math.max(1.5, Math.min(3, W / 14));
+  const slab = (s0, s1, base, height, c) => box(s0, s1, -t * 0.7, -t * 0.7 + depth, base, height, c);
+
+  if (opening.kind === "window") {
+    if (spec.projectionIn) {
+      const proj = spec.projectionIn * k;
+      const shoulder = Math.min(W * 0.22, proj * 1.2);
+      const pts = [at(0, 0), at(shoulder, proj), at(W - shoulder, proj), at(W, 0)];
+      out.push({
+        id: `${id}-bay`,
+        kind: "prism",
+        points: pts,
+        baseIn: sill,
+        heightIn: H,
+        color: shade(color, 0.05),
+        label: opening.label,
+        role: "opening",
+        roughness: 0.5,
+        metalness: 0.05,
+        opacity: 1,
+        mapScale: 48,
+      });
+      const faces = [[at(0, 0), at(shoulder, proj)], [at(shoulder, proj), at(W - shoulder, proj)], [at(W - shoulder, proj), at(W, 0)]];
+      faces.forEach(([a, b], i) => {
+        const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+        const tx = (b.x - a.x) / len;
+        const ty = (b.y - a.y) / len;
+        const nx = ty;
+        const ny = -tx;
+        const sign = (nx * n.x + ny * n.y) >= 0 ? 1 : -1; // push outward
+        const g = 0.6;
+        const m = 2 * k;
+        const quad = [
+          { x: a.x + tx * m, y: a.y + ty * m },
+          { x: b.x - tx * m, y: b.y - ty * m },
+          { x: b.x - tx * m + nx * sign * g, y: b.y - ty * m + ny * sign * g },
+          { x: a.x + tx * m + nx * sign * g, y: a.y + ty * m + ny * sign * g },
+        ];
+        out.push({ id: `${id}-bayg${i}`, kind: "prism", points: quad, baseIn: sill + fw, heightIn: H - fw * 2, color: GLASS, label: opening.label, role: "opening", roughness: 0.1, metalness: 0.2, opacity: 0.5, mapScale: 48 });
+      });
+      return out;
+    }
+    out.push(slab(0, W, sill, H, color)); // frame block
+    const inset = fw;
+    if (spec.arched) {
+      const R = W / 2;
+      const spring = sill + H - R;
+      out.length = 0;
+      out.push(slab(0, W, sill, Math.max(1, H - R), color));
+      const seg = 14;
+      const arc = [];
+      for (let i = 0; i <= seg; i += 1) {
+        const a = Math.PI - (Math.PI * i) / seg;
+        arc.push({ s: R + Math.cos(a) * R, y: spring + Math.sin(a) * R });
+      }
+      const innerR = Math.max(1, R - inset);
+      const arcIn = [];
+      for (let i = 0; i <= seg; i += 1) {
+        const a = Math.PI - (Math.PI * i) / seg;
+        arcIn.push({ s: R + Math.cos(a) * innerR, y: spring + Math.sin(a) * innerR });
+      }
+      const P = (pt, d) => {
+        const w = at(pt.s, d);
+        return { x: w.x, y: pt.y, z: w.y };
+      };
+      const frameTris = [];
+      const glassTris = [];
+      const spandrel = [];
+      for (let i = 0; i < seg; i += 1) {
+        const o0 = P(arc[i], 0.4);
+        const o1 = P(arc[i + 1], 0.4);
+        const i0 = P(arcIn[i], 0.4);
+        const i1 = P(arcIn[i + 1], 0.4);
+        frameTris.push(o0, o1, i1, o0, i1, i0);
+        const c = P({ s: R, y: spring }, 0.3);
+        glassTris.push(i0, i1, c);
+        // spandrel between rectangle top corner and arc (wall colored)
+        const corner = i < seg / 2 ? P({ s: 0, y: sill + H }, 0.5) : P({ s: W, y: sill + H }, 0.5);
+        spandrel.push(P(arc[i], 0.5), corner, P(arc[i + 1], 0.5));
+      }
+      const flat = (tris) => tris.flatMap((v) => [v.x, v.y, v.z]);
+      out.push({ id: `${id}-archframe`, kind: "trimesh", positions: flat(frameTris), color, label: opening.label, role: "opening", heightIn: sill + H, roughness: 0.5, metalness: 0.05, opacity: 1 });
+      out.push({ id: `${id}-archglass`, kind: "trimesh", positions: flat(glassTris), color: GLASS, label: opening.label, role: "opening", heightIn: sill + H, roughness: 0.1, metalness: 0.2, opacity: 0.5 });
+      out.push({ id: `${id}-archspan`, kind: "trimesh", positions: flat(spandrel), color: wallColor, label: opening.label, role: "opening", heightIn: sill + H, roughness: 0.9, metalness: 0.02, opacity: 1 });
+      out.push(glass(inset, W - inset, sill + inset, Math.max(1, H - R - inset)));
+      return out;
+    }
+    out.push(glass(inset, W - inset, sill + inset, H - inset * 2));
+    if (opening.style === "double-hung" || opening.style === "single-hung") {
+      out.push(slab(inset, W - inset, sill + H / 2 - 0.8, 1.6, color));
+    }
+    if (opening.style === "window-slider") out.push(slab(W / 2 - 0.8, W / 2 + 0.8, sill + inset, H - inset * 2, color));
+    const bar = 0.8;
+    const grid = opening.grid || "none";
+    const gx0 = inset;
+    const gx1 = W - inset;
+    const gy0 = sill + inset;
+    const gh = H - inset * 2;
+    if (grid === "colonial") {
+      for (const f of [1 / 3, 2 / 3]) out.push(slab(gx0 + (gx1 - gx0) * f - bar / 2, gx0 + (gx1 - gx0) * f + bar / 2, gy0, gh, color));
+      out.push(slab(gx0, gx1, gy0 + gh / 2 - bar / 2, bar, color));
+    } else if (grid === "prairie") {
+      const m = Math.min(W, H) * 0.22;
+      out.push(slab(gx0 + m, gx0 + m + bar, gy0, gh, color), slab(gx1 - m - bar, gx1 - m, gy0, gh, color));
+      out.push(slab(gx0, gx1, gy0 + m, bar, color), slab(gx0, gx1, gy0 + gh - m, bar, color));
+    } else if (grid === "top") {
+      const cut = gy0 + gh * 0.66;
+      out.push(slab(gx0, gx1, cut, bar, color));
+      for (const f of [1 / 3, 2 / 3]) out.push(slab(gx0 + (gx1 - gx0) * f - bar / 2, gx0 + (gx1 - gx0) * f + bar / 2, cut, gh * 0.34, color));
+    }
+    return out;
+  }
+
+  if (opening.kind === "garage") {
+    out.push(slab(0, W, 0, H, color));
+    for (let i = 1; i <= 3; i += 1) out.push(slab(0, W, (H * i) / 4 - 0.4, 0.8, shade(color, 0.35)));
+    const panes = Math.max(3, Math.round(W / 24));
+    for (let i = 0; i < panes; i += 1) {
+      const s0 = ((i + 0.15) * W) / panes;
+      const s1 = ((i + 0.85) * W) / panes;
+      out.push(box(s0, s1, -t * 0.7 + depth, -t * 0.7 + depth + 0.5, H * 0.74, H * 0.14, GLASS, { roughness: 0.1, opacity: 0.6 }));
+    }
+    if ((spec.leaves || 1) === 1 && W > 150) out.push(slab(W / 2 - 0.6, W / 2 + 0.6, 0, H, shade(color, 0.4)));
+    return out;
+  }
+
+  // doors and sliders
+  const leaves = spec.leaves || 1;
+  out.push(slab(-2, W + 2, 0, H + 2, shade(color, 0.25))); // casing
+  out.push(box(0, W, -t * 0.7 + depth, -t * 0.7 + depth * 1.8, 0, H, color)); // slab(s)
+  const lw = W / leaves;
+  for (let i = 0; i < leaves; i += 1) {
+    const s0 = i * lw;
+    if (leaves > 1 && i > 0) out.push(box(s0 - 0.4, s0 + 0.4, -t * 0.7 + depth * 1.8, -t * 0.7 + depth * 2.2, 0, H, shade(color, 0.45)));
+    if (spec.glass === "full") {
+      out.push(box(s0 + fw, s0 + lw - fw, -t * 0.7 + depth * 1.8, -t * 0.7 + depth * 1.9, fw, H - fw * 2, GLASS, { roughness: 0.1, opacity: 0.5 }));
+      if (opening.style === "french") {
+        for (const f of [0.25, 0.5, 0.75]) out.push(box(s0 + fw, s0 + lw - fw, -t * 0.7 + depth * 1.9, -t * 0.7 + depth * 2.2, H * f - 0.4, 0.8, color));
+        out.push(box(s0 + lw / 2 - 0.4, s0 + lw / 2 + 0.4, -t * 0.7 + depth * 1.9, -t * 0.7 + depth * 2.2, fw, H - fw * 2, color));
+      }
+    } else if (spec.glass === "lite") {
+      out.push(box(s0 + lw * 0.2, s0 + lw * 0.8, -t * 0.7 + depth * 1.8, -t * 0.7 + depth * 1.95, H * 0.58, H * 0.3, GLASS, { roughness: 0.1, opacity: 0.55 }));
+    }
+    if (spec.panels) {
+      const pc = shade(color, 0.18);
+      const rows = spec.glass === "lite" ? [[0.12, 0.3]] : [[0.62, 0.26], [0.34, 0.22], [0.08, 0.2]];
+      const upper = spec.glass === "lite" ? [[0.08, 0.38]] : [];
+      void upper;
+      for (const [y0, hh] of spec.glass === "lite" ? [[0.1, 0.38]] : rows) {
+        out.push(box(s0 + lw * 0.16, s0 + lw * 0.84, -t * 0.7 + depth * 1.8, -t * 0.7 + depth * 2.1, H * y0, H * hh, pc));
+      }
+    }
+  }
+  return out;
+}
+
+/** Walls (with door/window cut-outs, siding per wall), openings with frames/glass, and the roof for one building. */
 function buildingMeshes(shape, k = 1) {
   const meshes = [];
-  const wallColor = shape.buildingType === "garage" ? "#cbd5e1" : "#e7e5e4";
   buildingWallPieces(shape, k).forEach((piece, index) => {
+    const finish = wallSiding(shape, piece.wall);
+    const spec = sidingType(finish.type);
     meshes.push({
       id: `${shape.id}#wp${index}`,
       kind: "prism",
       points: piece.points,
       baseIn: piece.baseIn,
       heightIn: piece.heightIn,
-      color: wallColor,
+      color: finish.color,
+      pattern: spec.pattern,
       label: shape.label,
       role: "building",
-      roughness: 0.9,
+      roughness: spec.roughness,
       metalness: 0.02,
       opacity: 1,
       mapScale: 48,
     });
   });
+  const firstFinish = wallSiding(shape, 0);
   for (const opening of shape.openings || []) {
-    const frame = openingFrame(shape, opening, k);
-    if (!frame) continue;
-    const { p1, p2, n } = frame;
-    const t = 2 * k;
-    const mid = (p) => ({ x: p.x - n.x * frame.thickness * 0.5, y: p.y - n.y * frame.thickness * 0.5 });
-    const a = mid(p1);
-    const b = mid(p2);
-    meshes.push({
-      id: `${shape.id}#op-${opening.id}`,
-      kind: "prism",
-      points: [a, b, { x: b.x - n.x * t, y: b.y - n.y * t }, { x: a.x - n.x * t, y: a.y - n.y * t }],
-      baseIn: Number(opening.sillIn || 0),
-      heightIn: Number(opening.heightIn || 80),
-      color: opening.kind === "window" ? "#7dd3fc" : opening.kind === "garage" ? "#a8a29e" : "#7c4a2d",
-      label: opening.label,
-      role: "opening",
-      roughness: 0.5,
-      metalness: 0.05,
-      opacity: opening.kind === "window" ? 0.65 : 1,
-      mapScale: 48,
-    });
+    meshes.push(...openingMeshes(shape, opening, k, wallSiding(shape, opening.wall).color || firstFinish.color));
   }
-  const tris = buildingRoofTriangles(shape);
+  const tris = buildingRoofTriangles(shape, k);
   if (tris.length) {
+    const roof = roofMaterial(shape.roofMaterial);
     meshes.push({
       id: `${shape.id}#roof`,
       kind: "trimesh",
       positions: tris.flatMap((v) => [v.x, v.y, v.z]),
-      color: shape.roofType === "flat" ? "#78716c" : "#7c3f2e",
+      color: shape.roofColor || roof.defaultColor,
+      pattern: roof.pattern,
       label: `${shape.label} (techo)`,
       role: "roof",
       heightIn: Math.max(...tris.map((v) => v.y)),
-      roughness: 0.85,
-      metalness: 0.02,
+      roughness: roof.roughness,
+      metalness: roof.metalness,
       opacity: 1,
     });
   }
   return meshes;
 }
-
 function deckMeshes(shape, geometry) {
   const height = Math.max(0, Number(shape.deckHeightIn ?? 24));
   const slab = Math.min(6, Math.max(2, height || 2));

@@ -101,6 +101,11 @@ async function fetchEsriTiles(lat, lng, timeoutMs) {
     .toBuffer();
   return buffer;
 }
+/** Server-only: never send this value to the client. */
+export function googleServerKey() {
+  return googleKey();
+}
+
 export function googleConfigured() {
   return Boolean(googleKey());
 }

@@ -103,6 +103,8 @@ import PropertiesTab from "./studio/PropertiesTab";
 import QuantitiesTab from "./studio/QuantitiesTab";
 import RightPanel from "./studio/RightPanel";
 import SiteImportPanel from "./studio/SiteImportPanel";
+import StreetViewPanel from "./studio/StreetViewPanel";
+import { footprintToPlanPoints, planBox } from "@/lib/cad-footprint";
 import StatusBar from "./studio/StatusBar";
 import ToolPalette from "./studio/ToolPalette";
 import TopBar from "./studio/TopBar";
@@ -197,6 +199,7 @@ export default function CadApp() {
   const [tab, setTab] = useState("props");
   const [panelOpen, setPanelOpen] = useState(true);
   const [siteOpen, setSiteOpen] = useState(false);
+  const [streetOpen, setStreetOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [applyingEstimate, setApplyingEstimate] = useState(false);
   const [histVersion, setHistVersion] = useState(0);
@@ -909,6 +912,84 @@ export default function CadApp() {
     },
     [applyFit, commit, unitSystem],
   );
+
+  /** Turn an OpenStreetMap footprint candidate into a building at the right scale and position on the site photo. */
+  const traceFootprint = useCallback(
+    (candidate, siteOverride) => {
+      const site = siteOverride || geometryRef.current.site;
+      if (!site?.widthIn || !candidate?.ring?.length) return null;
+      const points = footprintToPlanPoints(site, candidate.ring);
+      if (points.length < 3) return null;
+      const made = createBuildingPack({
+        points,
+        buildingType: candidate.buildingType || "house",
+        stories: candidate.stories || 1,
+        roofType: candidate.roofType || "gable",
+        name: "Casa",
+      });
+      const building = { ...made.building, osmId: candidate.id };
+      const pack = { ...made, building, siteShapes: [building] };
+      commit((prev) => {
+        const cleaned = {
+          ...prev,
+          layers: (prev.layers || []).map((layer) => ({
+            ...layer,
+            shapes: (layer.shapes || []).filter((shape) => !(shape.kind === "building" && shape.osmId === candidate.id)),
+          })),
+        };
+        return mergePackInto(cleaned, pack);
+      });
+      setSelectedId(building.id);
+      setSelectedOpeningId("");
+      setViewMode("plan");
+      const box = planBox(points);
+      const w = Math.max(box.widthIn, 600);
+      const h = Math.max(box.heightIn, 400);
+      // Delayed so a pending "fit whole site" from the import cannot override the zoom to the house.
+      setTimeout(
+        () => applyFit({ x: box.x - (w - box.widthIn) / 2 - w * 0.3, y: box.y - (h - box.heightIn) / 2 - h * 0.3, widthIn: w * 1.6, heightIn: h * 1.6 }, unitSystem, 30, 44),
+        350,
+      );
+      setStatus(`Casa trazada desde OpenStreetMap · ${Math.round(candidate.areaSqFt || 0)} sq ft de huella`);
+      return building;
+    },
+    [applyFit, commit, unitSystem],
+  );
+
+  /** Set a siding / roof / door / window color on the selected (or main) building, e.g. from the Street View eyedropper. */
+  const applyHouseColor = useCallback(
+    (target, hex) => {
+      const buildings = listBuildings(geometryRef.current);
+      const building = buildings.find((item) => item.id === selectedId) || buildings.find((item) => item.buildingType === "house") || buildings[0];
+      if (!building) {
+        setStatus("Primero traza o dibuja la casa para aplicarle el color");
+        return false;
+      }
+      commit((prev) =>
+        resyncBuildingAttachments(
+          updateShapeById(prev, building.id, (shape) => {
+            if (target === "siding") return normalizeBuilding({ ...shape, siding: { type: shape.siding?.type, color: hex }, wallFinish: {} });
+            if (target === "roof") return normalizeBuilding({ ...shape, roofColor: hex });
+            const wantWindow = target === "window";
+            return normalizeBuilding({
+              ...shape,
+              openings: (shape.openings || []).map((o) => (o.kind !== "garage" && (o.kind === "window") === wantWindow ? { ...o, color: hex } : o)),
+            });
+          }),
+          building.id,
+        ),
+      );
+      setStatus(`Color ${hex} aplicado a ${{ siding: "el siding", roof: "el techo", door: "las puertas", window: "las ventanas" }[target]}`);
+      return true;
+    },
+    [commit, selectedId],
+  );
+
+  const startManualTrace = () => {
+    setTool("house");
+    setSiteOpen(false);
+    setStatus("Traza la casa: clic en cada esquina de la casa sobre la foto · Enter cierra");
+  };
 
   const clearSite = () => {
     commit((prev) => ({ ...prev, site: null }));
@@ -1861,8 +1942,14 @@ export default function CadApp() {
             onClearReference={clearReference}
             onReferenceFile={onReferenceFile}
             onReferenceWidth={(widthIn) => commit((prev) => setReferenceWidth(prev, widthIn))}
+            onTraceFootprint={traceFootprint}
+            onTraceManual={startManualTrace}
+            onStreetView={() => setStreetOpen(true)}
             onClose={() => setSiteOpen(false)}
           />
+        ) : null}
+        {streetOpen ? (
+          <StreetViewPanel site={geometry.site} onApplyColor={applyHouseColor} onClose={() => setStreetOpen(false)} />
         ) : null}
         <div className={styles.zoomCluster}>
           <button type="button" className={styles.btn} data-size="icon" aria-label="Acercar" title="Acercar" onClick={() => zoomBy(1.25)}>
@@ -1913,6 +2000,18 @@ export default function CadApp() {
             onPick={pickProduct}
             selectedLabel={selected ? selected.label || selected.type : ""}
             onApplyToSelected={applyProductToSelected}
+            house={{
+              building: selected && selected.kind === "building" ? selected : null,
+              opening: selected && selected.kind === "building" ? findOpening(selected, selectedOpeningId) : null,
+              buildings: listBuildings(geometry),
+              geometry,
+              h: outdoor,
+              unitSystem,
+              onSelectBuilding: (id) => {
+                setSelectedId(id);
+                setSelectedOpeningId("");
+              },
+            }}
           />
         ) : null}
         {tab === "layers" ? (

@@ -8,18 +8,24 @@
  * Plan units: coordinates are inches (imperial) or mm (metric). Vertical dimensions (wall height,
  * sill, door height) are always inches. `k` = coordinate units per inch (1 imperial, 25.4 metric).
  *
- * Leaf module: no imports so cad-geometry / cad-hardscape-design can depend on it without cycles.
+ * Near-leaf module: only imports the leaf catalog cad-house-materials so cad-geometry / cad-hardscape-design\n * can depend on it without cycles.
  */
+
+import {
+  OPENING_STYLES,
+  coerceStyle,
+  normalizeFinish,
+  normalizeOpeningLook,
+  normalizeRoofFields,
+  DEFAULT_SIDING,
+  ROOF_SHAPES,
+} from "./cad-house-materials.js";
 
 export const BUILDING_KIND = "building";
 export const DEFAULT_WALL_IN = 6;
 export const DEFAULT_WALL_HEIGHT_IN = 108;
 
-export const ROOF_TYPES = [
-  { id: "gable", label: "A dos aguas" },
-  { id: "hip", label: "A cuatro aguas" },
-  { id: "flat", label: "Plano" },
-];
+export const ROOF_TYPES = ROOF_SHAPES.map(({ id, label }) => ({ id, label }));
 
 export const BUILDING_TYPES = [
   { id: "house", label: "Casa" },
@@ -117,6 +123,12 @@ export function createBuilding({
   roofType = "gable",
   openings = [],
   id = "",
+  siding,
+  wallFinish,
+  roofMaterial,
+  roofColor,
+  roofPitch,
+  roofOverhangIn,
 } = {}) {
   const pts = Array.isArray(points) && points.length >= 3
     ? points.map((p) => ({ x: num(p.x), y: num(p.y) }))
@@ -136,6 +148,12 @@ export function createBuilding({
     stories,
     roofType,
     openings,
+    siding,
+    wallFinish,
+    roofMaterial,
+    roofColor,
+    roofPitch,
+    roofOverhangIn,
     fill: "rgba(148,163,184,0.16)",
     stroke: type === "house" ? "#e2e8f0" : "#94a3b8",
   });
@@ -158,7 +176,10 @@ export function normalizeBuilding(shape = {}) {
     wallIn: clamp(num(shape.wallIn, DEFAULT_WALL_IN), 2, 24),
     wallHeightIn: clamp(num(shape.wallHeightIn, DEFAULT_WALL_HEIGHT_IN), 60, 240),
     stories: clamp(Math.round(num(shape.stories, 1)), 1, 3),
-    roofType: ROOF_TYPES.some((item) => item.id === shape.roofType) ? shape.roofType : "gable",
+    ...normalizeRoofFields(shape),
+    siding: normalizeFinish(shape.siding, DEFAULT_SIDING),
+    wallFinish: normalizeWallFinish(shape.wallFinish, points.length, shape.siding),
+    estimateHouse: shape.estimateHouse === true,
     label: String(shape.label || defaultBuildingName(shape.buildingType)).slice(0, 80),
   };
   if (points.length < 3) return { ...base, openings: [] };
@@ -168,6 +189,25 @@ export function normalizeBuilding(shape = {}) {
     .map((opening) => normalizeOpening(opening, walls))
     .filter(Boolean);
   return { ...base, openings };
+}
+
+/** Per-wall siding overrides keyed by wall index (only walls that exist; empty = use building siding). */
+function normalizeWallFinish(input, wallCount, buildingSiding) {
+  const out = {};
+  if (!input || typeof input !== "object") return out;
+  const fallback = normalizeFinish(buildingSiding, DEFAULT_SIDING);
+  for (const [key, value] of Object.entries(input)) {
+    const index = Math.round(Number(key));
+    if (!Number.isInteger(index) || index < 0 || index >= wallCount || !value || typeof value !== "object") continue;
+    out[index] = normalizeFinish(value, fallback);
+  }
+  return out;
+}
+
+/** Siding that applies to one wall (override first, then the building default). */
+export function wallSiding(building, wallIndex) {
+  const own = building?.wallFinish?.[wallIndex];
+  return own ? normalizeFinish(own, DEFAULT_SIDING) : normalizeFinish(building?.siding, DEFAULT_SIDING);
 }
 
 export function buildingWalls(building, k = 1) {
@@ -252,7 +292,9 @@ export function wallBySide(building, side = "back", northDeg = 0) {
 export function normalizeOpening(opening = {}, walls = []) {
   if (!opening || typeof opening !== "object") return null;
   const kind = OPENING_KINDS[opening.kind] ? opening.kind : "door";
-  const spec = OPENING_KINDS[kind];
+  const look = normalizeOpeningLook(opening, kind);
+  const styleSpec = OPENING_STYLES[opening.style]?.kind === kind ? OPENING_STYLES[opening.style] : null;
+  const spec = styleSpec || OPENING_KINDS[kind];
   const wallIndex = Math.round(num(opening.wall, 0));
   const wall = walls[wallIndex];
   if (!wall) return null;
@@ -271,19 +313,27 @@ export function normalizeOpening(opening = {}, walls = []) {
     sillIn: clamp(num(opening.sillIn, spec.sillIn), 0, 120),
     heightIn: clamp(num(opening.heightIn, spec.heightIn), 12, 120),
     swing: opening.swing === "out" ? "out" : "in",
+    style: look.style,
+    color: look.color,
+    grid: look.grid,
     label: String(opening.label || spec.label).slice(0, 40),
   };
 }
 
-export function createOpening(building, { kind = "door", wall = 0, offsetIn, widthIn, sillIn, heightIn, swing, label } = {}) {
+export function createOpening(building, { kind = "door", style, wall = 0, offsetIn, widthIn, sillIn, heightIn, swing, label, color, grid } = {}) {
   const walls = buildingWalls(building);
   const w = walls[wall];
   if (!w) return null;
-  const spec = OPENING_KINDS[kind] || OPENING_KINDS.door;
+  const styleSpec = OPENING_STYLES[style] || null;
+  if (styleSpec) kind = styleSpec.kind;
+  const spec = styleSpec || OPENING_KINDS[kind] || OPENING_KINDS.door;
   return normalizeOpening(
     {
       id: uid("op"),
       kind: OPENING_KINDS[kind] ? kind : "door",
+      style: styleSpec ? style : coerceStyle(OPENING_KINDS[kind] ? kind : "door", undefined),
+      color,
+      grid,
       wall,
       offsetIn: offsetIn ?? w.lengthIn / 2,
       widthIn: widthIn ?? spec.widthIn,
@@ -339,7 +389,11 @@ export function openingFrame(building, opening, k = 1) {
   };
 }
 
-/** Drawable parts for plan view/PDF/DXF. Points only; renderers build paths. */
+/**
+ * Drawable parts for plan view/PDF/DXF. Points only; renderers build paths.
+ * `leaf`/`swing` stay as the first leaf for back-compat; `leaves`/`swings` carry every leaf (double/french doors),
+ * `bay` is a projecting polygon, `arcs` are solid arcs (arched window head).
+ */
 export function openingPlanParts(building, opening, k = 1) {
   const frame = openingFrame(building, opening, k);
   if (!frame) return null;
@@ -347,37 +401,82 @@ export function openingPlanParts(building, opening, k = 1) {
   const t = thickness;
   const inner = (p) => ({ x: p.x - n.x * t, y: p.y - n.y * t });
   const gap = [p1, p2, inner(p2), inner(p1)];
-  const parts = { kind: opening.kind, gap, leaf: null, swing: null, ticks: [], center: frame.center };
+  const style = OPENING_STYLES[opening.style] || null;
+  const parts = {
+    kind: opening.kind,
+    style: opening.style || "",
+    gap,
+    leaf: null,
+    swing: null,
+    leaves: [],
+    swings: [],
+    ticks: [],
+    bay: null,
+    arcs: [],
+    center: frame.center,
+  };
   const width = num(opening.widthIn);
+  const at = (p, s) => ({ x: p.x + u.x * s, y: p.y + u.y * s });
+  const lay = (p, f) => ({ x: p.x - n.x * t * f, y: p.y - n.y * t * f });
   if (opening.kind === "door") {
     const dirSign = opening.swing === "out" ? 1 : -1; // inward = -n
     const m = { x: n.x * dirSign, y: n.y * dirSign };
-    const hinge = dirSign < 0 ? inner(p1) : p1;
-    const closed = { x: hinge.x + u.x * width, y: hinge.y + u.y * width };
-    const open = { x: hinge.x + m.x * width, y: hinge.y + m.y * width };
-    parts.leaf = [hinge, open];
-    const cross = u.x * m.y - u.y * m.x;
-    parts.swing = { from: closed, to: open, radius: width, sweep: cross > 0 ? 1 : 0, hinge };
+    const doubled = Number(style?.leaves) === 2;
+    const leafW = doubled ? width / 2 : width;
+    const hinges = doubled ? [{ p: p1, dir: 1 }, { p: p2, dir: -1 }] : [{ p: p1, dir: 1 }];
+    for (const h of hinges) {
+      const hinge = dirSign < 0 ? inner(h.p) : h.p;
+      const closedPt = { x: hinge.x + u.x * leafW * h.dir, y: hinge.y + u.y * leafW * h.dir };
+      const open = { x: hinge.x + m.x * leafW, y: hinge.y + m.y * leafW };
+      const cross = (u.x * h.dir) * m.y - (u.y * h.dir) * m.x;
+      parts.leaves.push([hinge, open]);
+      parts.swings.push({ from: closedPt, to: open, radius: leafW, sweep: cross > 0 ? 1 : 0, hinge });
+    }
+    parts.leaf = parts.leaves[0];
+    parts.swing = parts.swings[0];
+    if (opening.style === "french") {
+      parts.ticks.push([lay(p1, 0.5), lay(p2, 0.5)]);
+    }
   } else if (opening.kind === "slider") {
-    const mid = (p) => ({ x: p.x - n.x * t * 0.35, y: p.y - n.y * t * 0.35 });
-    const mid2 = (p) => ({ x: p.x - n.x * t * 0.65, y: p.y - n.y * t * 0.65 });
-    parts.ticks.push([mid(p1), mid({ x: p1.x + u.x * width * 0.55, y: p1.y + u.y * width * 0.55 })]);
-    parts.ticks.push([mid2({ x: p2.x - u.x * width * 0.55, y: p2.y - u.y * width * 0.55 }), mid2(p2)]);
+    parts.ticks.push([lay(p1, 0.35), lay(at(p1, width * 0.55), 0.35)]);
+    parts.ticks.push([lay(at(p2, -width * 0.55), 0.65), lay(p2, 0.65)]);
   } else if (opening.kind === "window") {
-    for (const f of [0.2, 0.5, 0.8]) {
-      const a = { x: p1.x - n.x * t * f, y: p1.y - n.y * t * f };
-      const b = { x: p2.x - n.x * t * f, y: p2.y - n.y * t * f };
-      parts.ticks.push([a, b]);
+    const id = opening.style;
+    if (id === "casement") {
+      for (const f of [0.2, 0.8]) parts.ticks.push([lay(p1, f), lay(p2, f)]);
+      const hinge = p1;
+      const open = { x: hinge.x + n.x * width * 0.9, y: hinge.y + n.y * width * 0.9 };
+      const closedPt = { x: hinge.x + u.x * width, y: hinge.y + u.y * width };
+      const cross = u.x * n.y - u.y * n.x;
+      parts.leaves.push([hinge, open]);
+      parts.swings.push({ from: closedPt, to: open, radius: width, sweep: cross > 0 ? 1 : 0, hinge });
+    } else if (id === "window-slider") {
+      parts.ticks.push([lay(p1, 0.3), lay(at(p1, width * 0.55), 0.3)]);
+      parts.ticks.push([lay(at(p2, -width * 0.55), 0.7), lay(p2, 0.7)]);
+      parts.ticks.push([lay(p1, 0.5), lay(p2, 0.5)]);
+    } else if (id === "picture") {
+      for (const f of [0.35, 0.65]) parts.ticks.push([lay(p1, f), lay(p2, f)]);
+    } else if (id === "bay") {
+      const proj = num(style?.projectionIn, 16) * k;
+      const shoulder = Math.min(width * 0.22, proj * 1.2);
+      const out = (p, s) => ({ x: p.x + n.x * s, y: p.y + n.y * s });
+      parts.bay = [p1, out(at(p1, shoulder), proj), out(at(p2, -shoulder), proj), p2];
+      for (const f of [0.35, 0.65]) parts.ticks.push([lay(p1, f), lay(p2, f)]);
+    } else {
+      for (const f of [0.2, 0.5, 0.8]) parts.ticks.push([lay(p1, f), lay(p2, f)]);
+      if (id === "arched") {
+        parts.arcs.push({ from: p1, to: p2, radius: width / 2, sweep: n.x * u.y - n.y * u.x > 0 ? 0 : 1 });
+      }
     }
   } else if (opening.kind === "garage") {
-    parts.ticks.push([
-      { x: p1.x - n.x * t * 0.5, y: p1.y - n.y * t * 0.5 },
-      { x: p2.x - n.x * t * 0.5, y: p2.y - n.y * t * 0.5 },
-    ]);
+    parts.ticks.push([lay(p1, 0.5), lay(p2, 0.5)]);
+    if (opening.style === "garage-double" || opening.style === "garage-16x7") {
+      const mid = at(p1, width / 2);
+      parts.ticks.push([lay(mid, 0.1), lay(mid, 0.9)]);
+    }
   }
   return parts;
 }
-
 /** Nearest wall + offset to a plan point (for the Puerta/Ventana tools). */
 export function nearestWallPoint(building, point, k = 1) {
   let best = null;
@@ -506,108 +605,138 @@ export function buildingWallPieces(building, k = 1) {
       .sort((a, b) => a.s0 - b.s0);
     let cursor = 0;
     for (const cut of cuts) {
-      if (cut.s0 > cursor + 0.5) pieces.push({ points: quad(cursor, cut.s0), baseIn: 0, heightIn: total });
+      if (cut.s0 > cursor + 0.5) pieces.push({ wall: wall.index, points: quad(cursor, cut.s0), baseIn: 0, heightIn: total });
       const sill = num(cut.o.sillIn);
       const head = Math.min(total, sill + num(cut.o.heightIn));
-      if (sill > 0.5) pieces.push({ points: quad(cut.s0, cut.s1), baseIn: 0, heightIn: sill });
-      if (total - head > 0.5) pieces.push({ points: quad(cut.s0, cut.s1), baseIn: head, heightIn: total - head });
+      if (sill > 0.5) pieces.push({ wall: wall.index, points: quad(cut.s0, cut.s1), baseIn: 0, heightIn: sill });
+      if (total - head > 0.5) pieces.push({ wall: wall.index, points: quad(cut.s0, cut.s1), baseIn: head, heightIn: total - head });
       cursor = Math.max(cursor, cut.s1);
     }
-    if (wall.lengthIn - cursor > 0.5) pieces.push({ points: quad(cursor, wall.lengthIn), baseIn: 0, heightIn: total });
+    if (wall.lengthIn - cursor > 0.5) pieces.push({ wall: wall.index, points: quad(cursor, wall.lengthIn), baseIn: 0, heightIn: total });
   }
   return pieces;
 }
 
 /**
- * Simple roof massing as triangles in world coords { x, y(up, inches), z(plan y) }.
- * Gable/hip: ridge over the longer side of the bounding box. Non-rectangular footprints fall back to a
- * hip-style fan toward the centroid — massing only, not a framing model.
+ * Roof massing. Returns { triangles, rise, eaveY, topY, baseY, rectangular, box, ridgeAlongX, shape, pitch, overhang }.
+ * Triangles are world coords { x, y(up, inches), z(plan y) }.
+ * Gable/hip: ridge over the longer side of the bounding box. Shed: high side at the top of the plan (min y).
+ * Non-rectangular footprints fall back to a hip-style fan toward the centroid — massing only, not a framing model.
+ * Pitch is rise per 12 (building.roofPitch); eaves hang `roofOverhangIn` past the walls.
  */
-export function buildingRoofTriangles(building) {
-  const type = building.roofType || "gable";
+export function buildingRoofModel(building, k = 1) {
+  const type = ROOF_SHAPES.some((item) => item.id === building.roofType) ? building.roofType : "gable";
   const pts = building.points || [];
-  if (pts.length < 3) return [];
+  const model = { triangles: [], rise: 0, eaveY: 0, topY: 0, baseY: 0, rectangular: false, box: pointsBox(pts), ridgeAlongX: true, shape: type, pitch: 0, overhang: 0 };
+  if (pts.length < 3) return model;
   const storyH = num(building.wallHeightIn, DEFAULT_WALL_HEIGHT_IN);
   const base = storyH * clamp(Math.round(num(building.stories, 1)), 1, 3);
-  const box = pointsBox(pts);
+  const box = model.box;
+  const pitch = type === "flat" ? 0 : clamp(num(building.roofPitch, ROOF_SHAPES.find((item) => item.id === type)?.defaultPitch ?? 6), 1, 18);
+  const oh = clamp(num(building.roofOverhangIn, 12), 0, 48) * k;
   const run = Math.min(box.width, box.height) / 2;
-  const rise = type === "flat" ? 0 : Math.min(96, run * 0.45);
-  const tri = [];
+  const rise = type === "flat" ? 0 : Math.min(240, (type === "shed" ? box.height : run) * (pitch / 12));
+  const eave = base - (oh / k) * (pitch / 12);
+  Object.assign(model, { rise, eaveY: eave, topY: base + rise, baseY: base, pitch, overhang: oh });
+  const tri = model.triangles;
   const P = (x, z, y = base) => ({ x, y, z });
   const push = (a, b, c) => tri.push(a, b, c);
   const rectangular =
     pts.length === 4 &&
     Math.abs(pointsArea(pts) - box.width * box.height) < Math.max(1, box.width * box.height * 0.01);
+  model.rectangular = rectangular;
+  const x0 = box.x - oh;
+  const x1 = box.x + box.width + oh;
+  const z0 = box.y - oh;
+  const z1 = box.y + box.height + oh;
+  const top = base + rise;
+  const E = (x, z) => P(x, z, eave);
   if (type === "flat") {
-    // flat slab cap: fan from centroid
     const cx = pts.reduce((s, p) => s + num(p.x), 0) / pts.length;
     const cy = pts.reduce((s, p) => s + num(p.y), 0) / pts.length;
-    for (let i = 0; i < pts.length; i += 1) {
-      const a = pts[i];
-      const b = pts[(i + 1) % pts.length];
-      push(P(num(a.x), num(a.y), base + 6), P(num(b.x), num(b.y), base + 6), P(cx, cy, base + 6));
+    const grow = rectangular ? 0 : 1 + (oh * 2) / Math.max(1, Math.max(box.width, box.height));
+    const q = (p) => (rectangular ? p : { x: cx + (num(p.x) - cx) * grow, y: cy + (num(p.y) - cy) * grow });
+    const source = rectangular ? [{ x: x0, y: z0 }, { x: x1, y: z0 }, { x: x1, y: z1 }, { x: x0, y: z1 }] : pts.map(q);
+    const ccx = source.reduce((s, p) => s + p.x, 0) / source.length;
+    const ccy = source.reduce((s, p) => s + p.y, 0) / source.length;
+    for (let i = 0; i < source.length; i += 1) {
+      const a = source[i];
+      const b = source[(i + 1) % source.length];
+      push(P(a.x, a.y, base + 6), P(b.x, b.y, base + 6), P(ccx, ccy, base + 6));
     }
-    return tri;
+    model.topY = base + 6;
+    return model;
   }
   if (rectangular) {
-    const x0 = box.x;
-    const x1 = box.x + box.width;
-    const z0 = box.y;
-    const z1 = box.y + box.height;
-    const top = base + rise;
     const ridgeAlongX = box.width >= box.height;
+    model.ridgeAlongX = ridgeAlongX;
+    if (type === "shed") {
+      // high edge at z0 (top of plan), low edge at z1
+      push(P(x0, z0, top), P(x1, z0, top), E(x1, z1));
+      push(P(x0, z0, top), E(x1, z1), E(x0, z1));
+      push(E(x0, z0), P(x0, z0, top), E(x0, z1));
+      push(E(x1, z0), E(x1, z1), P(x1, z0, top));
+      push(E(x0, z0), E(x1, z0), P(x1, z0, top));
+      push(E(x0, z0), P(x1, z0, top), P(x0, z0, top));
+      model.ridgeAlongX = true;
+      return model;
+    }
     if (type === "gable") {
       if (ridgeAlongX) {
         const zm = (z0 + z1) / 2;
-        push(P(x0, z0), P(x1, z0), P(x1, zm, top));
-        push(P(x0, z0), P(x1, zm, top), P(x0, zm, top));
-        push(P(x0, z1), P(x1, zm, top), P(x1, z1));
-        push(P(x0, z1), P(x0, zm, top), P(x1, zm, top));
-        push(P(x0, z0), P(x0, zm, top), P(x0, z1));
-        push(P(x1, z0), P(x1, z1), P(x1, zm, top));
+        push(E(x0, z0), E(x1, z0), P(x1, zm, top));
+        push(E(x0, z0), P(x1, zm, top), P(x0, zm, top));
+        push(E(x0, z1), P(x1, zm, top), E(x1, z1));
+        push(E(x0, z1), P(x0, zm, top), P(x1, zm, top));
+        push(E(x0, z0), P(x0, zm, top), E(x0, z1));
+        push(E(x1, z0), E(x1, z1), P(x1, zm, top));
       } else {
         const xm = (x0 + x1) / 2;
-        push(P(x0, z0), P(xm, z0, top), P(xm, z1, top));
-        push(P(x0, z0), P(xm, z1, top), P(x0, z1));
-        push(P(x1, z0), P(x1, z1), P(xm, z1, top));
-        push(P(x1, z0), P(xm, z1, top), P(xm, z0, top));
-        push(P(x0, z0), P(x1, z0), P(xm, z0, top));
-        push(P(x0, z1), P(xm, z1, top), P(x1, z1));
+        push(E(x0, z0), P(xm, z0, top), P(xm, z1, top));
+        push(E(x0, z0), P(xm, z1, top), E(x0, z1));
+        push(E(x1, z0), E(x1, z1), P(xm, z1, top));
+        push(E(x1, z0), P(xm, z1, top), P(xm, z0, top));
+        push(E(x0, z0), E(x1, z0), P(xm, z0, top));
+        push(E(x0, z1), P(xm, z1, top), E(x1, z1));
       }
-      return tri;
+      return model;
     }
     // hip
-    const inset = run;
     if (ridgeAlongX) {
       const zm = (z0 + z1) / 2;
-      const r0 = P(x0 + inset, zm, top);
-      const r1 = P(x1 - inset, zm, top);
-      push(P(x0, z0), P(x1, z0), r1);
-      push(P(x0, z0), r1, r0);
-      push(P(x1, z1), P(x0, z1), r0);
-      push(P(x1, z1), r0, r1);
-      push(P(x0, z0), r0, P(x0, z1));
-      push(P(x1, z0), P(x1, z1), r1);
+      const r0 = P(box.x + run, zm, top);
+      const r1 = P(box.x + box.width - run, zm, top);
+      push(E(x0, z0), E(x1, z0), r1);
+      push(E(x0, z0), r1, r0);
+      push(E(x1, z1), E(x0, z1), r0);
+      push(E(x1, z1), r0, r1);
+      push(E(x0, z0), r0, E(x0, z1));
+      push(E(x1, z0), E(x1, z1), r1);
     } else {
       const xm = (x0 + x1) / 2;
-      const r0 = P(xm, z0 + inset, top);
-      const r1 = P(xm, z1 - inset, top);
-      push(P(x0, z0), r0, r1);
-      push(P(x0, z0), r1, P(x0, z1));
-      push(P(x1, z0), P(x1, z1), r1);
-      push(P(x1, z0), r1, r0);
-      push(P(x0, z0), P(x1, z0), r0);
-      push(P(x0, z1), r1, P(x1, z1));
+      const r0 = P(xm, box.y + run, top);
+      const r1 = P(xm, box.y + box.height - run, top);
+      push(E(x0, z0), r0, r1);
+      push(E(x0, z0), r1, E(x0, z1));
+      push(E(x1, z0), E(x1, z1), r1);
+      push(E(x1, z0), r1, r0);
+      push(E(x0, z0), E(x1, z0), r0);
+      push(E(x0, z1), r1, E(x1, z1));
     }
-    return tri;
+    return model;
   }
   const cx = pts.reduce((s, p) => s + num(p.x), 0) / pts.length;
   const cy = pts.reduce((s, p) => s + num(p.y), 0) / pts.length;
-  const peak = P(cx, cy, base + rise);
+  const grow = 1 + (oh * 2) / Math.max(1, Math.max(box.width, box.height));
+  const peak = P(cx, cy, top);
   for (let i = 0; i < pts.length; i += 1) {
     const a = pts[i];
     const b = pts[(i + 1) % pts.length];
-    push(P(num(a.x), num(a.y)), P(num(b.x), num(b.y)), peak);
+    push(E(cx + (num(a.x) - cx) * grow, cy + (num(a.y) - cy) * grow), E(cx + (num(b.x) - cx) * grow, cy + (num(b.y) - cy) * grow), peak);
   }
-  return tri;
+  return model;
+}
+
+export function buildingRoofTriangles(building, k = 1) {
+  return buildingRoofModel(building, k).triangles;
 }

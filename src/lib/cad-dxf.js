@@ -75,17 +75,18 @@ export function geometryToDxf(geometry = {}) {
         if (!parts) continue;
         const layer = opening.kind === "window" ? "WINDOWS" : "DOORS";
         polyline(lines, { layerId: layer }, parts.gap, true);
-        if (parts.leaf) polyline(lines, { layerId: layer }, parts.leaf, false);
+        for (const leaf of parts.leaves) polyline(lines, { layerId: layer }, leaf, false);
+        if (parts.bay) polyline(lines, { layerId: layer }, parts.bay, false);
         for (const tick of parts.ticks) polyline(lines, { layerId: layer }, tick, false);
-        if (parts.swing) {
-          const { hinge, from, to } = parts.swing;
+        for (const swing of parts.swings) {
+          const { hinge, from, to } = swing;
           const a0 = Math.atan2(from.y - hinge.y, from.x - hinge.x);
           let delta = Math.atan2(to.y - hinge.y, to.x - hinge.x) - a0;
           while (delta > Math.PI) delta -= Math.PI * 2;
           while (delta < -Math.PI) delta += Math.PI * 2;
           const arc = Array.from({ length: 13 }, (_, i) => ({
-            x: hinge.x + Math.cos(a0 + (delta * i) / 12) * parts.swing.radius,
-            y: hinge.y + Math.sin(a0 + (delta * i) / 12) * parts.swing.radius,
+            x: hinge.x + Math.cos(a0 + (delta * i) / 12) * swing.radius,
+            y: hinge.y + Math.sin(a0 + (delta * i) / 12) * swing.radius,
           }));
           polyline(lines, { layerId: layer }, arc, false);
         }

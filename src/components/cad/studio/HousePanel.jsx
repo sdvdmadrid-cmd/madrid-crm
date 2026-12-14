@@ -4,7 +4,6 @@ import { useEffect, useMemo, useState } from "react";
 import { formatLength } from "@/lib/cad-geometry";
 import {
   BUILDING_TYPES,
-  OPENING_KINDS,
   ROOF_TYPES,
   buildingStats,
   buildingWalls,
@@ -14,6 +13,8 @@ import {
 } from "@/lib/cad-building";
 import { listAllShapes } from "@/lib/cad-hardscape-design";
 import { getCadProduct, CAD_PRODUCTS } from "@/lib/cad-product-library";
+import { ExteriorPanel, OpeningLookEditor } from "./HouseMaterialsPanel";
+import { OPENING_STYLES } from "@/lib/cad-house-materials";
 import styles from "./studio.module.css";
 
 const ftOf = (inches) => Math.round((Number(inches) / 12) * 100) / 100;
@@ -218,7 +219,7 @@ export function BuildingInspector({ building, geometry, selectedOpeningId, h, un
   const walls = useMemo(() => wallOptions(building, northDeg, k), [building, northDeg, k]);
   const opening = findOpening(building, selectedOpeningId);
   const [name, setName] = useState(building.label || "");
-  const [newKind, setNewKind] = useState("door");
+  const [newKind, setNewKind] = useState("entry-panel");
   const [newWall, setNewWall] = useState(2);
   useEffect(() => setName(building.label || ""), [building.id, building.label]);
   const attached = listAllShapes(geometry).filter((s) => s.attach?.buildingId === building.id);
@@ -270,14 +271,6 @@ export function BuildingInspector({ building, geometry, selectedOpeningId, h, un
             <option value={3}>3 pisos</option>
           </select>
         </label>
-        <label className={styles.field}>
-          <span>Techo (3D)</span>
-          <select className={styles.select} value={building.roofType} data-testid="cad-building-roof" onChange={(e) => h.updateBuilding({ roofType: e.target.value })}>
-            {ROOF_TYPES.map((item) => (
-              <option key={item.id} value={item.id}>{item.label}</option>
-            ))}
-          </select>
-        </label>
         <Num label="Altura de pared por piso" value={ftOf(building.wallHeightIn)} step={0.5} suffix="ft" testId="cad-building-wallh" onChange={(v) => Number(v) > 0 && h.updateBuilding({ wallHeightIn: Number(v) * 12 })} />
         <Num label="Espesor de pared" value={building.wallIn} step={0.5} suffix="in" testId="cad-building-wallt" onChange={(v) => Number(v) > 0 && h.updateBuilding({ wallIn: Number(v) })} />
         {attachedLabels.length ? (
@@ -291,9 +284,21 @@ export function BuildingInspector({ building, geometry, selectedOpeningId, h, un
         <div className={styles.sectionTitle}>Puertas y ventanas</div>
         <div className={styles.row}>
           <select className={styles.select} value={newKind} data-testid="cad-opening-kind" onChange={(e) => setNewKind(e.target.value)}>
-            {Object.entries(OPENING_KINDS).map(([id, spec]) => (
-              <option key={id} value={id}>{spec.label}</option>
-            ))}
+            <optgroup label="Puertas">
+              {Object.entries(OPENING_STYLES).filter(([, spec]) => spec.kind === "door" || spec.kind === "slider").map(([id, spec]) => (
+                <option key={id} value={id}>{spec.label}</option>
+              ))}
+            </optgroup>
+            <optgroup label="Garaje">
+              {Object.entries(OPENING_STYLES).filter(([, spec]) => spec.kind === "garage").map(([id, spec]) => (
+                <option key={id} value={id}>{spec.label}</option>
+              ))}
+            </optgroup>
+            <optgroup label="Ventanas">
+              {Object.entries(OPENING_STYLES).filter(([, spec]) => spec.kind === "window").map(([id, spec]) => (
+                <option key={id} value={id}>{spec.label}</option>
+              ))}
+            </optgroup>
           </select>
           <select className={styles.select} value={newWall} data-testid="cad-opening-wall" onChange={(e) => setNewWall(Number(e.target.value))}>
             {walls.map((wall) => (
@@ -301,7 +306,7 @@ export function BuildingInspector({ building, geometry, selectedOpeningId, h, un
             ))}
           </select>
         </div>
-        <button type="button" className={styles.btn} data-testid="cad-opening-add" onClick={() => h.addOpening({ kind: newKind, wall: newWall })}>
+        <button type="button" className={styles.btn} data-testid="cad-opening-add" onClick={() => h.addOpening({ style: newKind, wall: newWall })}>
           + Agregar al centro de la pared
         </button>
         {(building.openings || []).map((item) => (
@@ -318,6 +323,11 @@ export function BuildingInspector({ building, geometry, selectedOpeningId, h, un
         ))}
         {!(building.openings || []).length ? <p className={styles.hint}>Aún no hay aberturas. Usa las herramientas Puerta (O) / Ventana (I) y haz clic sobre una pared.</p> : null}
         {opening ? <OpeningEditor key={`${opening.id}-${opening.wall}-${Math.round(opening.offsetIn)}-${Math.round(opening.widthIn)}`} building={building} opening={opening} h={h} unitSystem={unitSystem} walls={walls} /> : null}
+      </div>
+
+      <div className={styles.section} data-testid="cad-house-materials">
+        <div className={styles.sectionTitle}>Acabados exteriores</div>
+        <ExteriorPanel building={building} geometry={geometry} h={h} unitSystem={unitSystem} />
       </div>
 
       <AttachNew building={building} geometry={geometry} h={h} />
@@ -337,6 +347,7 @@ function OpeningEditor({ opening, h, unitSystem, walls }) {
   return (
     <div className={styles.section} data-testid="cad-opening-editor">
       <div className={styles.sectionTitle}>{opening.label}</div>
+      <OpeningLookEditor opening={opening} h={h} />
       <label className={styles.field}>
         <span>Pared</span>
         <select className={styles.select} value={opening.wall} data-testid="cad-opening-edit-wall" onChange={(e) => push({ wall: Number(e.target.value) })}>

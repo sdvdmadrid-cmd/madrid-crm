@@ -12,6 +12,7 @@
  * dragging an attached element slides it along its wall; hand-editing vertices detaches it.
  */
 
+import { houseMaterialTakeoffLines } from "./cad-house-takeoff.js";
 import { polygonArea, shapePoints } from "./cad-geometry.js";
 import {
   applyBorderedLayout,
@@ -501,7 +502,7 @@ export function bedTakeoffLines(bed, geometry = {}) {
 
 /** All takeoff lines owned by new outdoor shape kinds (used by computeTakeoffs). */
 export function outdoorTakeoffLines(shape, geometry = {}) {
-  if (isBuildingShape(shape)) return buildingTakeoffLines(shape, unitK(geometry));
+  if (isBuildingShape(shape)) return [...buildingTakeoffLines(shape, unitK(geometry)), ...houseMaterialTakeoffLines(shape, unitK(geometry))];
   if (isDeckShape(shape)) return deckTakeoffLines(shape, geometry);
   if (isBedShape(shape)) return bedTakeoffLines(shape, geometry);
   return null;

@@ -24,8 +24,9 @@ export default function QuantitiesTab({ geometry, totals, liveTakeoffs, assembly
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [signature, groupId]);
 
-  const surface = liveTakeoffs.filter((line) => !line.assembly);
-  const empty = !totals.length && !assemblyLines.length;
+  const surface = liveTakeoffs.filter((line) => !line.assembly && line.layer !== "house");
+  const houseLines = liveTakeoffs.filter((line) => line.layer === "house");
+  const empty = !totals.length && !assemblyLines.length && !houseLines.length;
 
   return (
     <div className={styles.tabBody} data-testid="cad-takeoff">
@@ -56,6 +57,23 @@ export default function QuantitiesTab({ geometry, totals, liveTakeoffs, assembly
           </div>
         ))}
         {!surface.length ? <p className={styles.hint}>—</p> : null}
+      </div>
+
+      <div className={styles.section} data-testid="cad-house-takeoff">
+        <div className={styles.sectionTitle}>Exterior de la casa</div>
+        {houseLines.map((line, index) => (
+          <div className={styles.stat} key={`house-${line.label}-${index}`} data-testid={`cad-house-line-${line.houseKind}`}>
+            <span>{line.label}</span>
+            <strong>
+              {line.unit === "sq_ft" ? `${Math.round(line.qty)} sq ft` : `${Number(line.qty).toFixed(line.unit === "sq" ? 2 : 0)} ${UNIT_LABELS[line.unit] || line.unit}`}
+            </strong>
+          </div>
+        ))}
+        {!houseLines.length ? <p className={styles.hint}>Siding, techo (squares), puertas y ventanas aparecen aquí cuando hay una casa.</p> : (
+          <p className={styles.hint}>
+            {houseLines.some((line) => line.service) ? "Estas cantidades se envían al estimado (solo cantidades)." : "Informativo: actívalo en Materiales para enviarlo al estimado."}
+          </p>
+        )}
       </div>
 
       <div className={styles.section}>

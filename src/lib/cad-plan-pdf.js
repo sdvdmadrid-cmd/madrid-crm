@@ -162,14 +162,18 @@ export async function buildCadPlanPdf({ geometry, title = "Plano" } = {}) {
         doc.fillColor("#ffffff").moveTo(mapX(g0.x), mapY(g0.y)).lineTo(mapX(g1.x), mapY(g1.y)).lineTo(mapX(g2.x), mapY(g2.y)).lineTo(mapX(g3.x), mapY(g3.y)).closePath().fill();
         doc.restore();
         doc.strokeColor("#0f172a").lineWidth(0.7);
-        if (parts.leaf) doc.moveTo(mapX(parts.leaf[0].x), mapY(parts.leaf[0].y)).lineTo(mapX(parts.leaf[1].x), mapY(parts.leaf[1].y)).stroke();
-        if (parts.swing) {
-          const { hinge, from, to } = parts.swing;
+        for (const leaf of parts.leaves) doc.moveTo(mapX(leaf[0].x), mapY(leaf[0].y)).lineTo(mapX(leaf[1].x), mapY(leaf[1].y)).stroke();
+        if (parts.bay) {
+          parts.bay.forEach((pt, i) => (i === 0 ? doc.moveTo(mapX(pt.x), mapY(pt.y)) : doc.lineTo(mapX(pt.x), mapY(pt.y))));
+          doc.stroke();
+        }
+        for (const swing of parts.swings) {
+          const { hinge, from, to } = swing;
           const a0 = Math.atan2(from.y - hinge.y, from.x - hinge.x);
           let delta = Math.atan2(to.y - hinge.y, to.x - hinge.x) - a0;
           while (delta > Math.PI) delta -= Math.PI * 2;
           while (delta < -Math.PI) delta += Math.PI * 2;
-          const r = parts.swing.radius;
+          const r = swing.radius;
           for (let i = 0; i <= 12; i += 1) {
             const a = a0 + (delta * i) / 12;
             const px = mapX(hinge.x + Math.cos(a) * r);
@@ -295,7 +299,9 @@ export async function buildCadPlanPdf({ geometry, title = "Plano" } = {}) {
     { lineBreak: false },
   );
 
-  const surface = computeTakeoffs(geometry).filter((line) => !line.assembly).slice(0, 40);
+  const allLines = computeTakeoffs(geometry);
+  const houseLines = allLines.filter((line) => line.layer === "house");
+  const surface = allLines.filter((line) => !line.assembly && line.layer !== "house").slice(0, 40);
   let rowY = 80;
   doc.font("Helvetica-Bold").fontSize(9).fillColor("#0f172a");
   doc.text("Descripción", 36, rowY, { lineBreak: false });
@@ -310,6 +316,25 @@ export async function buildCadPlanPdf({ geometry, title = "Plano" } = {}) {
     doc.text(String(line.unit || ""), 500, rowY, { lineBreak: false });
     rowY += 14;
     if (rowY > doc.page.height - 48) break;
+  }
+
+  if (houseLines.length) {
+    rowY += 18;
+    doc.font("Helvetica-Bold").fontSize(11).fillColor("#0f172a").text("Exterior de la casa (siding, techo, puertas y ventanas)", 36, rowY, {
+      lineBreak: false,
+    });
+    rowY += 16;
+    for (const line of houseLines.slice(0, 24)) {
+      if (rowY > doc.page.height - 48) {
+        doc.addPage({ size: "LETTER", layout: "landscape", margins: { top: 36, bottom: 36, left: 36, right: 36 } });
+        rowY = 48;
+      }
+      doc.font("Helvetica").fontSize(9).fillColor("#334155");
+      doc.text(String(line.label || "Item").slice(0, 78), 36, rowY, { lineBreak: false, width: 380 });
+      doc.text(Number(line.qty || 0).toFixed(2), 420, rowY, { lineBreak: false });
+      doc.text(line.unit === "sq" ? "squares" : String(line.unit || ""), 500, rowY, { lineBreak: false });
+      rowY += 14;
+    }
   }
 
   rowY += 18;

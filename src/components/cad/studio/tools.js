@@ -107,4 +107,5 @@ export const UNIT_LABELS = {
   cy: "yd³",
   tons: "ton",
   pcs: "pzas",
+  sq: "squares",
 };
