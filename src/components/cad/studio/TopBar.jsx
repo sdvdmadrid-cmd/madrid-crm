@@ -36,6 +36,8 @@ export default function TopBar({
   canApplyEstimate,
   panelOpen,
   siteOpen,
+  streetOpen,
+  canStreetView,
   onExit,
   onNew,
   onOpen,
@@ -48,6 +50,7 @@ export default function TopBar({
   onApplyEstimate,
   onTogglePanel,
   onToggleSite,
+  onToggleStreet,
   onProjectTab,
 }) {
   const [menu, setMenu] = useState(false);
@@ -169,7 +172,7 @@ export default function TopBar({
           data-testid="cad-view-iso"
           onClick={() => onView("iso")}
           disabled={!canShow3d}
-          title={canShow3d ? "Vista 3D del mismo plano" : "Dibuja algo para ver el 3D"}
+          title={canShow3d ? "Vista 3D (casa real de Google + landscape)" : "Importa un sitio o dibuja algo para ver el 3D"}
         >
           3D
         </button>
@@ -180,6 +183,19 @@ export default function TopBar({
       <button type="button" className={styles.btn} data-active={siteOpen} data-testid="cad-site-toggle" title="Google Earth: importar sitio (dirección, foto aérea, casa y Street View)" aria-label="Importar sitio (Google Earth)" onClick={onToggleSite}>
         <Icon name="globe" />
         <span>Google Earth</span>
+      </button>
+      <button
+        type="button"
+        className={styles.btn}
+        data-active={streetOpen}
+        data-testid="cad-streetview-toggle"
+        title={canStreetView ? "Street View de la fachada (colores y referencia)" : "Importa un sitio con dirección para abrir Street View"}
+        aria-label="Street View"
+        disabled={!canStreetView}
+        onClick={onToggleStreet}
+      >
+        <Icon name="eye" />
+        <span>Street View</span>
       </button>
       <button type="button" className={styles.btn} data-testid="cad-export-pdf" title="Exportar PDF" onClick={onExportPdf} disabled={exporting}>
         <Icon name="pdf" />

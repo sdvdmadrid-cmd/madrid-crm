@@ -14,8 +14,15 @@ describe("cad-assist-intent", () => {
 
   it("parses zoom and house Spanish commands", () => {
     assert.ok(parseCadIntent("dibuja la casa").actions.some((action) => action.type === "draw_house"));
+    assert.ok(parseCadIntent("piratea la casa y acerca").actions.some((action) => action.type === "trace_house"));
+    assert.ok(parseCadIntent("traza la casa sobre la foto").actions.some((action) => action.type === "trace_house"));
     assert.ok(parseCadIntent("haz zoom").actions.some((action) => action.type === "zoom_in"));
     assert.ok(parseCadIntent("aleja el plano").actions.some((action) => action.type === "zoom_out"));
+  });
+
+  it("trace_house emits a client effect", () => {
+    const applied = applyCadActions(createEmptyGeometry(), [{ type: "trace_house" }]);
+    assert.ok(applied.effects.some((effect) => effect.type === "trace_house"));
   });
 
   it("house/deck/garden/walk commands build a connected design", async () => {

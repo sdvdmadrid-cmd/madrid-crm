@@ -240,6 +240,12 @@ export function applyCadActions(geometry, actions = [], options = {}) {
       effects.push({ type: "load_site", query: action.query });
       continue;
     }
+    if (action.type === "trace_house") {
+      // Vision tracing needs the site photo on the client / API — emit an effect.
+      effects.push({ type: "trace_house" });
+      notes.push("trace_house");
+      continue;
+    }
     if (action.type === "undo") {
       effects.push({ type: "undo" });
       continue;

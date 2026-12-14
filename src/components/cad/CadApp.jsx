@@ -232,7 +232,9 @@ export default function CadApp() {
     [geometry],
   );
   const buildingCount = useMemo(() => listBuildings(geometry).length, [geometry]);
-  const canShow3d = shapeCount > 0;
+  // Allow 3D with only a geocoded site so Google Photorealistic tiles can show the real house
+  // before any CAD shapes exist; also when the plan already has geometry.
+  const canShow3d = shapeCount > 0 || Boolean(geometry?.site?.lat && geometry?.site?.lng);
   const setbackWarnings = useMemo(() => hardscapeOutsideSetback(geometry), [geometry]);
   const activeProduct = useMemo(
     () => products.find((item) => item.id === activeProductId) || null,
@@ -908,9 +910,41 @@ export default function CadApp() {
       }
       commit((prev) => ({ ...prev, site }));
       if (site?.widthIn) applyFit(site, unitSystem, 12);
+      // Street View opens with the aerial so the facade is visible without hunting for the button.
+      if (Number.isFinite(Number(site?.lat)) && Number.isFinite(Number(site?.lng))) {
+        setStreetOpen(true);
+      }
       setStatus(`Sitio importado: ${site.address || "referencia aérea"} · dibuja encima de la imagen`);
     },
     [applyFit, commit, unitSystem],
+  );
+
+  /** Zoom tight around a plan polygon so outdoor work around the house is easy. */
+  const fitToHousePoints = useCallback(
+    (points, pad = 0.55) => {
+      const box = planBox(points);
+      if (!(box.widthIn > 0 && box.heightIn > 0)) return;
+      const w = Math.max(box.widthIn, 240);
+      const h = Math.max(box.heightIn, 180);
+      const padX = w * pad;
+      const padY = h * pad;
+      setTimeout(
+        () =>
+          applyFit(
+            {
+              x: box.x - padX,
+              y: box.y - padY,
+              widthIn: w + padX * 2,
+              heightIn: h + padY * 2,
+            },
+            unitSystem,
+            24,
+            40,
+          ),
+        200,
+      );
+    },
+    [applyFit, unitSystem],
   );
 
   /** Turn an OpenStreetMap footprint candidate into a building at the right scale and position on the site photo. */
@@ -927,7 +961,7 @@ export default function CadApp() {
         roofType: candidate.roofType || "gable",
         name: "Casa",
       });
-      const building = { ...made.building, osmId: candidate.id };
+      const building = { ...made.building, osmId: candidate.id, photoTextured: true, traceSource: "OpenStreetMap" };
       const pack = { ...made, building, siteShapes: [building] };
       commit((prev) => {
         const cleaned = {
@@ -942,18 +976,148 @@ export default function CadApp() {
       setSelectedId(building.id);
       setSelectedOpeningId("");
       setViewMode("plan");
-      const box = planBox(points);
-      const w = Math.max(box.widthIn, 600);
-      const h = Math.max(box.heightIn, 400);
-      // Delayed so a pending "fit whole site" from the import cannot override the zoom to the house.
-      setTimeout(
-        () => applyFit({ x: box.x - (w - box.widthIn) / 2 - w * 0.3, y: box.y - (h - box.heightIn) / 2 - h * 0.3, widthIn: w * 1.6, heightIn: h * 1.6 }, unitSystem, 30, 44),
-        350,
-      );
-      setStatus(`Casa trazada desde OpenStreetMap · ${Math.round(candidate.areaSqFt || 0)} sq ft de huella`);
+      fitToHousePoints(points);
+      setStatus(`Casa trazada desde OpenStreetMap · ${Math.round(candidate.areaSqFt || 0)} sq ft · foto lista para 3D`);
       return building;
     },
-    [applyFit, commit, unitSystem],
+    [commit, fitToHousePoints],
+  );
+
+  /**
+   * Easy path: outline the real house on the aerial (OpenStreetMap first, then OpenAI vision),
+   * place the building, and zoom in so landscaping around it is ready.
+   */
+  const traceHouseEasy = useCallback(
+    async (opts = {}) => {
+      const site = geometryRef.current.site;
+      if (!site?.lat || !site?.widthIn) {
+        setStatus("Primero importa el sitio (dirección) para trazar la casa sobre la foto");
+        return null;
+      }
+      setStatus("Trazando la casa sobre la foto…");
+      let candidate = null;
+      let sourceLabel = "";
+
+      if (!opts.aiOnly) {
+        try {
+          const payload = await getJsonOrThrow(
+            await apiFetch(`/api/cad/site/footprint?lat=${encodeURIComponent(site.lat)}&lng=${encodeURIComponent(site.lng)}`, {
+              timeoutMs: 20000,
+            }),
+            "OpenStreetMap no respondió",
+          );
+          const list = Array.isArray(payload?.data?.candidates) ? payload.data.candidates : [];
+          candidate = list[0] || null;
+          // Crude OSM rectangles are often off the real roof — prefer IA vision instead.
+          if (candidate?.ring?.length) {
+            const ring = candidate.ring;
+            const xs = ring.map((p) => Number(p[0] ?? p.lng ?? p.lon));
+            const ys = ring.map((p) => Number(p[1] ?? p.lat));
+            const looksBox =
+              ring.length <= 5 &&
+              Math.max(...xs) - Math.min(...xs) > 0 &&
+              Math.max(...ys) - Math.min(...ys) > 0;
+            if (looksBox && !opts.osmOnly) {
+              candidate = null;
+            } else {
+              sourceLabel = "OpenStreetMap";
+            }
+          }
+        } catch {
+          candidate = null;
+        }
+      }
+
+      if (!candidate && !opts.osmOnly) {
+        try {
+          setStatus("IA leyendo el techo en la foto aérea…");
+          const payload = await getJsonOrThrow(
+            await apiFetch("/api/cad/site/trace-house", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              timeoutMs: 90000,
+              body: JSON.stringify({
+                lat: site.lat,
+                lng: site.lng,
+                // Higher zoom = clearer roof edges for vision.
+                zoom: Math.max(20, Number(site.zoom) || 20),
+                source: site.source === "esri" ? "esri" : "google",
+                maptype: site.maptype || "satellite",
+                site: { x: site.x, y: site.y, widthIn: site.widthIn, heightIn: site.heightIn },
+              }),
+            }),
+            "La IA no pudo trazar la casa",
+          );
+          candidate = payload?.data || null;
+          if (candidate?.points?.length) sourceLabel = "IA (visión)";
+        } catch (error) {
+          setStatus(error.message || "No se pudo trazar la casa. Usa «Trazar a mano» o reintenta.");
+          return null;
+        }
+      }
+
+      if (!candidate) {
+        setStatus("No se encontró la casa. Pulsa «Trazar a mano sobre la foto» o reintenta.");
+        return null;
+      }
+
+      let points = Array.isArray(candidate.points) && candidate.points.length >= 3 ? candidate.points : null;
+      if (!points && candidate.ring?.length) points = footprintToPlanPoints(site, candidate.ring);
+      if (!points || points.length < 3) {
+        setStatus("El contorno de la casa no es válido. Traza a mano sobre la foto.");
+        return null;
+      }
+
+      const made = createBuildingPack({
+        points,
+        buildingType: candidate.buildingType || "house",
+        stories: candidate.stories || 1,
+        // Flat roof so the aerial photo drapes cleanly in 3D (no gable warp).
+        roofType: "flat",
+        name: "Casa",
+      });
+      const building = {
+        ...made.building,
+        osmId: candidate.id || "ai-vision",
+        traceSource: sourceLabel || candidate.source || "ai",
+        photoTextured: true,
+        roofType: "flat",
+        ...(candidate.roofColor ? { roofColor: candidate.roofColor } : {}),
+        ...(candidate.sidingColor
+          ? { siding: { type: made.building.siding?.type || "vinyl-lap", color: candidate.sidingColor }, wallFinish: {} }
+          : {}),
+      };
+      const pack = { ...made, building, siteShapes: [building] };
+      commit((prev) => {
+        // Replace prior auto-traced houses; keep manually drawn buildings.
+        const scrubbed = {
+          ...prev,
+          layers: (prev.layers || []).map((layer) => ({
+            ...layer,
+            shapes: (layer.shapes || []).filter(
+              (shape) =>
+                !(
+                  shape.kind === "building" &&
+                  (shape.traceSource || shape.osmId === "ai-vision" || String(shape.osmId || "").startsWith("way/"))
+                ),
+            ),
+          })),
+        };
+        return mergePackInto(scrubbed, pack);
+      });
+      setSelectedId(building.id);
+      setSelectedOpeningId("");
+      setViewMode("plan");
+      setStreetOpen(true);
+      setSiteOpen(false);
+      fitToHousePoints(points);
+      const sq = Math.round(candidate.areaSqFt || 0);
+      setStatus(
+        `Casa trazada (${sourceLabel || "auto"}) · ${sq ? `${sq} sq ft · ` : ""}contorno listo en 2D · Street View abierto · 3D Google = referencia real`,
+      );
+      return building;
+    },
+    [commit, fitToHousePoints],
   );
 
   /** Set a siding / roof / door / window color on the selected (or main) building, e.g. from the Street View eyedropper. */
@@ -1084,12 +1248,15 @@ export default function CadApp() {
           if (effect.type === "fit") fitView();
           if (effect.type === "zoom_in") zoomBy(1.25);
           if (effect.type === "zoom_out") zoomBy(0.8);
+          if (effect.type === "trace_house") {
+            await traceHouseEasy({ aiOnly: true });
+          }
         }
         for (const action of rest) done.push(describeAction(action));
       }
       return done;
     },
-    [activeProduct, commit, fitView, loadSite, undo, zoomBy],
+    [activeProduct, commit, fitView, loadSite, traceHouseEasy, undo, zoomBy],
   );
 
   // Compatibility for the e2e/diagnostics hook and AI snapshot.
@@ -1868,6 +2035,8 @@ export default function CadApp() {
         canApplyEstimate={canApplyEstimate}
         panelOpen={panelOpen}
         siteOpen={siteOpen}
+        streetOpen={streetOpen}
+        canStreetView={Boolean(geometry?.site?.lat && geometry?.site?.lng)}
         onExit={exitStudio}
         onNew={newDesign}
         onOpen={openDrawing}
@@ -1876,12 +2045,24 @@ export default function CadApp() {
         onRedo={redo}
         onView={(mode) => {
           setViewMode(mode);
-          setStatus(mode === "iso" ? "Vista 3D: arrastra para orbitar, rueda para acercar" : "Vista 2D");
+          setStatus(
+            mode === "iso"
+              ? "Vista 3D: rueda acerca, doble clic acerca al punto, Street View en la barra"
+              : "Vista 2D",
+          );
         }}
         onExportPdf={exportPdf}
         onExportDxf={exportDxf}
         onApplyEstimate={applyEstimate}
         onTogglePanel={() => setPanelOpen((value) => !value)}
+        onToggleStreet={() => {
+          if (!(geometry?.site?.lat && geometry?.site?.lng)) {
+            setStatus("Importa un sitio (Google Earth) para abrir Street View");
+            setSiteOpen(true);
+            return;
+          }
+          setStreetOpen((value) => !value);
+        }}
         onToggleSite={() => setSiteOpen((value) => !value)}
         onProjectTab={() => {
           setPanelOpen(true);
@@ -1944,6 +2125,7 @@ export default function CadApp() {
             onReferenceWidth={(widthIn) => commit((prev) => setReferenceWidth(prev, widthIn))}
             onTraceFootprint={traceFootprint}
             onTraceManual={startManualTrace}
+            onTraceHouseEasy={() => traceHouseEasy()}
             onStreetView={() => setStreetOpen(true)}
             onClose={() => setSiteOpen(false)}
           />

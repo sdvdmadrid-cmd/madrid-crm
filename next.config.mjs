@@ -13,7 +13,7 @@ const CONTENT_SECURITY_POLICY = [
   "img-src 'self' data: blob: https:",
   "media-src 'self' blob: https:",
   "font-src 'self' data: https://fonts.gstatic.com",
-  "connect-src 'self' https://*.supabase.co https://api.stripe.com https://maps.googleapis.com https://maps.gstatic.com https://*.upstash.io https://challenges.cloudflare.com https://www.google-analytics.com https://plausible.io",
+  "connect-src 'self' https://*.supabase.co https://api.stripe.com https://maps.googleapis.com https://maps.gstatic.com https://tile.googleapis.com https://*.googleapis.com https://www.gstatic.com https://*.gstatic.com https://*.upstash.io https://challenges.cloudflare.com https://www.google-analytics.com https://plausible.io",
   "frame-src 'self' https://js.stripe.com https://hooks.stripe.com https://challenges.cloudflare.com",
   "upgrade-insecure-requests",
 ].join("; ");
@@ -56,6 +56,8 @@ const nextConfig = {
   env: {
     NEXT_PUBLIC_BUILD_SHA: buildSha,
   },
+  // Client-side Google Photorealistic 3D Tiles (ESM package).
+  transpilePackages: ["3d-tiles-renderer"],
   serverExternalPackages: ["pdfkit"],
   reactCompiler: true,
   poweredByHeader: false,

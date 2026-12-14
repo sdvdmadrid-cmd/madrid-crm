@@ -361,8 +361,9 @@ function openingMeshes(shape, opening, k, wallColor) {
 }
 
 /** Walls (with door/window cut-outs, siding per wall), openings with frames/glass, and the roof for one building. */
-function buildingMeshes(shape, k = 1) {
+function buildingMeshes(shape, k = 1, site = null) {
   const meshes = [];
+  const photo = Boolean(shape.photoTextured || site?.imageUrl);
   buildingWallPieces(shape, k).forEach((piece, index) => {
     const finish = wallSiding(shape, piece.wall);
     const spec = sidingType(finish.type);
@@ -373,36 +374,71 @@ function buildingMeshes(shape, k = 1) {
       baseIn: piece.baseIn,
       heightIn: piece.heightIn,
       color: finish.color,
-      pattern: spec.pattern,
+      pattern: photo ? "" : spec.pattern,
       label: shape.label,
       role: "building",
       roughness: spec.roughness,
       metalness: 0.02,
       opacity: 1,
       mapScale: 48,
+      photoRole: photo ? "wall" : "",
+      wallIndex: piece.wall,
     });
   });
   const firstFinish = wallSiding(shape, 0);
   for (const opening of shape.openings || []) {
     meshes.push(...openingMeshes(shape, opening, k, wallSiding(shape, opening.wall).color || firstFinish.color));
   }
-  const tris = buildingRoofTriangles(shape, k);
-  if (tris.length) {
-    const roof = roofMaterial(shape.roofMaterial);
-    meshes.push({
-      id: `${shape.id}#roof`,
-      kind: "trimesh",
-      positions: tris.flatMap((v) => [v.x, v.y, v.z]),
-      color: shape.roofColor || roof.defaultColor,
-      pattern: roof.pattern,
-      label: `${shape.label} (techo)`,
-      role: "roof",
-      heightIn: Math.max(...tris.map((v) => v.y)),
-      roughness: roof.roughness,
-      metalness: roof.metalness,
-      opacity: 1,
-    });
+  const wallH = Number(shape.wallHeightIn) || DEFAULT_HEIGHTS.building;
+  if (photo) {
+    // Flat photo-draped roof: aerial pixels sit exactly on the footprint (no gable warp).
+    const foot = (shape.points || []).map((p) => ({ x: Number(p.x), y: Number(p.y) }));
+    if (foot.length >= 3) {
+      meshes.push({
+        id: `${shape.id}#roof`,
+        kind: "prism",
+        points: foot,
+        baseIn: wallH - 3,
+        heightIn: 3,
+        color: shape.roofColor || "#6b7280",
+        pattern: "",
+        label: `${shape.label} (techo)`,
+        role: "roof",
+        roughness: 0.92,
+        metalness: 0.04,
+        opacity: 1,
+        photoRole: "roof-flat",
+      });
+    }
+  } else {
+    const tris = buildingRoofTriangles(shape, k);
+    if (tris.length) {
+      const roof = roofMaterial(shape.roofMaterial);
+      meshes.push({
+        id: `${shape.id}#roof`,
+        kind: "trimesh",
+        positions: tris.flatMap((v) => [v.x, v.y, v.z]),
+        color: shape.roofColor || roof.defaultColor,
+        pattern: roof.pattern,
+        label: `${shape.label} (techo)`,
+        role: "roof",
+        heightIn: Math.max(...tris.map((v) => v.y)),
+        roughness: roof.roughness,
+        metalness: roof.metalness,
+        opacity: 1,
+      });
+    }
   }
+  // Footprint silhouette for facade placement helpers in the 3D view.
+  meshes.push({
+    id: `${shape.id}#footprint`,
+    kind: "meta",
+    role: "building-meta",
+    points: (shape.points || []).map((p) => ({ x: Number(p.x), y: Number(p.y) })),
+    wallHeightIn: Number(shape.wallHeightIn) || 108,
+    photoRole: photo ? "facade" : "",
+    buildingId: shape.id,
+  });
   return meshes;
 }
 function deckMeshes(shape, geometry) {
@@ -490,9 +526,24 @@ function deckMeshes(shape, geometry) {
 export function buildExtrusionMeshes(geometry = {}) {
   const meshes = [];
   const k = geometry?.unitSystem === "metric" ? 25.4 : 1;
+  const site = geometry?.site || null;
+  if (site?.imageUrl && Number(site.widthIn) > 0 && Number(site.heightIn) > 0) {
+    meshes.push({
+      id: "site-ground",
+      kind: "ground-photo",
+      role: "ground",
+      x: Number(site.x) || 0,
+      y: Number(site.y) || 0,
+      widthIn: Number(site.widthIn),
+      heightIn: Number(site.heightIn),
+      imageUrl: site.imageUrl,
+      lat: site.lat,
+      lng: site.lng,
+    });
+  }
   for (const shape of listShapes(geometry)) {
     if (isBuildingShape(shape)) {
-      meshes.push(...buildingMeshes(shape, k));
+      meshes.push(...buildingMeshes(shape, k, site));
       continue;
     }
     if (isDeckShape(shape)) {
@@ -554,7 +605,15 @@ export function sceneBoundsFromMeshes(meshes = []) {
   let maxY = -Infinity;
   let maxH = 12;
   for (const mesh of meshes) {
+    if (mesh.kind === "meta") continue;
     maxH = Math.max(maxH, Number(mesh.heightIn || 0) + (mesh.kind === "trimesh" ? 0 : Number(mesh.baseIn || 0)));
+    if (mesh.kind === "ground-photo") {
+      minX = Math.min(minX, mesh.x);
+      maxX = Math.max(maxX, mesh.x + mesh.widthIn);
+      minY = Math.min(minY, mesh.y);
+      maxY = Math.max(maxY, mesh.y + mesh.heightIn);
+      continue;
+    }
     if (mesh.kind === "trimesh") {
       for (let i = 0; i < mesh.positions.length; i += 3) {
         minX = Math.min(minX, mesh.positions[i]);

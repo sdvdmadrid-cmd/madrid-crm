@@ -48,6 +48,7 @@ export default function SiteImportPanel({
   onClearSite,
   onClearReference,
   onReferenceFile,
+  onTraceHouseEasy,
   onReferenceWidth,
   onTraceFootprint,
   onTraceManual,
@@ -69,6 +70,7 @@ export default function SiteImportPanel({
   const imgRef = useRef(null);
   const [autoTrace, setAutoTrace] = useState(true);
   const [fp, setFp] = useState({ status: "idle", candidates: [], message: "", chosen: "" });
+  const [aiBusy, setAiBusy] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -318,11 +320,32 @@ export default function SiteImportPanel({
       {site && !site.fakeHouse ? (
         <div className={styles.section} data-testid="cad-footprint-section">
           <div className={styles.sectionTitle}>Casa de la propiedad</div>
+          <p className={styles.hint}>
+            Un clic: la IA delimita el techo sobre la foto, acerca la vista y te deja listo para patio, deck y jardín alrededor.
+          </p>
+          <button
+            type="button"
+            className={styles.btn}
+            data-variant="primary"
+            disabled={aiBusy || busy}
+            data-testid="cad-trace-house-easy"
+            onClick={async () => {
+              if (!onTraceHouseEasy || aiBusy) return;
+              setAiBusy(true);
+              try {
+                await onTraceHouseEasy();
+              } finally {
+                setAiBusy(false);
+              }
+            }}
+          >
+            {aiBusy ? "Trazando casa con IA…" : "Piratear casa con IA (fácil)"}
+          </button>
           <label className={styles.check}>
             <input type="checkbox" checked={autoTrace} onChange={(event) => setAutoTrace(event.target.checked)} data-testid="cad-autotrace" />
             Trazar la casa automáticamente al cargar
           </label>
-          <button type="button" className={styles.btn} data-variant="primary" disabled={fp.status === "loading"} onClick={() => findFootprints(site)} data-testid="cad-trace-osm">
+          <button type="button" className={styles.btn} disabled={fp.status === "loading"} onClick={() => findFootprints(site)} data-testid="cad-trace-osm">
             {fp.status === "loading" ? "Buscando en OpenStreetMap…" : "Trazar casa desde OpenStreetMap"}
           </button>
           {fp.status === "ok" ? (
@@ -357,9 +380,13 @@ export default function SiteImportPanel({
           <button type="button" className={styles.btn} onClick={onTraceManual} data-testid="cad-trace-manual">
             Trazar a mano sobre la foto
           </button>
-          <button type="button" className={styles.btn} onClick={onStreetView} data-testid="cad-open-streetview">
-            Street View y gotero de color
+          <button type="button" className={styles.btn} data-variant="primary" onClick={onStreetView} data-testid="cad-open-streetview">
+            Ver Street View de la fachada
           </button>
+          <p className={styles.hint}>Street View se abre solo al cargar la dirección. Si lo cerraste, pulsa el botón de arriba.</p>
+          <p className={styles.hint} data-testid="cad-tiles3d-hint">
+            Para ver la <strong>casa real en 3D</strong> (como Google Earth): en Google Cloud activa <strong>Map Tiles API</strong> (Photorealistic 3D Tiles) + billing. Luego abre la vista 3D: el landscape del plano se dibuja encima de la casa real.
+          </p>
         </div>
       ) : null}
 

@@ -8,6 +8,7 @@ export const CAD_ASSIST_TYPES = [
   "load_site",
   "style_house",
   "draw_house",
+  "trace_house",
   "add_door",
   "add_deck",
   "add_bed",
@@ -293,7 +294,13 @@ export function parseCadIntent(message = "", rawSnapshot = {}) {
     return { actions: [], reply: "Pásame la dirección completa, por ejemplo: 1007 S Park Blvd, Streamwood IL." };
   }
 
-  if (/dibuj|traza|marca|pon(?:me)? la casa|haz la casa|\bcasa\b|house|techo|edifici/.test(text)) {
+  const wantsAiTrace =
+    (/pirate|delimita|detecta|outline|escanea|reconoce|calca/.test(text) && /casa|house|techo|roof|edifici/.test(text)) ||
+    /traza (?:la )?casa|marca (?:la )?casa (?:sobre|en)|copia (?:la )?casa|casa sobre (?:la )?(?:foto|sat|imagen)/.test(text);
+  if (wantsAiTrace && !pair) {
+    actions.push({ type: "trace_house" });
+    bits.push("Trazo la casa sobre la foto con IA y acerco la vista.");
+  } else if (/dibuj|traza|marca|pon(?:me)? la casa|haz la casa|\bcasa\b|house|techo|edifici/.test(text)) {
     actions.push({ type: "draw_house" });
     bits.push("Marco la casa.");
   }

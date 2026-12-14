@@ -19,6 +19,8 @@ export function describeAction(action = {}) {
       return `${action.count || 3} árboles`;
     case "draw_house":
       return action.widthFt ? `Casa ${action.widthFt}×${action.depthFt} ft` : "Casa";
+    case "trace_house":
+      return "Trazar casa con IA sobre la foto";
     case "add_door":
       return `${action.kind === "window" ? "Ventana" : "Puerta"} (${action.side})`;
     case "add_deck":
@@ -43,9 +45,9 @@ export function describeAction(action = {}) {
 }
 
 const SUGGESTIONS = [
+  "piratea la casa y acerca",
   "haz un patio de 24x24 y un camino",
   "agrega un fire pit y 3 árboles",
-  "deshacer",
 ];
 
 export default function AiDock({ onRun, getSnapshot }) {
