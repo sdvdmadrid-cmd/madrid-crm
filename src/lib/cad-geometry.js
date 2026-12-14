@@ -10,6 +10,7 @@ import {
   normalizeAssembliesByGroupId,
   normalizeAssemblyProfile,
 } from "./cad-hardscape-assembly.js";
+import { normalizeOutdoorShape, outdoorTakeoffLines } from "./cad-outdoor.js";
 import {
   isDrainageShape,
   isPropertyShape,
@@ -572,6 +573,11 @@ export function computeTakeoffs(geometry = {}) {
 
   for (const shape of shapes) {
     if (shape.type === "dimension" || shape.type === "measure" || shape.type === "note") continue;
+    const outdoor = outdoorTakeoffLines(shape, geometry);
+    if (outdoor) {
+      lines.push(...outdoor);
+      continue;
+    }
     if (isPropertyShape(shape)) {
       const length = propertyPerimeterIn(shape);
       lines.push({
@@ -739,7 +745,7 @@ export function normalizeGeometry(input = {}) {
       locked: Boolean(layer.locked),
       color: String(layer.color || DEFAULT_LAYERS[index % DEFAULT_LAYERS.length].color),
       shapes: Array.isArray(layer.shapes)
-        ? layer.shapes.slice(0, 2000).map((shape) => normalizeConstraintShape(shape))
+        ? layer.shapes.slice(0, 2000).map((shape) => normalizeConstraintShape(normalizeOutdoorShape(shape)))
         : [],
     })),
   };

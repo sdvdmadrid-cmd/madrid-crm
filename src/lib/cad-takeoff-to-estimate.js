@@ -3,7 +3,8 @@
  * NEVER copies geometry polygons into estimates.items — qty/label/unit only.
  */
 
-import { computeTakeoffs, rollupTakeoffs } from "./cad-geometry.js";
+import { computeTakeoffs, polygonArea, rollupTakeoffs, shapePoints } from "./cad-geometry.js";
+import { hardscapeField, hardscapeMembers, listAllShapes } from "./cad-hardscape-design.js";
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -12,13 +13,64 @@ export function isUuid(value) {
   return UUID_RE.test(String(value || "").trim());
 }
 
-/** Prefer assembly stack; fall back to surface takeoffs. */
+/**
+ * Net installed paver SURFACE (field sq ft, no waste) per hardscape group / lone paver area.
+ * The assembly stack only carries field "+ waste"; the contractor also prices the installed surface.
+ */
+export function paverSurfaceLines(geometry = {}) {
+  const unitSystem = geometry?.unitSystem === "metric" ? "metric" : "imperial";
+  const toQty = (areaSqIn) => (unitSystem === "metric" ? areaSqIn / 1_000_000 : areaSqIn / 144);
+  const unit = unitSystem === "metric" ? "m2" : "sq_ft";
+  const shapes = listAllShapes(geometry);
+  const lines = [];
+  const groups = [...new Set(shapes.map((shape) => shape.hardscapeGroupId).filter(Boolean))];
+  for (const groupId of groups) {
+    const field = hardscapeField(hardscapeMembers(geometry, groupId));
+    if (!field) continue;
+    const areaSqIn = polygonArea(shapePoints(field));
+    if (!(areaSqIn > 0)) continue;
+    const name = field.productName || field.label || "Campo pavers";
+    lines.push({
+      label: `Superficie ${name} (instalada)`,
+      qty: toQty(areaSqIn),
+      unit,
+      layer: "surface",
+      productId: field.productId || "",
+      sourceShapeIds: [field.id],
+      hardscapeGroupId: groupId,
+    });
+  }
+  for (const shape of shapes) {
+    if (shape.hardscapeGroupId || shape.kind) continue;
+    if (shape.layerId !== "layer-hardscape" || shape.type === "dimension" || shape.type === "note") continue;
+    if (!(shape.type === "rect" || (shape.type === "poly" && shape.closed))) continue;
+    const areaSqIn = polygonArea(shapePoints(shape));
+    if (!(areaSqIn > 0)) continue;
+    lines.push({
+      label: `Superficie ${shape.productName || shape.label || "Hardscape"} (instalada)`,
+      qty: toQty(areaSqIn),
+      unit,
+      layer: "surface",
+      productId: shape.productId || "",
+      sourceShapeIds: [shape.id],
+    });
+  }
+  return lines;
+}
+
+/**
+ * Estimate lines: installed paver surface, then the assembly stack, then deck/garden service lines.
+ * Building footprint lines are informational and never go to the estimate.
+ */
 export function takeoffLinesForEstimate(geometry = {}, { assemblyOnly = false } = {}) {
   const all = rollupTakeoffs(computeTakeoffs(geometry));
   if (assemblyOnly) return all.filter((line) => line.assembly);
   const assembly = all.filter((line) => line.assembly);
-  if (assembly.length) return assembly;
-  return all.filter((line) => !line.assembly);
+  const service = all.filter((line) => line.service && !line.info);
+  const surface = rollupTakeoffs(paverSurfaceLines(geometry));
+  const combined = [...surface, ...assembly, ...service];
+  if (combined.length) return combined;
+  return all.filter((line) => !line.assembly && !line.info);
 }
 
 export function takeoffLineToServiceItem(line = {}, index = 0) {

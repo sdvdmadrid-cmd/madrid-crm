@@ -4,6 +4,9 @@ import { useEffect, useMemo, useState } from "react";
 import { formatArea, formatLength, shapePoints } from "@/lib/cad-geometry";
 import { feetInchesToInches, inchesToFeetInches, inspectorSizeForShape, measureShape } from "@/lib/cad-edit";
 import { hardscapeGroupIdOf } from "@/lib/cad-hardscape-design";
+import { isBuildingShape, listBuildings } from "@/lib/cad-building";
+import { isBedShape, isDeckShape } from "@/lib/cad-outdoor";
+import { AttachControls, BedInspector, BuildingInspector, DeckInspector, HouseBuilder } from "./HousePanel";
 import { isDrainageShape, isPropertyShape, propertyAreaSqIn, setbacksForShape } from "@/lib/cad-site-constraints";
 import { LAYER_LABELS } from "./tools";
 import styles from "./studio.module.css";
@@ -55,6 +58,8 @@ export default function PropertiesTab({
   onQuick,
   onNorth,
   setbackWarningCount,
+  outdoor,
+  selectedOpeningId = "",
 }) {
   const metrics = selected ? measureShape(selected) : null;
   const sizeInfo = selected ? inspectorSizeForShape(geometry, selected) : null;
@@ -62,6 +67,10 @@ export default function PropertiesTab({
   const drainageSelected = Boolean(selected && isDrainageShape(selected));
   const canSize = Boolean(selected && (selected.type === "rect" || (selected.type === "poly" && selected.closed)));
   const groupId = hardscapeGroupIdOf(selected);
+  const buildingSel = isBuildingShape(selected);
+  const deckSel = isDeckShape(selected);
+  const bedSel = isBedShape(selected);
+  const hasBuildings = listBuildings(geometry).length > 0;
 
   const [w, setW] = useState({ ft: 0, inch: 0 });
   const [h, setH] = useState({ ft: 0, inch: 0 });
@@ -96,6 +105,20 @@ export default function PropertiesTab({
   if (!selected) {
     return (
       <div className={styles.tabBody} data-testid="cad-props-empty">
+        {outdoor ? <HouseBuilder onPlace={outdoor.placeHouse} hasBuilding={hasBuildings} /> : null}
+        {outdoor && hasBuildings ? (
+          <div className={styles.section} data-testid="cad-quick-outdoor">
+            <div className={styles.sectionTitle}>Exterior sobre la casa</div>
+            <div className={styles.row}>
+              <button type="button" className={styles.btn} data-testid="cad-quick-deck" onClick={() => onQuick("add_deck", { widthFt: 16, depthFt: 12, side: "back", atDoor: true, heightIn: 24 })}>
+                Deck 16×12
+              </button>
+              <button type="button" className={styles.btn} data-testid="cad-quick-bed" onClick={() => onQuick("add_bed", { widthFt: 20, depthFt: 6, side: "right" })}>
+                Jardín 20×6
+              </button>
+            </div>
+          </div>
+        ) : null}
         <div className={styles.section}>
           <div className={styles.sectionTitle}>Inserción rápida</div>
           <p className={styles.hint}>Nada seleccionado. Dibuja con la paleta izquierda o inserta un elemento ya dimensionado:</p>
@@ -145,7 +168,7 @@ export default function PropertiesTab({
     );
   }
 
-  const type = TYPE_LABELS[selected.type] || selected.type;
+  const type = buildingSel ? "Casa / edificio" : deckSel ? "Deck" : bedSel ? "Jardín" : TYPE_LABELS[selected.type] || selected.type;
   const hasArea = selected.type !== "line" && selected.type !== "note" && selected.type !== "arc" && selected.type !== "wall" && !propertySelected && !drainageSelected && selected.type !== "block";
 
   return (
@@ -201,6 +224,17 @@ export default function PropertiesTab({
           </div>
         ) : null}
       </div>
+
+      {buildingSel && outdoor ? (
+        <BuildingInspector building={selected} geometry={geometry} selectedOpeningId={selectedOpeningId} h={outdoor} unitSystem={unitSystem} />
+      ) : null}
+      {deckSel && outdoor ? <DeckInspector deck={selected} geometry={geometry} h={outdoor} unitSystem={unitSystem} /> : null}
+      {bedSel && outdoor ? <BedInspector bed={selected} geometry={geometry} h={outdoor} unitSystem={unitSystem} /> : null}
+      {!deckSel && !bedSel && !buildingSel && outdoor && (selected.attach || (groupId && hasBuildings)) ? (
+        <div className={styles.section}>
+          <AttachControls shape={selected} geometry={geometry} h={outdoor} attached={Boolean(selected.attach)} unitSystem={unitSystem} />
+        </div>
+      ) : null}
 
       {canSize ? (
         <form

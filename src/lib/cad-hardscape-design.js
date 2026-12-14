@@ -5,6 +5,7 @@
 
 import { createDimension, polygonArea, shapeBounds } from "./cad-geometry.js";
 import { getCadProduct, productSnapshot } from "./cad-product-library.js";
+import { buildingWalls as derivedBuildingWalls, isBuildingShape } from "./cad-building.js";
 
 function dimPair(x, y, width, height, labelW, labelH) {
   return [
@@ -741,9 +742,16 @@ export function upgradeWallHugGroupToBordered(geometry = {}, groupId = "", { bor
 }
 
 export function buildingWalls(geometry = {}) {
-  return (geometry.layers || [])
-    .flatMap((layer) => layer.shapes || [])
-    .filter((shape) => shape.type === "wall" && String(shape.label || "").toLowerCase().includes("building"));
+  const shapes = (geometry.layers || []).flatMap((layer) => layer.shapes || []);
+  const k = geometry.unitSystem === "metric" ? 25.4 : 1;
+  const legacy = shapes.filter(
+    (shape) => shape.type === "wall" && String(shape.label || "").toLowerCase().includes("building"),
+  );
+  // Walls derived from `kind: "building"` footprints (houses first so the back-yard picker prefers them).
+  const buildings = shapes
+    .filter(isBuildingShape)
+    .sort((a, b) => Number(b.buildingType === "house") - Number(a.buildingType === "house"));
+  return [...buildings.flatMap((building) => derivedBuildingWalls(building, k)), ...legacy];
 }
 
 export function pickBackYardWall(geometry = {}) {
@@ -805,9 +813,11 @@ export function patioAnchor(geometry = {}) {
 }
 
 export function houseCentroid(geometry = {}) {
-  const building = (geometry.layers || [])
-    .flatMap((layer) => layer.shapes || [])
-    .find((shape) => shape.label === "Building");
+  const all = (geometry.layers || []).flatMap((layer) => layer.shapes || []);
+  const modern = all.filter(isBuildingShape);
+  const pick = modern.find((shape) => shape.buildingType === "house") || modern[0];
+  if (pick) return centroidOf(pick.points);
+  const building = all.find((shape) => shape.label === "Building");
   if (!building) return null;
   if (building.type === "rect") {
     return { x: building.x + building.width / 2, y: building.y + building.height / 2 };

@@ -91,6 +91,41 @@ export const ICONS = {
       <path d="M10 19v-5h4v5" />
     </Svg>
   ),
+  houserect: (
+    <Svg>
+      <rect x="3.5" y="7" width="17" height="11" rx="1" />
+      <path d="M3.5 7L12 2.5 20.5 7" />
+      <path d="M10 18v-4h4v4" />
+    </Svg>
+  ),
+  door: (
+    <Svg>
+      <path d="M4 19h16" />
+      <path d="M6 19V5h9l3 3v11" />
+      <path d="M6 19c0-5 4-9 9-9" strokeDasharray="2 2" />
+      <circle cx="14" cy="14" r="0.9" fill="currentColor" />
+    </Svg>
+  ),
+  window: (
+    <Svg>
+      <rect x="4" y="5" width="16" height="14" rx="1" />
+      <path d="M12 5v14M4 12h16" />
+    </Svg>
+  ),
+  deck: (
+    <Svg>
+      <rect x="3.5" y="6" width="17" height="10" rx="0.5" />
+      <path d="M3.5 9.3h17M3.5 12.6h17" />
+      <path d="M6 16v4M18 16v4" />
+    </Svg>
+  ),
+  bed: (
+    <Svg>
+      <path d="M3.5 17c1-6 4-9 8.5-9s7.5 3 8.5 9z" />
+      <path d="M9 14v-2M12 14V9.5M15 14v-2.5" />
+      <path d="M3 19h18" />
+    </Svg>
+  ),
   property: (
     <Svg>
       <path d="M4 5h16v14H4z" strokeDasharray="3 2.2" />

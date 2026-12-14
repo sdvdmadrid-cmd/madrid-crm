@@ -24,6 +24,13 @@ import {
   ownedOuterDimensions,
   reattachWalkwaysToGroup,
 } from "./cad-hardscape-design.js";
+import { isBuildingShape, resizeBuildingBox, withBuildingPoints } from "./cad-building.js";
+import {
+  attachedMoveIds,
+  resyncBuildingAttachments,
+  setAttachedSize,
+  slideAttachment,
+} from "./cad-outdoor.js";
 
 export function parseLengthToInches(value, { assume = "feet" } = {}) {
   if (typeof value === "number" && Number.isFinite(value)) {
@@ -68,7 +75,11 @@ export function measureShape(shape = {}) {
     shape.type === "drainage"
       ? 0
       : polygonArea(points);
-  const lengthIn = shape.type === "arc" ? arcLengthIn(shape) : polylineLength(points);
+  const closing =
+    shape.type === "poly" && shape.closed !== false && points.length >= 3
+      ? Math.hypot(points[0].x - points[points.length - 1].x, points[0].y - points[points.length - 1].y)
+      : 0;
+  const lengthIn = shape.type === "arc" ? arcLengthIn(shape) : polylineLength(points) + closing;
   const box = shape.type === "rect" && !Number(shape.rotation || 0)
     ? { width: Number(shape.width || 0), height: Number(shape.height || 0) }
     : shapeBounds(shape);
@@ -116,8 +127,14 @@ export function updateShapeById(geometry, shapeId, updater) {
 export function translateShapeById(geometry, shapeId, dx = 0, dy = 0) {
   if (!dx && !dy) return geometry;
   const seed = listAllShapes(geometry).find((shape) => shape.id === shapeId);
+  // Attached outdoor elements slide along their wall instead of floating off the house.
+  if (seed?.attach?.buildingId) return slideAttachment(geometry, shapeId, dx, dy);
   const groupId = hardscapeGroupIdOf(seed);
   const moveIds = new Set([shapeId]);
+  // Moving a building carries everything attached to it (patios, decks, walks, beds).
+  if (isBuildingShape(seed)) {
+    for (const id of attachedMoveIds(geometry, shapeId)) moveIds.add(id);
+  }
   if (groupId) {
     const attachedGroups = new Set();
     for (const shape of listAllShapes(geometry)) {
@@ -232,6 +249,14 @@ export function movePolyVertex(shape, index, point) {
   const points = (shape.points || []).map((vertex, vertexIndex) =>
     vertexIndex === index ? { x: point.x, y: point.y } : { ...vertex },
   );
+  // Buildings keep doors/windows at the same relative spot on their walls.
+  if (isBuildingShape(shape)) return withBuildingPoints(shape, points);
+  // Hand-editing a vertex of an attached deck/bed releases it from the wall (documented rule).
+  if (shape.attach) {
+    const { attach, ...rest } = shape;
+    void attach;
+    return { ...rest, points };
+  }
   return { ...shape, points };
 }
 
@@ -499,6 +524,11 @@ export function syncHardscapeAfterRectEdit(geometry, shapeId, editedShape) {
 export function applySizeToShape(geometry, shapeId, widthIn, heightIn) {
   const shape = listAllShapes(geometry).find((item) => item.id === shapeId);
   if (!shape) return geometry;
+  if (isBuildingShape(shape)) {
+    const next = updateShapeById(geometry, shapeId, (item) => resizeBuildingBox(item, widthIn, heightIn));
+    return resyncBuildingAttachments(next, shapeId);
+  }
+  if (shape.attach?.buildingId) return setAttachedSize(geometry, shapeId, widthIn, heightIn);
   const groupId = hardscapeGroupIdOf(shape);
   if (groupId) return setHardscapeOuterSize(geometry, groupId, widthIn, heightIn);
   let next = updateShapeById(geometry, shapeId, (item) => setShapeSize(item, widthIn, heightIn));

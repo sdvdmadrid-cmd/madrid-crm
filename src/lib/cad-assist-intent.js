@@ -5,6 +5,10 @@
 export const CAD_ASSIST_TYPES = [
   "load_site",
   "draw_house",
+  "add_door",
+  "add_deck",
+  "add_bed",
+  "walk_door",
   "patio_back",
   "patio_free",
   "fire_pit",
@@ -17,6 +21,7 @@ export const CAD_ASSIST_TYPES = [
 ];
 
 const TYPE_SET = new Set(CAD_ASSIST_TYPES);
+const SIDES = ["back", "front", "left", "right"];
 
 export function extractCadAddress(message = "") {
   const text = String(message || "").trim();
@@ -37,10 +42,54 @@ export function sanitizeCadActions(actions = []) {
   for (const raw of actions) {
     const type = String(raw?.type || "");
     if (!TYPE_SET.has(type)) continue;
-    const key = type === "tree" ? `tree-${raw.count}` : type;
+    const side = SIDES.includes(raw.side) ? raw.side : "";
+    const key =
+      type === "tree"
+        ? `tree-${raw.count}`
+        : ["draw_house", "add_door", "add_deck", "add_bed", "walk_door"].includes(type)
+          ? `${type}-${raw.kind || raw.buildingType || ""}-${side}-${raw.widthFt || ""}-${raw.depthFt || ""}`
+          : type;
     if (seen.has(key)) continue;
     seen.add(key);
     const action = { type };
+    const clampFt = (value, min, max, fallback) => {
+      const n = Number(value);
+      return Number.isFinite(n) && n >= min ? Math.min(max, n) : fallback;
+    };
+    if (type === "draw_house") {
+      action.widthFt = clampFt(raw.widthFt, 8, 200, 0);
+      action.depthFt = clampFt(raw.depthFt, 8, 200, 0);
+      if (!action.widthFt || !action.depthFt) {
+        action.widthFt = 0;
+        action.depthFt = 0;
+      }
+      action.buildingType = ["house", "garage", "shed", "other"].includes(raw.buildingType) ? raw.buildingType : "house";
+      action.stories = Number(raw.stories) === 2 ? 2 : 1;
+      action.roofType = ["gable", "hip", "flat"].includes(raw.roofType) ? raw.roofType : "gable";
+      if (side) action.doorSide = side;
+    }
+    if (type === "add_door") {
+      action.kind = ["door", "slider", "window", "garage"].includes(raw.kind) ? raw.kind : "door";
+      action.side = side || "back";
+    }
+    if (type === "add_deck") {
+      action.widthFt = clampFt(raw.widthFt, 4, 80, 16);
+      action.depthFt = clampFt(raw.depthFt, 4, 60, 12);
+      action.side = side || "back";
+      action.atDoor = Boolean(raw.atDoor);
+      action.heightIn = clampFt(raw.heightIn, 0, 120, 24);
+    }
+    if (type === "add_bed") {
+      action.widthFt = clampFt(raw.widthFt, 2, 120, 20);
+      action.depthFt = clampFt(raw.depthFt, 2, 60, 6);
+      action.side = side || "front";
+    }
+    if (type === "walk_door") {
+      action.side = side || "front";
+      action.widthFt = clampFt(raw.widthFt, 2, 12, 4);
+      action.lengthFt = clampFt(raw.lengthFt, 4, 200, 0);
+    }
+    if (type === "patio_back" && side) action.side = side;
     if (type === "patio_back" || type === "patio_free") {
       action.widthFt = Number(raw.widthFt || 0) > 4 ? Number(raw.widthFt) : type === "patio_free" ? 24 : 0;
       action.depthFt = Number(raw.depthFt || 0) > 4 ? Number(raw.depthFt) : type === "patio_free" ? 24 : 14;
@@ -64,18 +113,95 @@ export function mergeCadAssist(rules = {}, ai = {}) {
   return { actions, reply: String(reply || "").slice(0, 400) };
 }
 
-export function parseCadIntent(message = "", snapshot = {}) {
-  const text = String(message || "").toLowerCase().trim();
-  if (!text) {
+function sideOf(clause = "", fallback = "") {
+  if (/atr[aá]s|trasera|trasero|fondo|back|detr[aá]s/.test(clause)) return "back";
+  if (/frente|frontal|delante|delantera|calle|front|street/.test(clause)) return "front";
+  if (/derecha|lado derecho|right|este\b/.test(clause)) return "right";
+  if (/izquierda|lado izquierdo|left|oeste\b/.test(clause)) return "left";
+  return fallback;
+}
+
+function sizeOf(clause = "") {
+  const m = clause.match(/(\d+(?:\.\d+)?)\s*(?:ft|pies|pie|')?\s*(?:x|×|por|by)\s*(\d+(?:\.\d+)?)/i);
+  return m ? { widthFt: Number(m[1]), depthFt: Number(m[2]) } : null;
+}
+
+/**
+ * House / door / deck / garden / walk-to-street clauses. Returns the actions plus the
+ * text that is left over for the legacy patio/zoom rules.
+ */
+function parseStructures(text = "") {
+  const clauses = text.split(/\s*(?:,|;|\by\b|\bluego\b|\bademás\b|\band\b|\bcon\b)\s*/).filter(Boolean);
+  const actions = [];
+  const bits = [];
+  const rest = [];
+  for (const clause of clauses) {
+    const size = sizeOf(clause);
+    const hasDoorWord = /puerta|door|corrediza|slider/.test(clause);
+    if (/\bdeck\b|tarima|terraza de madera|\bterraza\b/.test(clause)) {
+      const heightMatch = clause.match(/(\d{1,3})\s*(?:in\b|pulgadas|")/);
+      actions.push({
+        type: "add_deck",
+        widthFt: size?.widthFt || 16,
+        depthFt: size?.depthFt || 12,
+        side: sideOf(clause, "back"),
+        atDoor: hasDoorWord,
+        heightIn: heightMatch ? Number(heightMatch[1]) : 24,
+      });
+      bits.push(`Deck ${size?.widthFt || 16}×${size?.depthFt || 12} ft${hasDoorWord ? " a la puerta" : ""}.`);
+    } else if (/jard[ií]n|jardinera|cama de plantas|bancal|flower ?bed|garden|planting bed/.test(clause)) {
+      actions.push({
+        type: "add_bed",
+        widthFt: size?.widthFt || 20,
+        depthFt: size?.depthFt || 6,
+        side: sideOf(clause, "front"),
+      });
+      bits.push(`Jardín ${size?.widthFt || 20}×${size?.depthFt || 6} ft.`);
+    } else if (/camino|sendero|pasillo|walkway|banqueta/.test(clause) && /calle|street|puerta|frente|entrada|door/.test(clause)) {
+      actions.push({ type: "walk_door", side: sideOf(clause, "front"), widthFt: 4 });
+      bits.push("Camino de la puerta a la calle.");
+    } else if (/\b(casa|house|garaje|garage|cochera|shed|bodega|edificio)\b/.test(clause) && size && !/patio|deck/.test(clause)) {
+      const type = /garaje|garage|cochera/.test(clause) ? "garage" : /shed|bodega/.test(clause) ? "shed" : "house";
+      actions.push({
+        type: "draw_house",
+        widthFt: size.widthFt,
+        depthFt: size.depthFt,
+        buildingType: type,
+        doorSide: hasDoorWord ? sideOf(clause, "back") : undefined,
+        stories: /2 pisos|dos pisos|two stor|2 stor/.test(clause) ? 2 : 1,
+        roofType: /hip|cuatro aguas/.test(clause) ? "hip" : /plano|flat/.test(clause) ? "flat" : "gable",
+      });
+      bits.push(`${type === "house" ? "Casa" : type} ${size.widthFt}×${size.depthFt} ft.`);
+    } else if (hasDoorWord || /ventana|window/.test(clause)) {
+      const kind = /ventana|window/.test(clause) ? "window" : /corrediza|slider/.test(clause) ? "slider" : /garaje|garage/.test(clause) ? "garage" : "door";
+      actions.push({ type: "add_door", kind, side: sideOf(clause, "back") });
+      bits.push(`${kind === "window" ? "Ventana" : "Puerta"} ${sideOf(clause, "back") === "back" ? "atrás" : sideOf(clause, "back")}.`);
+    } else {
+      rest.push(clause);
+    }
+  }
+  return { actions, bits, rest: rest.join(" y ") };
+}
+
+export function parseCadIntent(message = "", rawSnapshot = {}) {
+  const original = String(message || "").toLowerCase().trim();
+  if (!original) {
     return { actions: [], reply: "Dime qué hacer: dirección, dibuja la casa, patio 20x20, fire pit, zoom, arrímalo." };
   }
+  const structures = parseStructures(original);
+  const text = structures.rest;
+  const snapshot = {
+    ...rawSnapshot,
+    hasHouse: Boolean(rawSnapshot.hasHouse) || structures.actions.some((a) => a.type === "draw_house"),
+  };
+  const structureActions = structures.actions;
 
   const pair = text.match(/(\d+)\s*(?:x|×|por)\s*(\d+)/i);
   const feet = Number((text.match(/(\d+)\s*(ft|pies|'|pie)\b/i) || [])[1] || 0);
   const widthFt = pair ? Number(pair[1]) : 0;
   const depthFt = pair ? Number(pair[2]) : feet;
   const actions = [];
-  const bits = [];
+  const bits = [...structures.bits];
 
   const address = extractCadAddress(message);
   if (address) {
@@ -161,7 +287,7 @@ export function parseCadIntent(message = "", snapshot = {}) {
     bits.unshift("Primero marco la casa.");
   }
 
-  const cleaned = sanitizeCadActions(actions);
+  const cleaned = sanitizeCadActions([...structureActions, ...actions]);
   if (!cleaned.length) {
     if (snapshot.hasSite && !snapshot.hasHouse) {
       return { actions: [{ type: "draw_house" }], reply: "Marco la casa en el satélite. Luego el patio." };

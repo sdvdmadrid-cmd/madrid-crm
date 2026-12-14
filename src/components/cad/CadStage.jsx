@@ -19,6 +19,9 @@ import {
   isPropertyShape,
   listPropertyShapes,
 } from "@/lib/cad-site-constraints";
+import { isBuildingShape } from "@/lib/cad-building";
+import { isBedShape, isDeckShape } from "@/lib/cad-outdoor";
+import { BedPlan, BuildingPlan, DeckPlan } from "./studio/OutdoorPlan";
 import styles from "./studio/studio.module.css";
 
 function toPx(unitSystem) {
@@ -418,6 +421,7 @@ export default function CadStage({
   snap,
   tool = "select",
   selectedId,
+  selectedOpeningId = "",
   handles = [],
   viewMode = "plan",
   mapRef,
@@ -561,6 +565,27 @@ export default function CadStage({
                     {shape.label}
                   </text>
                 ) : null}
+              </g>
+            );
+          }
+          if (isBuildingShape(shape)) {
+            return (
+              <g key={shape.id} filter={selected ? "url(#cad-glow)" : undefined}>
+                <BuildingPlan shape={shape} selected={selected} geometry={geometry} selectedOpeningId={selected ? selectedOpeningId : ""} />
+              </g>
+            );
+          }
+          if (isDeckShape(shape)) {
+            return (
+              <g key={shape.id} filter={selected ? "url(#cad-glow)" : undefined}>
+                <DeckPlan shape={shape} selected={selected} geometry={geometry} />
+              </g>
+            );
+          }
+          if (isBedShape(shape)) {
+            return (
+              <g key={shape.id} filter={selected ? "url(#cad-glow)" : undefined}>
+                <BedPlan shape={shape} selected={selected} geometry={geometry} />
               </g>
             );
           }

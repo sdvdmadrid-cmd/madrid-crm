@@ -4,6 +4,8 @@
  */
 
 import { listShapes, shapePoints, wallPolygon } from "./cad-geometry.js";
+import { buildingRoofTriangles, buildingWallPieces, openingFrame, isBuildingShape } from "./cad-building.js";
+import { deckStairGeometry, isBedShape, isDeckShape } from "./cad-outdoor.js";
 
 const DEFAULT_HEIGHTS = Object.freeze({
   hardscape: 4,
@@ -148,9 +150,187 @@ function footprintPoints(shape) {
 /**
  * @returns {{ id: string, points?: {x:number,y:number}[], heightIn: number, color: string, kind: string, roughness?: number, metalness?: number, opacity?: number, pattern?: string, mapScale?: number }[]}
  */
+function sq(cx, cy, half) {
+  return [
+    { x: cx - half, y: cy - half },
+    { x: cx + half, y: cy - half },
+    { x: cx + half, y: cy + half },
+    { x: cx - half, y: cy + half },
+  ];
+}
+
+/** Walls (with door/window cut-outs), door/glass leaves and a simple roof for one building. */
+function buildingMeshes(shape, k = 1) {
+  const meshes = [];
+  const wallColor = shape.buildingType === "garage" ? "#cbd5e1" : "#e7e5e4";
+  buildingWallPieces(shape, k).forEach((piece, index) => {
+    meshes.push({
+      id: `${shape.id}#wp${index}`,
+      kind: "prism",
+      points: piece.points,
+      baseIn: piece.baseIn,
+      heightIn: piece.heightIn,
+      color: wallColor,
+      label: shape.label,
+      role: "building",
+      roughness: 0.9,
+      metalness: 0.02,
+      opacity: 1,
+      mapScale: 48,
+    });
+  });
+  for (const opening of shape.openings || []) {
+    const frame = openingFrame(shape, opening, k);
+    if (!frame) continue;
+    const { p1, p2, n } = frame;
+    const t = 2 * k;
+    const mid = (p) => ({ x: p.x - n.x * frame.thickness * 0.5, y: p.y - n.y * frame.thickness * 0.5 });
+    const a = mid(p1);
+    const b = mid(p2);
+    meshes.push({
+      id: `${shape.id}#op-${opening.id}`,
+      kind: "prism",
+      points: [a, b, { x: b.x - n.x * t, y: b.y - n.y * t }, { x: a.x - n.x * t, y: a.y - n.y * t }],
+      baseIn: Number(opening.sillIn || 0),
+      heightIn: Number(opening.heightIn || 80),
+      color: opening.kind === "window" ? "#7dd3fc" : opening.kind === "garage" ? "#a8a29e" : "#7c4a2d",
+      label: opening.label,
+      role: "opening",
+      roughness: 0.5,
+      metalness: 0.05,
+      opacity: opening.kind === "window" ? 0.65 : 1,
+      mapScale: 48,
+    });
+  }
+  const tris = buildingRoofTriangles(shape);
+  if (tris.length) {
+    meshes.push({
+      id: `${shape.id}#roof`,
+      kind: "trimesh",
+      positions: tris.flatMap((v) => [v.x, v.y, v.z]),
+      color: shape.roofType === "flat" ? "#78716c" : "#7c3f2e",
+      label: `${shape.label} (techo)`,
+      role: "roof",
+      heightIn: Math.max(...tris.map((v) => v.y)),
+      roughness: 0.85,
+      metalness: 0.02,
+      opacity: 1,
+    });
+  }
+  return meshes;
+}
+
+function deckMeshes(shape, geometry) {
+  const height = Math.max(0, Number(shape.deckHeightIn ?? 24));
+  const slab = Math.min(6, Math.max(2, height || 2));
+  const color = parseMeshColor(shape.color || shape.stroke, "#b8935a");
+  const k = geometry?.unitSystem === "metric" ? 25.4 : 1;
+  const meshes = [
+    {
+      id: shape.id,
+      kind: "prism",
+      points: shapePoints(shape).map((p) => ({ x: Number(p.x), y: Number(p.y) })),
+      baseIn: Math.max(0, height - slab),
+      heightIn: slab,
+      color,
+      label: shape.label || "Deck",
+      role: "deck",
+      roughness: 0.7,
+      metalness: 0.02,
+      opacity: 1,
+      mapScale: 24,
+    },
+  ];
+  const pts = shapePoints(shape);
+  if (height > 8 && pts.length >= 3) {
+    const xs = pts.map((p) => p.x);
+    const ys = pts.map((p) => p.y);
+    const x0 = Math.min(...xs) + 3 * k;
+    const x1 = Math.max(...xs) - 3 * k;
+    const y0 = Math.min(...ys) + 3 * k;
+    const y1 = Math.max(...ys) - 3 * k;
+    const cols = Math.max(2, Math.ceil((x1 - x0) / (96 * k)) + 1);
+    const rows = Math.max(2, Math.ceil((y1 - y0) / (96 * k)) + 1);
+    for (let i = 0; i < cols && meshes.length < 40; i += 1) {
+      for (let j = 0; j < rows && meshes.length < 40; j += 1) {
+        const edge = i === 0 || j === 0 || i === cols - 1 || j === rows - 1;
+        if (!edge) continue;
+        const cx = x0 + ((x1 - x0) * i) / (cols - 1);
+        const cy = y0 + ((y1 - y0) * j) / (rows - 1);
+        meshes.push({
+          id: `${shape.id}#post${i}-${j}`,
+          kind: "prism",
+          points: sq(cx, cy, 2 * k),
+          baseIn: 0,
+          heightIn: height - slab,
+          color: "#78716c",
+          role: "post",
+          roughness: 0.9,
+          metalness: 0,
+          opacity: 1,
+          mapScale: 24,
+        });
+      }
+    }
+  }
+  const stairs = deckStairGeometry(shape, geometry);
+  if (stairs) {
+    const [p1, p2, p3] = stairs.rect;
+    const along = { x: p3.x - p2.x, y: p3.y - p2.y };
+    const run = Math.hypot(along.x, along.y) || 1;
+    const dir = { x: along.x / run, y: along.y / run };
+    const tread = run / stairs.treads;
+    for (let i = 0; i < stairs.treads; i += 1) {
+      const s0 = i * tread;
+      const s1 = (i + 1) * tread;
+      const at = (pt, s) => ({ x: pt.x + dir.x * s, y: pt.y + dir.y * s });
+      meshes.push({
+        id: `${shape.id}#step${i}`,
+        kind: "prism",
+        points: [at(p1, s0), at(p2, s0), at(p2, s1), at(p1, s1)],
+        baseIn: 0,
+        heightIn: Math.max(2, height - (i + 1) * (height / (stairs.treads + 1))),
+        color,
+        role: "deck",
+        roughness: 0.7,
+        metalness: 0.02,
+        opacity: 1,
+        mapScale: 24,
+      });
+    }
+  }
+  return meshes;
+}
+
 export function buildExtrusionMeshes(geometry = {}) {
   const meshes = [];
+  const k = geometry?.unitSystem === "metric" ? 25.4 : 1;
   for (const shape of listShapes(geometry)) {
+    if (isBuildingShape(shape)) {
+      meshes.push(...buildingMeshes(shape, k));
+      continue;
+    }
+    if (isDeckShape(shape)) {
+      meshes.push(...deckMeshes(shape, geometry));
+      continue;
+    }
+    if (isBedShape(shape)) {
+      meshes.push({
+        id: shape.id,
+        kind: "prism",
+        points: shapePoints(shape).map((p) => ({ x: Number(p.x), y: Number(p.y) })),
+        baseIn: 0,
+        heightIn: 5,
+        color: "#5b3a1e",
+        label: shape.label || "Jardín",
+        role: "bed",
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        mapScale: 24,
+      });
+      continue;
+    }
     if (shape.type === "block") {
       const mat = materialProps(shape);
       meshes.push({
@@ -189,7 +369,16 @@ export function sceneBoundsFromMeshes(meshes = []) {
   let maxY = -Infinity;
   let maxH = 12;
   for (const mesh of meshes) {
-    maxH = Math.max(maxH, Number(mesh.heightIn || 0));
+    maxH = Math.max(maxH, Number(mesh.heightIn || 0) + (mesh.kind === "trimesh" ? 0 : Number(mesh.baseIn || 0)));
+    if (mesh.kind === "trimesh") {
+      for (let i = 0; i < mesh.positions.length; i += 3) {
+        minX = Math.min(minX, mesh.positions[i]);
+        maxX = Math.max(maxX, mesh.positions[i]);
+        minY = Math.min(minY, mesh.positions[i + 2]);
+        maxY = Math.max(maxY, mesh.positions[i + 2]);
+      }
+      continue;
+    }
     if (mesh.kind === "cylinder") {
       minX = Math.min(minX, mesh.cx - mesh.r);
       maxX = Math.max(maxX, mesh.cx + mesh.r);
@@ -219,3 +408,4 @@ export function sceneBoundsFromMeshes(meshes = []) {
     span,
   };
 }
+

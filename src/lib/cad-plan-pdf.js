@@ -16,6 +16,8 @@ import {
   wallPolygon,
 } from "./cad-geometry.js";
 import { assemblyProfileOf, computeAssemblyTakeoffs } from "./cad-hardscape-assembly.js";
+import { buildingWalls, isBuildingShape, openingPlanParts } from "./cad-building.js";
+import { bedPlantPoints, deckBoardLines, isBedShape, isDeckShape, outdoorTakeoffLines } from "./cad-outdoor.js";
 
 function bufferFromDocument(doc) {
   return new Promise((resolve, reject) => {
@@ -140,6 +142,63 @@ export async function buildCadPlanPdf({ geometry, title = "Plano" } = {}) {
     doc.stroke();
     doc.restore();
 
+    const unitK = geometry.unitSystem === "metric" ? 25.4 : 1;
+    if (isBuildingShape(shape)) {
+      // Wall thickness + door/window symbols.
+      doc.save();
+      doc.strokeColor("#334155").lineWidth(Math.max(0.8, Number(shape.wallIn || 6) * unitK * scale));
+      for (const wall of buildingWalls(shape, unitK)) {
+        doc.moveTo(mapX(wall.x1), mapY(wall.y1)).lineTo(mapX(wall.x2), mapY(wall.y2));
+      }
+      doc.stroke();
+      doc.restore();
+      doc.save();
+      doc.strokeColor("#0f172a").lineWidth(0.7);
+      for (const opening of shape.openings || []) {
+        const parts = openingPlanParts(shape, opening, unitK);
+        if (!parts) continue;
+        const [g0, g1, g2, g3] = parts.gap;
+        doc.save();
+        doc.fillColor("#ffffff").moveTo(mapX(g0.x), mapY(g0.y)).lineTo(mapX(g1.x), mapY(g1.y)).lineTo(mapX(g2.x), mapY(g2.y)).lineTo(mapX(g3.x), mapY(g3.y)).closePath().fill();
+        doc.restore();
+        doc.strokeColor("#0f172a").lineWidth(0.7);
+        if (parts.leaf) doc.moveTo(mapX(parts.leaf[0].x), mapY(parts.leaf[0].y)).lineTo(mapX(parts.leaf[1].x), mapY(parts.leaf[1].y)).stroke();
+        if (parts.swing) {
+          const { hinge, from, to } = parts.swing;
+          const a0 = Math.atan2(from.y - hinge.y, from.x - hinge.x);
+          let delta = Math.atan2(to.y - hinge.y, to.x - hinge.x) - a0;
+          while (delta > Math.PI) delta -= Math.PI * 2;
+          while (delta < -Math.PI) delta += Math.PI * 2;
+          const r = parts.swing.radius;
+          for (let i = 0; i <= 12; i += 1) {
+            const a = a0 + (delta * i) / 12;
+            const px = mapX(hinge.x + Math.cos(a) * r);
+            const py = mapY(hinge.y + Math.sin(a) * r);
+            if (i === 0) doc.moveTo(px, py);
+            else doc.lineTo(px, py);
+          }
+          doc.dash(2, { space: 2 }).stroke().undash();
+        }
+        for (const [a, b] of parts.ticks) doc.moveTo(mapX(a.x), mapY(a.y)).lineTo(mapX(b.x), mapY(b.y)).stroke();
+      }
+      doc.restore();
+    }
+    if (isDeckShape(shape)) {
+      doc.save();
+      doc.strokeColor("#a16207").lineWidth(0.3);
+      for (const [a, b] of deckBoardLines(shape, geometry, 120)) {
+        doc.moveTo(mapX(a.x), mapY(a.y)).lineTo(mapX(b.x), mapY(b.y));
+      }
+      doc.stroke();
+      doc.restore();
+    }
+    if (isBedShape(shape)) {
+      doc.save();
+      doc.strokeColor("#15803d").lineWidth(0.5);
+      for (const p of bedPlantPoints(shape, geometry, 200)) doc.circle(mapX(p.x), mapY(p.y), Math.max(1, 6 * scale)).stroke();
+      doc.restore();
+    }
+
     if (shape.type === "dimension" || shape.type === "measure") {
       const length = Math.hypot(Number(shape.x2) - Number(shape.x1), Number(shape.y2) - Number(shape.y1));
       doc.font("Helvetica").fontSize(8).fillColor("#b45309").text(
@@ -186,6 +245,23 @@ export async function buildCadPlanPdf({ geometry, title = "Plano" } = {}) {
       { lineBreak: false, width: 200 },
     );
     cursor += 12;
+  }
+  const outdoorLines = listShapes(geometry)
+    .flatMap((shape) => outdoorTakeoffLines(shape, geometry) || [])
+    .slice(0, 14);
+  if (outdoorLines.length) {
+    cursor += 6;
+    doc.font("Helvetica-Bold").fontSize(9).fillColor("#0f172a").text("Casa · deck · jardín", panelX, cursor, { lineBreak: false });
+    cursor += 13;
+    for (const line of outdoorLines) {
+      doc.font("Helvetica").fontSize(7.5).fillColor("#334155").text(
+        `${String(line.label || "Item").slice(0, 34)}  ${Number(line.qty).toFixed(1)} ${line.unit}`,
+        panelX,
+        cursor,
+        { lineBreak: false, width: 210 },
+      );
+      cursor += 10.5;
+    }
   }
   const profile = assemblyProfileOf(geometry);
   cursor += 6;

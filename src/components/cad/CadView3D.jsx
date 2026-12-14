@@ -139,18 +139,33 @@ export default function CadView3D({ geometry }) {
           group.add(obj);
           continue;
         }
+        if (mesh.kind === "trimesh") {
+          const geo = new THREE.BufferGeometry();
+          geo.setAttribute("position", new THREE.Float32BufferAttribute(mesh.positions, 3));
+          geo.computeVertexNormals();
+          const mat = new THREE.MeshStandardMaterial({
+            color: mesh.color,
+            roughness,
+            metalness,
+            side: THREE.DoubleSide,
+          });
+          group.add(new THREE.Mesh(geo, mat));
+          continue;
+        }
+        // Plan (x, y) -> world (x, z=y): the shape is built with -y because rotateX(-90deg) maps y -> -z.
         const shape2d = new THREE.Shape();
         mesh.points.forEach((p, i) => {
-          if (i === 0) shape2d.moveTo(p.x, p.y);
-          else shape2d.lineTo(p.x, p.y);
+          if (i === 0) shape2d.moveTo(p.x, -p.y);
+          else shape2d.lineTo(p.x, -p.y);
         });
         shape2d.closePath();
         const geo = new THREE.ExtrudeGeometry(shape2d, {
-          depth: mesh.heightIn,
+          depth: Math.max(0.5, mesh.heightIn),
           bevelEnabled: false,
         });
         // Extrude along +Z in local space; rotate so Z becomes world Y (up).
         geo.rotateX(-Math.PI / 2);
+        if (mesh.baseIn) geo.translate(0, mesh.baseIn, 0);
         const mat = new THREE.MeshStandardMaterial({
           color: mesh.color,
           map: map || null,

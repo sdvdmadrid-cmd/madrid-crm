@@ -100,7 +100,9 @@ describe("cad-geo and building", () => {
     ]);
     const labels = applied.geometry.layers.flatMap((layer) => layer.shapes.map((shape) => shape.label));
     const hardscape = applied.geometry.layers.find((layer) => layer.id === "layer-hardscape")?.shapes || [];
-    assert.ok(labels.includes("Building"));
+    // The assistant now draws a real building (kind "building"); the old "Building" wall set is legacy.
+    const buildings = applied.geometry.layers.flatMap((layer) => layer.shapes.filter((shape) => shape.kind === "building"));
+    assert.ok(buildings.length === 1 || labels.includes("Building"));
     assert.ok(hardscape.length >= 1);
   });
 

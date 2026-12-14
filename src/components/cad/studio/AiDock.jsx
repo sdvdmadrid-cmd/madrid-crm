@@ -18,7 +18,15 @@ export function describeAction(action = {}) {
     case "tree":
       return `${action.count || 3} árboles`;
     case "draw_house":
-      return "Casa";
+      return action.widthFt ? `Casa ${action.widthFt}×${action.depthFt} ft` : "Casa";
+    case "add_door":
+      return `${action.kind === "window" ? "Ventana" : "Puerta"} (${action.side})`;
+    case "add_deck":
+      return `Deck ${action.widthFt}×${action.depthFt} ft${action.atDoor ? " en la puerta" : ""}`;
+    case "add_bed":
+      return `Jardín ${action.widthFt}×${action.depthFt} ft`;
+    case "walk_door":
+      return "Camino de la puerta a la calle";
     case "load_site":
       return `Importar sitio: ${action.query}`;
     case "undo":

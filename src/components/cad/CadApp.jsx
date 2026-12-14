@@ -50,7 +50,6 @@ import { CAD_PRODUCTS, productSnapshot, toolForProduct } from "@/lib/cad-product
 import {
   createBorderedPatio,
   createConnectedWalkway,
-  createHouseFromCorners,
   createWalkway,
   hardscapeGroupIdOf,
 } from "@/lib/cad-hardscape-design";
@@ -66,6 +65,33 @@ import {
   updatePropertySetbacks,
 } from "@/lib/cad-site-constraints";
 import { applyCadActions } from "@/lib/cad-assist-apply";
+import {
+  addOpening as addBuildingOpening,
+  findOpening,
+  findOpeningNear,
+  listBuildings,
+  nearestBuildingWall,
+  nearestWallPoint,
+  normalizeBuilding,
+  removeOpening as removeBuildingOpening,
+  updateOpening as updateBuildingOpening,
+} from "@/lib/cad-building";
+import {
+  attachElementTo,
+  createAttachedBed,
+  createAttachedDeck,
+  createAttachedPatio,
+  createAttachedWalk,
+  createBed,
+  createBuildingPack,
+  createDeck,
+  detachElement,
+  mergePackInto,
+  normalizeOutdoorShape,
+  resyncAfterEdit,
+  resyncBuildingAttachments,
+  suggestAttachment,
+} from "@/lib/cad-outdoor";
 import { makeFakeAerialDataUrl } from "@/lib/cad-fake-earth";
 import { cadEarthAvailable } from "./CadEarth";
 import CadStage from "./CadStage";
@@ -86,7 +112,7 @@ import styles from "./studio/studio.module.css";
 
 const DEFAULT_VIEW = { x: -24, y: -24, widthIn: 504, heightIn: 360 };
 const FIELD_CATEGORIES = new Set(["pavers", "stone", "brick"]);
-const DRAG_TOOLS = new Set(["rect", "property", "circle", "line", "wall", "dimension", "measure", "patio", "walk"]);
+const DRAG_TOOLS = new Set(["rect", "property", "circle", "line", "wall", "dimension", "measure", "patio", "walk", "houserect", "deck"]);
 const DEFAULT_TITLE = "Diseño sin título";
 
 function newId(prefix) {
@@ -155,6 +181,7 @@ export default function CadApp() {
   const [pan, setPan] = useState({ x: 40, y: 28 });
   const [zoom, setZoom] = useState(0.3);
   const [selectedId, setSelectedId] = useState("");
+  const [selectedOpeningId, setSelectedOpeningId] = useState("");
   const [activeLayerId, setActiveLayerId] = useState("layer-hardscape");
   const [draft, setDraft] = useState(null);
   const [cursor, setCursor] = useState(null);
@@ -189,16 +216,19 @@ export default function CadApp() {
     [geometry],
   );
   const assemblyLines = useMemo(() => computeAssemblyTakeoffs(geometry), [geometry]);
-  const totals = useMemo(() => summarizeTakeoffs(liveTakeoffs), [liveTakeoffs]);
+  const totals = useMemo(() => summarizeTakeoffs(liveTakeoffs.filter((line) => !line.info)), [liveTakeoffs]);
   const shapeCount = useMemo(() => listShapes(geometry).length, [geometry]);
   const selected = useMemo(
     () => geometry.layers.flatMap((layer) => layer.shapes).find((shape) => shape.id === selectedId),
     [geometry, selectedId],
   );
   const hasHouse = useMemo(
-    () => geometry.layers.some((layer) => layer.shapes?.some((shape) => shape.label === "Building")),
+    () =>
+      listBuildings(geometry).length > 0 ||
+      geometry.layers.some((layer) => layer.shapes?.some((shape) => shape.label === "Building")),
     [geometry],
   );
+  const buildingCount = useMemo(() => listBuildings(geometry).length, [geometry]);
   const canShow3d = shapeCount > 0;
   const setbackWarnings = useMemo(() => hardscapeOutsideSetback(geometry), [geometry]);
   const activeProduct = useMemo(
@@ -605,18 +635,7 @@ export default function CadApp() {
 
   const placeDesign = useCallback(
     (pack, message = "Elemento colocado") => {
-      commit((prev) => ({
-        ...prev,
-        layers: prev.layers.map((layer) => {
-          if (layer.id === "layer-hardscape") return { ...layer, shapes: [...layer.shapes, ...(pack.hardscape || [])] };
-          if (layer.id === "layer-dims") return { ...layer, shapes: [...layer.shapes, ...(pack.dimensions || [])] };
-          if (layer.id === "layer-site") {
-            return { ...layer, shapes: [...layer.shapes, ...(pack.features || []), ...(pack.siteShapes || [])] };
-          }
-          if (layer.id === "layer-walls") return { ...layer, shapes: [...layer.shapes, ...(pack.walls || [])] };
-          return layer;
-        }),
-      }));
+      commit((prev) => mergePackInto(prev, pack));
       setStatus(message);
     },
     [commit],
@@ -660,9 +679,30 @@ export default function CadApp() {
   const finishHouse = useCallback(
     (points) => {
       if (!points || points.length < 3) return;
-      placeDesign(createHouseFromCorners(points), "Casa dibujada");
+      const pack = createBuildingPack({
+        points,
+        buildingType: "house",
+        name: listBuildings(geometryRef.current).length ? `Edificio ${listBuildings(geometryRef.current).length + 1}` : "Casa",
+      });
+      placeDesign(pack, "Casa dibujada · agrega puertas con la herramienta Puerta");
       setDraft(null);
       setTool("select");
+      setSelectedId(pack.building.id);
+      setSelectedOpeningId("");
+      setTab("props");
+    },
+    [placeDesign],
+  );
+
+  const finishBed = useCallback(
+    (points) => {
+      if (!points || points.length < 3) return;
+      const bed = createBed({ points });
+      placeDesign({ plants: [bed] }, "Jardín dibujado · mulch, tierra y plantas en Propiedades");
+      setDraft(null);
+      setTool("select");
+      setSelectedId(bed.id);
+      setTab("props");
     },
     [placeDesign],
   );
@@ -695,11 +735,12 @@ export default function CadApp() {
   const finishDraft = useCallback(
     (points, drawTool = tool) => {
       if (drawTool === "house") finishHouse(points);
+      else if (drawTool === "bed") finishBed(points);
       else if (drawTool === "property") finishProperty(points);
       else if (drawTool === "drainage") finishDrainage(points);
       else if (drawTool === "poly") finishPoly(points);
     },
-    [finishDrainage, finishHouse, finishPoly, finishProperty, tool],
+    [finishBed, finishDrainage, finishHouse, finishPoly, finishProperty, tool],
   );
 
   const connectWalkToSelected = useCallback(() => {
@@ -710,16 +751,35 @@ export default function CadApp() {
 
   const deleteSelected = useCallback(() => {
     if (!selectedId) return;
-    commit((prev) => ({
-      ...prev,
-      layers: prev.layers.map((layer) => ({
-        ...layer,
-        shapes: layer.shapes.filter((shape) => shape.id !== selectedId),
-      })),
-    }));
+    if (selectedOpeningId) {
+      const owner = listBuildings(geometryRef.current).find((b) => b.id === selectedId && findOpening(b, selectedOpeningId));
+      if (owner) {
+        commit((prev) => {
+          const b = listBuildings(prev).find((item) => item.id === owner.id);
+          if (!b) return prev;
+          const cleaned = removeBuildingOpening(b, selectedOpeningId);
+          return resyncBuildingAttachments(updateShapeById(prev, b.id, () => cleaned), b.id);
+        });
+        setSelectedOpeningId("");
+        setStatus("Abertura borrada");
+        return;
+      }
+    }
+    commit((prev) => {
+      const removed = {
+        ...prev,
+        layers: prev.layers.map((layer) => ({
+          ...layer,
+          shapes: layer.shapes.filter((shape) => shape.id !== selectedId && shape.ownerId !== selectedId),
+        })),
+      };
+      // Deleting a building releases everything that was attached to it.
+      return resyncBuildingAttachments(removed, selectedId);
+    });
     setSelectedId("");
+    setSelectedOpeningId("");
     setStatus("Elemento borrado");
-  }, [commit, selectedId]);
+  }, [commit, selectedId, selectedOpeningId]);
 
   const duplicateSelected = useCallback(() => {
     if (!selected) return;
@@ -740,6 +800,7 @@ export default function CadApp() {
     };
     delete copy.hardscapeGroupId;
     delete copy.hardscapeRole;
+    delete copy.attach;
     addShape(copy);
     setStatus("Duplicado");
   }, [addShape, selected]);
@@ -787,7 +848,7 @@ export default function CadApp() {
 
   const rotateSelected = (degrees) => {
     if (!selected) return;
-    commit((prev) => updateShapeById(prev, selected.id, (shape) => rotateShape(shape, degrees)));
+    commit((prev) => resyncAfterEdit(updateShapeById(prev, selected.id, (shape) => rotateShape(shape, degrees)), selected.id));
     setStatus("Girado");
   };
 
@@ -819,7 +880,7 @@ export default function CadApp() {
 
   const moveVertex = (index, point) => {
     if (!selected) return;
-    commit((prev) => updateShapeById(prev, selected.id, (shape) => movePolyVertex(shape, index, point)));
+    commit((prev) => resyncAfterEdit(updateShapeById(prev, selected.id, (shape) => movePolyVertex(shape, index, point)), selected.id));
     setStatus(`Vértice ${index + 1} actualizado`);
   };
 
@@ -832,7 +893,7 @@ export default function CadApp() {
     const len = Math.hypot(b.x - a.x, b.y - a.y);
     if (!(len > 0) || !(lengthIn > 0)) return;
     const point = { x: a.x + ((b.x - a.x) / len) * lengthIn, y: a.y + ((b.y - a.y) / len) * lengthIn };
-    commit((prev) => updateShapeById(prev, selected.id, (shape) => movePolyVertex(shape, nextIndex, point)));
+    commit((prev) => resyncAfterEdit(updateShapeById(prev, selected.id, (shape) => movePolyVertex(shape, nextIndex, point)), selected.id));
     setStatus(`Lado ${index + 1} → ${formatLength(lengthIn, unitSystem)}`);
   };
 
@@ -955,6 +1016,8 @@ export default function CadApp() {
     window.__fieldbaseCadSnapshot = () => ({
       hasSite: Boolean(geometry.site),
       hasHouse,
+      buildings: buildingCount,
+      doors: listBuildings(geometry).reduce((sum, b) => sum + (b.openings || []).length, 0),
       shapes: shapeCount,
       address: geometry.site?.address || "",
       patio: geometry.layers.some((layer) => layer.shapes?.some((shape) => /patio/i.test(String(shape.label || "")))),
@@ -962,7 +1025,7 @@ export default function CadApp() {
     return () => {
       if (window.__fieldbaseCadSnapshot) delete window.__fieldbaseCadSnapshot;
     };
-  }, [geometry, hasHouse, shapeCount]);
+  }, [buildingCount, geometry, hasHouse, shapeCount]);
 
   useEffect(() => {
     if (selectedId) setTab((current) => (current === "materials" || current === "layers" ? current : "props"));
@@ -971,7 +1034,7 @@ export default function CadApp() {
   // ───────── drawing interaction ─────────
   const addDraftPoint = (point) => {
     const existing = draft?.points || [];
-    if (existing.length >= 3 && (tool === "poly" || tool === "property")) {
+    if (existing.length >= 3 && (tool === "poly" || tool === "property" || tool === "house" || tool === "bed")) {
       const first = existing[0];
       const last = existing[existing.length - 1];
       const tol = Math.max(unitSystem === "metric" ? 150 : 10, 12 / (zoom * worldUnit(unitSystem)));
@@ -988,12 +1051,8 @@ export default function CadApp() {
       }
     }
     const points = [...existing, point];
-    if (tool === "house" && points.length >= 4) {
-      finishHouse(points);
-      return;
-    }
     const [first, ...others] = points;
-    const closeHint = (tool === "house" || tool === "property" || tool === "poly") && points.length >= 3;
+    const closeHint = (tool === "house" || tool === "bed" || tool === "property" || tool === "poly") && points.length >= 3;
     setDraft({
       points,
       path: `M ${first.x} ${first.y} ${others.map((item) => `L ${item.x} ${item.y}`).join(" ")}${closeHint ? " Z" : ""}`,
@@ -1015,6 +1074,26 @@ export default function CadApp() {
     }
     const [first, ...rest] = points;
     setDraft({ points, path: `M ${first.x} ${first.y} ${rest.map((item) => `L ${item.x} ${item.y}`).join(" ")}` });
+  };
+
+  const placeOpening = (kind, point) => {
+    const k = unitSystem === "metric" ? 25.4 : 1;
+    const hit = nearestBuildingWall(geometryRef.current, point, k);
+    const slop = Math.max(36 * k, 20 / (zoom * worldUnit(unitSystem)));
+    if (!hit || hit.dist > slop) {
+      setStatus(listBuildings(geometryRef.current).length ? "Haz clic sobre una pared de la casa" : "Primero dibuja una casa");
+      return;
+    }
+    const out = addBuildingOpening(hit.building, { kind, wall: hit.wall, offsetIn: hit.offsetIn });
+    if (!out.opening) {
+      setStatus("No cabe ahí: prueba en un tramo de pared más largo");
+      return;
+    }
+    commit((prev) => resyncBuildingAttachments(updateShapeById(prev, hit.building.id, () => out.building), hit.building.id));
+    setSelectedId(hit.building.id);
+    setSelectedOpeningId(out.opening.id);
+    setTab("props");
+    setStatus(`${kind === "window" ? "Ventana" : "Puerta"} colocada en la pared ${hit.wall + 1} · arrástrala o ajusta en Propiedades`);
   };
 
   const onPointerDown = (event) => {
@@ -1048,8 +1127,19 @@ export default function CadApp() {
         dragRef.current = { type: "resize", handle, id: selected.id, snapshot: JSON.parse(JSON.stringify(geometry)) };
         return;
       }
+      const kUnit = unitSystem === "metric" ? 25.4 : 1;
+      for (const building of listBuildings(geometry)) {
+        const opening = findOpeningNear(building, raw, slop, kUnit);
+        if (opening && (building.id === selectedId || !hitTest(geometry, raw, slop) || hitTest(geometry, raw, slop)?.id === building.id)) {
+          setSelectedId(building.id);
+          setSelectedOpeningId(opening.id);
+          dragRef.current = { type: "opening", id: building.id, openingId: opening.id, wall: opening.wall, snapshot: JSON.parse(JSON.stringify(geometry)) };
+          return;
+        }
+      }
       const hit = hitTest(geometry, raw, slop);
       setSelectedId(hit?.id || "");
+      setSelectedOpeningId("");
       if (hit) {
         setActiveLayerId(hit.layerId || activeLayerId);
         dragRef.current = { type: "move", id: hit.id, start: point, snapshot: JSON.parse(JSON.stringify(geometry)) };
@@ -1061,8 +1151,20 @@ export default function CadApp() {
 
   const onPointerMove = (event) => {
     const drag = dragRef.current;
-    const editing = drag?.type === "move" || drag?.type === "resize";
+    const editing = drag?.type === "move" || drag?.type === "resize" || drag?.type === "opening";
     const point = pointFromEvent(event, drag?.start, { gridOnly: editing });
+    if (drag?.type === "opening") {
+      const building = listBuildings(drag.snapshot).find((item) => item.id === drag.id);
+      if (!building) return;
+      const raw = rawWorld(event, pan, zoom, unitSystem);
+      const hit = nearestWallPoint(building, raw, unitSystem === "metric" ? 25.4 : 1);
+      if (!hit) return;
+      const same = hit.wall === drag.wall;
+      const patch = same ? { offsetIn: hit.offsetIn } : { wall: hit.wall, offsetIn: hit.offsetIn };
+      const nextBuilding = updateBuildingOpening(building, drag.openingId, patch);
+      setGeometry(resyncBuildingAttachments(updateShapeById(drag.snapshot, building.id, () => nextBuilding), building.id));
+      return;
+    }
     if (drag?.type === "move") {
       setGeometry(translateShapeById(drag.snapshot, drag.id, point.x - drag.start.x, point.y - drag.start.y));
       return;
@@ -1080,6 +1182,7 @@ export default function CadApp() {
       } else {
         next = updateShapeById(drag.snapshot, drag.id, () => nextShape);
         if (nextShape.type === "rect") next = withSyncedDimensions(next, drag.id);
+        else if (nextShape.kind === "building" || nextShape.attach) next = resyncAfterEdit(next, drag.id);
       }
       setGeometry(next);
       return;
@@ -1108,7 +1211,7 @@ export default function CadApp() {
       setPan({ x: drag.pan.x + (event.clientX - drag.x) / scale, y: drag.pan.y + (event.clientY - drag.y) / scale });
       return;
     }
-    if (drag?.type === "rect" || drag?.type === "property" || drag?.type === "patio") {
+    if (drag?.type === "rect" || drag?.type === "property" || drag?.type === "patio" || drag?.type === "houserect" || drag?.type === "deck") {
       const w = point.x - drag.start.x;
       const h = point.y - drag.start.y;
       setDraft({
@@ -1134,7 +1237,7 @@ export default function CadApp() {
       });
       return;
     }
-    if ((tool === "poly" || tool === "house" || tool === "property" || tool === "drainage" || tool === "arc") && draft?.points?.length) {
+    if ((tool === "poly" || tool === "house" || tool === "bed" || tool === "property" || tool === "drainage" || tool === "arc") && draft?.points?.length) {
       const points = draft.points;
       const [first, ...rest] = points;
       setDraft({
@@ -1147,11 +1250,11 @@ export default function CadApp() {
 
   const onPointerUp = (event) => {
     const drag = dragRef.current;
-    const editing = drag?.type === "move" || drag?.type === "resize";
+    const editing = drag?.type === "move" || drag?.type === "resize" || drag?.type === "opening";
     const point = pointFromEvent(event, drag?.start, { gridOnly: editing });
     dragRef.current = null;
     if (!drag || drag.type === "pan") return;
-    if (drag.type === "move" || drag.type === "resize") {
+    if (drag.type === "move" || drag.type === "resize" || drag.type === "opening") {
       if (JSON.stringify(geometryRef.current) !== JSON.stringify(drag.snapshot)) {
         pushHistory(geometryRef.current);
         setDirty(true);
@@ -1190,7 +1293,11 @@ export default function CadApp() {
         setStatus(`Colocado: ${activeProduct.name}`);
         return;
       }
-      if (drag.tool === "poly" || drag.tool === "house" || drag.tool === "property") addDraftPoint(start);
+      if (drag.tool === "poly" || drag.tool === "house" || drag.tool === "bed" || drag.tool === "property") addDraftPoint(start);
+      if (drag.tool === "door" || drag.tool === "window") {
+        placeOpening(drag.tool, start);
+        return;
+      }
       if (drag.tool === "drainage") addDraftPoint(start);
       return;
     }
@@ -1217,6 +1324,48 @@ export default function CadApp() {
       setDraft(null);
       return;
     }
+    if (drag.type === "houserect") {
+      const width = Math.abs(point.x - drag.start.x);
+      const height = Math.abs(point.y - drag.start.y);
+      setDraft(null);
+      if (width < 48 || height < 48) {
+        setStatus("Arrastra para dibujar la huella de la casa (mínimo 4 ft) o usa Medida exacta");
+        return;
+      }
+      const count = listBuildings(geometryRef.current).length;
+      const pack = createBuildingPack({
+        x: Math.min(drag.start.x, point.x),
+        y: Math.min(drag.start.y, point.y),
+        widthIn: width,
+        heightIn: height,
+        name: count ? `Edificio ${count + 1}` : "Casa",
+      });
+      placeDesign(pack, `Casa ${formatLength(width, unitSystem)} × ${formatLength(height, unitSystem)} · ajusta la medida exacta en Propiedades`);
+      setSelectedId(pack.building.id);
+      setSelectedOpeningId("");
+      setTool("select");
+      setTab("props");
+      return;
+    }
+    if (drag.type === "deck") {
+      const width = Math.abs(point.x - drag.start.x);
+      const height = Math.abs(point.y - drag.start.y);
+      setDraft(null);
+      if (width < 24 || height < 24) {
+        setStatus("Arrastra para dibujar el deck (mínimo 2 ft)");
+        return;
+      }
+      const rect = { x: Math.min(drag.start.x, point.x), y: Math.min(drag.start.y, point.y), width, height };
+      const near = suggestAttachment(geometryRef.current, rect);
+      const pack = near
+        ? createAttachedDeck(geometryRef.current, near)
+        : { hardscape: [createDeck({ x: rect.x, y: rect.y, widthIn: width, heightIn: height })] };
+      placeDesign(pack, near ? "Deck pegado a la casa · altura, tablas y escalones en Propiedades" : "Deck libre · ánclalo a una pared en Propiedades");
+      setSelectedId(pack.hardscape[0].id);
+      setTool("select");
+      setTab("props");
+      return;
+    }
     if (drag.type === "patio") {
       const width = Math.abs(point.x - drag.start.x);
       const height = Math.abs(point.y - drag.start.y);
@@ -1225,15 +1374,24 @@ export default function CadApp() {
         setStatus("Arrastra para dibujar el patio (mínimo 2 ft)");
         return;
       }
-      const pack = createBorderedPatio({
-        x: Math.min(drag.start.x, point.x),
-        y: Math.min(drag.start.y, point.y),
-        widthIn: width,
-        heightIn: height,
-        borderIn: unitSystem === "metric" ? 200 : 8,
-        ...(activeProduct?.kind === "area" && FIELD_CATEGORIES.has(activeProduct.category) ? { fieldProductId: activeProduct.id } : {}),
-      });
-      placeDesign(pack, `Patio ${formatLength(width, unitSystem)} × ${formatLength(height, unitSystem)}`);
+      const rect = { x: Math.min(drag.start.x, point.x), y: Math.min(drag.start.y, point.y), width, height };
+      const fieldProductId =
+        activeProduct?.kind === "area" && FIELD_CATEGORIES.has(activeProduct.category) ? activeProduct.id : undefined;
+      const near = suggestAttachment(geometryRef.current, rect);
+      const pack =
+        (near && createAttachedPatio(geometryRef.current, { ...near, fieldProductId })) ||
+        createBorderedPatio({
+          x: rect.x,
+          y: rect.y,
+          widthIn: width,
+          heightIn: height,
+          borderIn: unitSystem === "metric" ? 200 : 8,
+          ...(fieldProductId ? { fieldProductId } : {}),
+        });
+      placeDesign(
+        pack,
+        `Patio ${formatLength(width, unitSystem)} × ${formatLength(height, unitSystem)}${pack.attach ? " · pegado a la casa" : ""}`,
+      );
       setSelectedId(pack.hardscape[0].id);
       setTool("select");
       setTab("props");
@@ -1379,7 +1537,7 @@ export default function CadApp() {
       }
       if (event.key === "Enter" && draft?.points?.length >= 2) {
         event.preventDefault();
-        if (tool === "house" || tool === "property" || tool === "poly") {
+        if (tool === "house" || tool === "bed" || tool === "property" || tool === "poly") {
           if (draft.points.length >= 3) finishDraft(draft.points, tool);
         } else if (tool === "drainage") {
           finishDraft(draft.points, tool);
@@ -1488,6 +1646,115 @@ export default function CadApp() {
 
   const quick = (type, extra = {}) => runAssist([{ type, ...extra }]);
 
+  // ───────── house / outdoor handlers (HousePanel) ─────────
+  const outdoor = {
+    placeHouse: (spec) => {
+      const applied = applyCadActions(geometryRef.current, [
+        {
+          type: "draw_house",
+          widthFt: spec.widthIn / 12,
+          depthFt: spec.depthIn / 12,
+          buildingType: spec.buildingType,
+          stories: spec.stories,
+          roofType: spec.roofType,
+          doorSide: spec.backDoor ? "back" : undefined,
+        },
+      ]);
+      if (!applied.changed) return;
+      commit(() => applied.geometry);
+      const built = listBuildings(applied.geometry);
+      const last = built[built.length - 1];
+      setSelectedId(last?.id || "");
+      setSelectedOpeningId("");
+      setViewMode("plan");
+      requestAnimationFrame(() => fitView(applied.geometry));
+      setStatus(`${last?.label || "Casa"} ${Math.round(spec.widthIn / 12)}×${Math.round(spec.depthIn / 12)} ft colocada`);
+    },
+    updateBuilding: (patch) => {
+      if (!selected || selected.kind !== "building") return;
+      commit((prev) =>
+        resyncBuildingAttachments(
+          updateShapeById(prev, selected.id, (shape) => normalizeBuilding({ ...shape, ...patch })),
+          selected.id,
+        ),
+      );
+    },
+    addOpening: (spec) => {
+      if (!selected || selected.kind !== "building") return;
+      const out = addBuildingOpening(selected, spec);
+      if (!out.opening) {
+        setStatus("No cabe esa abertura en esa pared");
+        return;
+      }
+      commit((prev) => resyncBuildingAttachments(updateShapeById(prev, selected.id, () => out.building), selected.id));
+      setSelectedOpeningId(out.opening.id);
+    },
+    updateOpening: (openingId, patch) => {
+      if (!selected || selected.kind !== "building") return;
+      commit((prev) =>
+        resyncBuildingAttachments(
+          updateShapeById(prev, selected.id, (shape) => updateBuildingOpening(shape, openingId, patch)),
+          selected.id,
+        ),
+      );
+    },
+    removeOpening: (openingId) => {
+      if (!selected || selected.kind !== "building") return;
+      commit((prev) =>
+        resyncBuildingAttachments(
+          updateShapeById(prev, selected.id, (shape) => removeBuildingOpening(shape, openingId)),
+          selected.id,
+        ),
+      );
+      setSelectedOpeningId("");
+    },
+    selectOpening: (id) => setSelectedOpeningId(id),
+    addAttached: (spec) => {
+      const geo = geometryRef.current;
+      const k = unitSystem === "metric" ? 25.4 : 1;
+      const base = { buildingId: spec.buildingId, openingId: spec.openingId, wall: spec.wall };
+      const fieldProductId =
+        activeProduct?.kind === "area" && FIELD_CATEGORIES.has(activeProduct.category) ? activeProduct.id : undefined;
+      let pack = null;
+      if (spec.kind === "walk") {
+        pack = createAttachedWalk(geo, {
+          ...base,
+          widthIn: Math.max(36, spec.widthFt * 12) * k,
+          lengthIn: spec.lengthFt > 0 ? spec.lengthFt * 12 * k : 0,
+        });
+      } else {
+        const sizes = { span: spec.widthFt * 12 * k, depth: spec.depthFt * 12 * k };
+        if (spec.kind === "deck") pack = createAttachedDeck(geo, { ...base, ...sizes });
+        else if (spec.kind === "bed") pack = createAttachedBed(geo, { ...base, ...sizes });
+        else pack = createAttachedPatio(geo, { ...base, ...sizes, fieldProductId });
+      }
+      if (!pack) {
+        setStatus("No se pudo anclar ahí");
+        return;
+      }
+      commit((prev) => mergePackInto(prev, pack));
+      const first = pack.hardscape?.[0] || pack.plants?.[0];
+      if (first) setSelectedId(first.id);
+      setStatus({ deck: "Deck", bed: "Jardín", walk: "Camino", patio: "Patio" }[spec.kind] + " pegado a la casa");
+    },
+    updateOutdoor: (patch) => {
+      if (!selected) return;
+      commit((prev) =>
+        updateShapeById(prev, selected.id, (shape) => normalizeOutdoorShape({ ...shape, ...patch })),
+      );
+    },
+    attachTo: (spec) => {
+      if (!selected) return;
+      commit((prev) => attachElementTo(prev, selected.id, spec));
+      setStatus("Anclado a la casa");
+    },
+    detach: () => {
+      if (!selected) return;
+      commit((prev) => detachElement(prev, selected.id));
+      setStatus("Soltado de la casa");
+    },
+  };
+
   const handles = useMemo(() => shapeHandles(selected), [selected]);
   const hint = toolMeta(tool).hint;
   const draftCount = draft?.points?.length || 0;
@@ -1564,6 +1831,7 @@ export default function CadApp() {
           snap={snap}
           tool={tool}
           selectedId={selectedId}
+          selectedOpeningId={selectedOpeningId}
           handles={handles}
           viewMode={viewMode}
           mapRef={mapRef}
@@ -1628,6 +1896,8 @@ export default function CadApp() {
             onEdgeLength={setEdgeLength}
             onConnectWalk={connectWalkToSelected}
             onQuick={quick}
+            outdoor={outdoor}
+            selectedOpeningId={selectedOpeningId}
             onNorth={rotateNorth}
             setbackWarningCount={setbackWarnings.length}
           />

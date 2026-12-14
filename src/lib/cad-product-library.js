@@ -88,6 +88,10 @@ function product(id, name, category, kind, extra = {}) {
 }
 
 const GENERIC_PRODUCTS = [
+  product("deck-pt", "Pressure-treated deck boards", "decks", "area", { boardWidthIn: 5.5, wastePct: 10, color: "#b8935a", material: "wood" }),
+  product("deck-cedar", "Cedar deck boards", "decks", "area", { boardWidthIn: 5.5, wastePct: 10, color: "#c47a4a", material: "wood" }),
+  product("deck-composite", "Composite deck boards", "decks", "area", { boardWidthIn: 5.5, wastePct: 8, color: "#8a7560", material: "composite" }),
+  product("deck-pvc", "PVC deck boards", "decks", "area", { boardWidthIn: 5.5, wastePct: 8, color: "#a89c8c", material: "pvc" }),
   product("brick-modular-clay", "Modular clay brick", "brick", "area", { pcsPerSqFt: 6.75 }),
   product("brick-used", "Used / reclaimed brick", "brick", "area", { pcsPerSqFt: 6.5 }),
   product("brick-engineer", "Engineer brick", "brick", "area", { pcsPerSqFt: 5.5 }),

@@ -27,8 +27,19 @@ export const TOOL_GROUPS = [
     tools: [
       { id: "patio", label: "Patio (con borde)", key: "Q", icon: "patio", hint: "Arrastra un rectángulo: patio de pavers con borde soldado · ajusta la medida exacta en Propiedades" },
       { id: "walk", label: "Camino", key: "K", icon: "walk", hint: "Arrastra de un punto a otro: camino de 4 ft de ancho · se puede conectar a un patio desde Propiedades" },
+      { id: "deck", label: "Deck", key: "E", icon: "deck", hint: "Arrastra un rectángulo junto a una pared de la casa: el deck queda pegado a ella · medida exacta, altura y escalones en Propiedades" },
+      { id: "bed", label: "Jardín / cama de plantas", key: "J", icon: "bed", hint: "Clic en cada vértice de la cama · clic en el primero o Enter para cerrar · mulch, tierra y plantas en Propiedades" },
       { id: "wall", label: "Muro", key: "W", icon: "wall", hint: "Arrastra para trazar un muro con el espesor del producto activo" },
-      { id: "house", label: "Casa", key: "4", icon: "house", hint: "Clic en las 4 esquinas de la casa · Enter cierra" },
+    ],
+  },
+  {
+    id: "house",
+    label: "Casa",
+    tools: [
+      { id: "houserect", label: "Casa rectangular", key: "5", icon: "houserect", hint: "Arrastra la huella de la casa o edificio · usa «Medida exacta» (p. ej. 40×28 ft) en Propiedades" },
+      { id: "house", label: "Casa / edificio (polígono)", key: "4", icon: "house", hint: "Clic en cada esquina (L, entrantes…) · clic en el primer punto o Enter para cerrar" },
+      { id: "door", label: "Puerta", key: "O", icon: "door", hint: "Clic sobre una pared de la casa para colocar una puerta · se puede mover y ajustar en Propiedades" },
+      { id: "window", label: "Ventana", key: "I", icon: "window", hint: "Clic sobre una pared de la casa para colocar una ventana" },
     ],
   },
   {

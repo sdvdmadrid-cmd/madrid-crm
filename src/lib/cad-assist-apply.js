@@ -7,7 +7,100 @@ import {
   createWalkway,
   houseCentroid,
   patioAnchor,
+  hardscapeGroupIdOf,
+  listAllShapes,
 } from "./cad-hardscape-design.js";
+import {
+  BUILDING_TYPES,
+  addOpening,
+  listBuildings,
+  pointsBox,
+  wallBySide,
+} from "./cad-building.js";
+import {
+  createAttachedBed,
+  createAttachedDeck,
+  createAttachedPatio,
+  createAttachedWalk,
+  createBed,
+  createBuildingPack,
+  createDeck,
+  mapShapes,
+  mergePackInto,
+} from "./cad-outdoor.js";
+
+const UNIT_K = (geometry) => (geometry?.unitSystem === "metric" ? 25.4 : 1);
+
+function mainBuilding(geometry) {
+  const all = listBuildings(geometry);
+  return all.find((b) => b.buildingType === "house") || all[0] || null;
+}
+
+function replaceBuilding(geometry, building) {
+  return mapShapes(geometry, (shape) => (shape.id === building.id ? building : null));
+}
+
+/** Door/slider/garage opening on the wall that faces `side` (null when none). */
+export function doorOnSide(building, side = "back") {
+  const wall = wallBySide(building, side);
+  if (!wall) return null;
+  return (
+    (building.openings || []).find((o) => o.wall === wall.index && (o.kind === "door" || o.kind === "slider")) || null
+  );
+}
+
+/** Find or create a door on the wall facing `side`; returns the updated geometry/building. */
+export function ensureDoor(geometry, building, side = "back", kind = "door") {
+  const existing = doorOnSide(building, side);
+  if (existing) return { geometry, building, opening: existing, created: false };
+  const wall = wallBySide(building, side);
+  if (!wall) return { geometry, building, opening: null, created: false };
+  const out = addOpening(building, { kind, wall: wall.index });
+  if (!out.opening) return { geometry, building, opening: null, created: false };
+  return { geometry: replaceBuilding(geometry, out.building), building: out.building, opening: out.opening, created: true };
+}
+
+function removeAttachedPatios(geometry, buildingId, wallIndex) {
+  const groups = new Set(
+    listAllShapes(geometry)
+      .filter((s) => s.attach?.buildingId === buildingId && s.attach.wall === wallIndex && s.hardscapeGroupId && s.hardscapeRole === "field")
+      .map((s) => s.hardscapeGroupId),
+  );
+  if (!groups.size) return geometry;
+  return {
+    ...geometry,
+    layers: (geometry.layers || []).map((layer) => ({
+      ...layer,
+      shapes: (layer.shapes || []).filter((s) => !groups.has(s.hardscapeGroupId) && !groups.has(s.ownerId)),
+    })),
+  };
+}
+
+function nextBuildingName(geometry, type) {
+  const label = BUILDING_TYPES.find((t) => t.id === type)?.label || "Casa";
+  const count = listBuildings(geometry).filter((b) => b.buildingType === type).length;
+  return count ? `${label} ${count + 1}` : label;
+}
+
+/** Where a new exact-size building goes: site center, else to the right of existing ones. */
+function placeNewBuilding(geometry, widthIn, heightIn) {
+  const k = UNIT_K(geometry);
+  const existing = listBuildings(geometry);
+  if (existing.length) {
+    const boxes = existing.map((b) => pointsBox(b.points));
+    const right = Math.max(...boxes.map((b) => b.x + b.width));
+    const top = Math.min(...boxes.map((b) => b.y));
+    return { x: right + 120 * k, y: top };
+  }
+  const site = geometry.site;
+  if (site?.widthIn) {
+    return {
+      x: Number(site.x || 0) + Number(site.widthIn) / 2 - widthIn / 2,
+      y: Number(site.y || 0) + Number(site.heightIn) / 2 - heightIn / 2,
+    };
+  }
+  return { x: 120 * k, y: 120 * k };
+}
 
 export function houseCornersFromSite(site = {}) {
   const w = Math.max(240, Number(site.widthIn || 2400));
@@ -26,32 +119,13 @@ export function houseCornersFromSite(site = {}) {
   ];
 }
 
-function mergePack(geometry, pack = {}) {
-  return {
-    ...geometry,
-    layers: (geometry.layers || []).map((layer) => {
-      if (layer.id === "layer-hardscape") {
-        return { ...layer, shapes: [...layer.shapes, ...(pack.hardscape || [])] };
-      }
-      if (layer.id === "layer-dims") {
-        return { ...layer, shapes: [...layer.shapes, ...(pack.dimensions || [])] };
-      }
-      if (layer.id === "layer-site") {
-        return { ...layer, shapes: [...layer.shapes, ...(pack.features || []), ...(pack.siteShapes || [])] };
-      }
-      if (layer.id === "layer-walls") {
-        return { ...layer, shapes: [...layer.shapes, ...(pack.walls || [])] };
-      }
-      if (layer.id === "layer-plants" && pack.plants) {
-        return { ...layer, shapes: [...layer.shapes, ...pack.plants] };
-      }
-      return layer;
-    }),
-  };
-}
+const mergePack = mergePackInto;
 
 function hasHouse(geometry) {
-  return (geometry.layers || []).some((layer) => layer.shapes?.some((shape) => shape.label === "Building"));
+  return (
+    listBuildings(geometry).length > 0 ||
+    (geometry.layers || []).some((layer) => layer.shapes?.some((shape) => shape.label === "Building"))
+  );
 }
 
 /** Last patio-like hardscape (not a walkway) that a walkway can attach to. */
@@ -124,12 +198,140 @@ export function applyCadActions(geometry, actions = [], options = {}) {
       continue;
     }
     if (action.type === "draw_house") {
+      const k = UNIT_K(next);
+      if (Number(action.widthFt) > 0 && Number(action.depthFt) > 0) {
+        const widthIn = Number(action.widthFt) * 12 * k;
+        const heightIn = Number(action.depthFt) * 12 * k;
+        const type = BUILDING_TYPES.some((t) => t.id === action.buildingType) ? action.buildingType : "house";
+        const at = placeNewBuilding(next, widthIn, heightIn);
+        const pack = createBuildingPack({
+          x: at.x,
+          y: at.y,
+          widthIn,
+          heightIn,
+          buildingType: type,
+          stories: action.stories || 1,
+          roofType: action.roofType || "gable",
+          name: nextBuildingName(next, type),
+        });
+        next = mergePackInto(next, pack);
+        if (action.doorSide) {
+          const door = ensureDoor(next, pack.building, action.doorSide, action.doorKind || "door");
+          next = door.geometry;
+        }
+        notes.push("house");
+        continue;
+      }
       if (hasHouse(next) || !next.site) {
         if (!next.site) notes.push("need_site");
         continue;
       }
-      next = mergePack(next, createHouseFromCorners(houseCornersFromSite(next.site)));
+      next = mergePackInto(next, createBuildingPack({ points: houseCornersFromSite(next.site), name: "Casa" }));
       notes.push("house");
+      continue;
+    }
+    if (action.type === "add_door") {
+      const building = mainBuilding(next);
+      if (!building) {
+        notes.push("need_house");
+        continue;
+      }
+      const kind = ["door", "slider", "window", "garage"].includes(action.kind) ? action.kind : "door";
+      const wall = wallBySide(building, action.side || "back");
+      if (!wall) continue;
+      const dup = (building.openings || []).some((o) => o.wall === wall.index && o.kind === kind);
+      if (dup) {
+        notes.push("door_exists");
+        continue;
+      }
+      const out = addOpening(building, {
+        kind,
+        wall: wall.index,
+        widthIn: action.widthFt ? Number(action.widthFt) * 12 * UNIT_K(next) : undefined,
+      });
+      if (out.opening) next = replaceBuilding(next, out.building);
+      notes.push("door");
+      continue;
+    }
+    if (action.type === "add_deck" || action.type === "add_bed") {
+      const building = mainBuilding(next);
+      const widthIn = Math.max(48, Number(action.widthFt || 16) * 12) * UNIT_K(next);
+      const depthIn = Math.max(36, Number(action.depthFt || (action.type === "add_deck" ? 12 : 6)) * 12) * UNIT_K(next);
+      if (!building) {
+        const at = patioAnchor(next) || { x: 120, y: 120 };
+        const shape =
+          action.type === "add_deck"
+            ? createDeck({ x: at.x, y: at.y, widthIn, heightIn: depthIn, deckHeightIn: action.heightIn ?? 24 })
+            : createBed({ x: at.x, y: at.y, widthIn, heightIn: depthIn });
+        next = mergePackInto(next, action.type === "add_deck" ? { hardscape: [shape] } : { plants: [shape] });
+        notes.push(action.type === "add_deck" ? "deck" : "bed");
+        continue;
+      }
+      const side = action.side || (action.type === "add_deck" ? "back" : "front");
+      let opening = null;
+      let host = building;
+      if (action.type === "add_deck" && (action.atDoor || action.door)) {
+        const door = ensureDoor(next, building, side, "door");
+        next = door.geometry;
+        host = door.building;
+        opening = door.opening;
+      }
+      const wall = opening ? null : wallBySide(host, side);
+      const spec = {
+        buildingId: host.id,
+        openingId: opening?.id,
+        wall: wall?.index,
+        span: widthIn,
+        depth: depthIn,
+      };
+      const pack =
+        action.type === "add_deck"
+          ? createAttachedDeck(next, { ...spec, deckHeightIn: action.heightIn ?? 24 })
+          : createAttachedBed(next, spec);
+      if (pack) next = mergePackInto(next, pack);
+      notes.push(action.type === "add_deck" ? "deck" : "bed");
+      continue;
+    }
+    if (action.type === "walk_door") {
+      const building = mainBuilding(next);
+      if (!building) {
+        notes.push("need_house");
+        continue;
+      }
+      const side = action.side || "front";
+      const door = ensureDoor(next, building, side, "door");
+      next = door.geometry;
+      const k = UNIT_K(next);
+      const pack = createAttachedWalk(next, {
+        buildingId: door.building.id,
+        openingId: door.opening?.id,
+        wall: door.opening ? undefined : wallBySide(door.building, side)?.index,
+        widthIn: Math.max(36, Number(action.widthFt || 4) * 12) * k,
+        lengthIn: Number(action.lengthFt) > 0 ? Number(action.lengthFt) * 12 * k : 0,
+      });
+      if (pack) next = mergePackInto(next, pack);
+      notes.push("walk_door");
+      continue;
+    }
+    if (action.type === "patio_back" && mainBuilding(next)) {
+      const building = mainBuilding(next);
+      const side = action.side || "back";
+      const door = doorOnSide(building, side);
+      const wall = wallBySide(building, side);
+      if (wall) {
+        next = removeAttachedPatios(next, building.id, wall.index);
+        const k = UNIT_K(next);
+        const pack = createAttachedPatio(next, {
+          buildingId: building.id,
+          openingId: Number(action.widthFt) > 0 && door ? door.id : undefined,
+          wall: wall.index,
+          span: Number(action.widthFt) > 4 ? Number(action.widthFt) * 12 * k : wall.lengthIn,
+          depth: Math.max(72, Number(action.depthFt || 14) * 12) * k,
+          fieldProductId: options.fieldProductId,
+        });
+        if (pack) next = mergePackInto(next, pack);
+        notes.push("patio");
+      }
       continue;
     }
     if (action.type === "patio_back") {

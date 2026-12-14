@@ -340,6 +340,7 @@ export function assemblyLinesForGroup(geometry, groupId, profileInput) {
 function standaloneHardscapeShapes(geometry) {
   return listAllShapes(geometry).filter((shape) => {
     if (shape.hardscapeGroupId) return false;
+    if (shape.kind === "deck" || shape.kind === "bed" || shape.kind === "building") return false;
     if (shape.layerId && shape.layerId !== "layer-hardscape") return false;
     if (shape.type === "dimension" || shape.type === "measure" || shape.type === "note") return false;
     if (shape.type === "block" || shape.type === "line" || shape.type === "wall" || shape.type === "arc") {

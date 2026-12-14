@@ -4,6 +4,8 @@
  */
 
 import { listShapes, shapePoints, wallPolygon } from "./cad-geometry.js";
+import { isBuildingShape, openingPlanParts } from "./cad-building.js";
+import { deckBoardLines, isDeckShape } from "./cad-outdoor.js";
 
 function num(value) {
   return Number(value || 0).toFixed(4);
@@ -65,6 +67,33 @@ export function geometryToDxf(geometry = {}) {
       continue;
     }
     polyline(lines, shape, points, closed && points.length > 2);
+    if (isBuildingShape(shape)) {
+      // Door / window symbols on their own layers so a CAD user can toggle them.
+      const k = geometry.unitSystem === "metric" ? 25.4 : 1;
+      for (const opening of shape.openings || []) {
+        const parts = openingPlanParts(shape, opening, k);
+        if (!parts) continue;
+        const layer = opening.kind === "window" ? "WINDOWS" : "DOORS";
+        polyline(lines, { layerId: layer }, parts.gap, true);
+        if (parts.leaf) polyline(lines, { layerId: layer }, parts.leaf, false);
+        for (const tick of parts.ticks) polyline(lines, { layerId: layer }, tick, false);
+        if (parts.swing) {
+          const { hinge, from, to } = parts.swing;
+          const a0 = Math.atan2(from.y - hinge.y, from.x - hinge.x);
+          let delta = Math.atan2(to.y - hinge.y, to.x - hinge.x) - a0;
+          while (delta > Math.PI) delta -= Math.PI * 2;
+          while (delta < -Math.PI) delta += Math.PI * 2;
+          const arc = Array.from({ length: 13 }, (_, i) => ({
+            x: hinge.x + Math.cos(a0 + (delta * i) / 12) * parts.swing.radius,
+            y: hinge.y + Math.sin(a0 + (delta * i) / 12) * parts.swing.radius,
+          }));
+          polyline(lines, { layerId: layer }, arc, false);
+        }
+      }
+    }
+    if (isDeckShape(shape)) {
+      for (const [a, b] of deckBoardLines(shape, geometry, 120)) polyline(lines, { layerId: "DECK-BOARDS" }, [a, b], false);
+    }
   }
   lines.push("0", "ENDSEC", "0", "EOF");
   return lines.join("\n");
