@@ -946,6 +946,61 @@
   background: var(--ok);
 }
 
+.quoteCard {
+  margin: 8px 10px 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(20, 184, 166, 0.08);
+  max-height: 220px;
+  overflow: auto;
+}
+
+.quoteHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.quoteHead strong {
+  color: var(--ok, #14b8a6);
+  font-size: 16px;
+}
+
+.quoteCard ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.quoteCard li {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 11.5px;
+}
+
+.quoteCard small {
+  display: block;
+  color: var(--muted);
+}
+
+.quoteCard li b {
+  display: block;
+  text-align: right;
+}
+
+.quoteCard p {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 10.5px;
+}
+
 .aiLog {
   max-height: 190px;
   overflow-y: auto;

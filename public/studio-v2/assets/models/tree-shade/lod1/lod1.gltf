@@ -1,0 +1,444 @@
+{
+  "asset": {
+    "generator": "glTF-Transform v4.5.1",
+    "version": "2.0"
+  },
+  "accessors": [
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 2028,
+      "bufferView": 0,
+      "byteOffset": 0
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 12720,
+      "bufferView": 0,
+      "byteOffset": 4056
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 5922,
+      "bufferView": 0,
+      "byteOffset": 29496
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 761,
+      "max": [
+        1.7065593004226685,
+        3.5002756118774414,
+        1.121673583984375
+      ],
+      "min": [
+        -1.3823269605636597,
+        -0.01643257960677147,
+        -1.726973295211792
+      ],
+      "bufferView": 1,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 761,
+      "bufferView": 1,
+      "byteOffset": 12
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5126,
+      "count": 761,
+      "bufferView": 1,
+      "byteOffset": 24
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 12080,
+      "max": [
+        2.4022011756896973,
+        4.965069770812988,
+        2.2166483402252197
+      ],
+      "min": [
+        -2.2915642261505127,
+        1.2608453035354614,
+        -2.3198142051696777
+      ],
+      "bufferView": 2,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 12080,
+      "bufferView": 2,
+      "byteOffset": 12
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5126,
+      "count": 12080,
+      "bufferView": 2,
+      "byteOffset": 24
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 3074,
+      "max": [
+        2.164584159851074,
+        4.87648868560791,
+        1.8468759059906006
+      ],
+      "min": [
+        -2.150921583175659,
+        0.7307837605476379,
+        -2.511209487915039
+      ],
+      "bufferView": 3,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 3074,
+      "bufferView": 3,
+      "byteOffset": 12
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5126,
+      "count": 3074,
+      "bufferView": 3,
+      "byteOffset": 24
+    }
+  ],
+  "bufferViews": [
+    {
+      "buffer": 0,
+      "byteOffset": 0,
+      "byteLength": 41340,
+      "target": 34963
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 41340,
+      "byteLength": 24352,
+      "byteStride": 32,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 65692,
+      "byteLength": 386560,
+      "byteStride": 32,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 452252,
+      "byteLength": 98368,
+      "byteStride": 32,
+      "target": 34962
+    }
+  ],
+  "samplers": [
+    {
+      "magFilter": 9729,
+      "minFilter": 9987,
+      "wrapS": 10497,
+      "wrapT": 10497
+    }
+  ],
+  "textures": [
+    {
+      "sampler": 0,
+      "extensions": {
+        "EXT_texture_webp": {
+          "source": 1
+        }
+      }
+    },
+    {
+      "sampler": 0,
+      "extensions": {
+        "EXT_texture_webp": {
+          "source": 0
+        }
+      }
+    },
+    {
+      "sampler": 0,
+      "extensions": {
+        "EXT_texture_webp": {
+          "source": 2
+        }
+      }
+    },
+    {
+      "sampler": 0,
+      "extensions": {
+        "EXT_texture_webp": {
+          "source": 4
+        }
+      }
+    },
+    {
+      "sampler": 0,
+      "extensions": {
+        "EXT_texture_webp": {
+          "source": 3
+        }
+      }
+    },
+    {
+      "sampler": 0,
+      "extensions": {
+        "EXT_texture_webp": {
+          "source": 5
+        }
+      }
+    },
+    {
+      "sampler": 0,
+      "extensions": {
+        "EXT_texture_webp": {
+          "source": 7
+        }
+      }
+    },
+    {
+      "sampler": 0,
+      "extensions": {
+        "EXT_texture_webp": {
+          "source": 6
+        }
+      }
+    },
+    {
+      "sampler": 0,
+      "extensions": {
+        "EXT_texture_webp": {
+          "source": 8
+        }
+      }
+    }
+  ],
+  "images": [
+    {
+      "name": "island_tree_01_nor_gl",
+      "mimeType": "image/webp",
+      "uri": "textures/island_tree_01_nor_gl_1k.webp"
+    },
+    {
+      "name": "island_tree_01_diff",
+      "mimeType": "image/webp",
+      "uri": "textures/island_tree_01_diff_1k.webp"
+    },
+    {
+      "name": "island_tree_01_rough",
+      "mimeType": "image/webp",
+      "uri": "textures/island_tree_01_arm_1k.webp"
+    },
+    {
+      "name": "island_tree_01_leaves_nor_gl",
+      "mimeType": "image/webp",
+      "uri": "textures/island_tree_01_leaves_nor_gl_1k.webp"
+    },
+    {
+      "name": "island_tree_01_leaves_diff-island_tree_01_leaves_alpha",
+      "mimeType": "image/webp",
+      "uri": "textures/island_tree_01_leaves_diff_1k.webp"
+    },
+    {
+      "name": "island_tree_01_leaves_rough",
+      "mimeType": "image/webp",
+      "uri": "textures/island_tree_01_leaves_arm_1k.webp"
+    },
+    {
+      "name": "island_tree_01_branches_nor_gl",
+      "mimeType": "image/webp",
+      "uri": "textures/island_tree_01_branches_nor_gl_1k.webp"
+    },
+    {
+      "name": "island_tree_01_branches_diff",
+      "mimeType": "image/webp",
+      "uri": "textures/island_tree_01_branches_diff_1k.webp"
+    },
+    {
+      "name": "island_tree_01_branches_rough",
+      "mimeType": "image/webp",
+      "uri": "textures/island_tree_01_branches_arm_1k.webp"
+    }
+  ],
+  "buffers": [
+    {
+      "uri": "island_tree_01.bin",
+      "byteLength": 550620
+    }
+  ],
+  "materials": [
+    {
+      "name": "island_tree_01",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "metallicFactor": 0,
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicRoughnessTexture": {
+          "index": 2
+        }
+      },
+      "normalTexture": {
+        "index": 1
+      }
+    },
+    {
+      "name": "island_tree_01_leaves",
+      "alphaMode": "BLEND",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "metallicFactor": 0,
+        "baseColorTexture": {
+          "index": 3
+        },
+        "metallicRoughnessTexture": {
+          "index": 5
+        }
+      },
+      "normalTexture": {
+        "index": 4
+      }
+    },
+    {
+      "name": "island_tree_01_branches",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "metallicFactor": 0,
+        "baseColorTexture": {
+          "index": 6,
+          "extensions": {
+            "KHR_texture_transform": {
+              "offset": [
+                0,
+                -2.4000000953674316
+              ],
+              "scale": [
+                15,
+                3.4000000953674316
+              ]
+            }
+          }
+        },
+        "metallicRoughnessTexture": {
+          "index": 8,
+          "extensions": {
+            "KHR_texture_transform": {
+              "offset": [
+                0,
+                -2.4000000953674316
+              ],
+              "scale": [
+                15,
+                3.4000000953674316
+              ]
+            }
+          }
+        }
+      },
+      "normalTexture": {
+        "index": 7,
+        "scale": 0.5,
+        "extensions": {
+          "KHR_texture_transform": {
+            "offset": [
+              0,
+              -2.4000000953674316
+            ],
+            "scale": [
+              15,
+              3.4000000953674316
+            ]
+          }
+        }
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.4500000476837158
+        },
+        "KHR_materials_specular": {
+          "specularFactor": 0.4100000262260437
+        }
+      }
+    }
+  ],
+  "meshes": [
+    {
+      "name": "island_trees_01_blockout_cleaned",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 3,
+            "NORMAL": 4,
+            "TEXCOORD_0": 5
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 0
+        },
+        {
+          "attributes": {
+            "POSITION": 6,
+            "NORMAL": 7,
+            "TEXCOORD_0": 8
+          },
+          "mode": 4,
+          "material": 1,
+          "indices": 1
+        },
+        {
+          "attributes": {
+            "POSITION": 9,
+            "NORMAL": 10,
+            "TEXCOORD_0": 11
+          },
+          "mode": 4,
+          "material": 2,
+          "indices": 2
+        }
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "name": "island_tree_01_LOD0",
+      "mesh": 0
+    }
+  ],
+  "scenes": [
+    {
+      "name": "Scene",
+      "nodes": [
+        0
+      ]
+    }
+  ],
+  "scene": 0,
+  "extensionsUsed": [
+    "EXT_texture_webp",
+    "KHR_materials_ior",
+    "KHR_materials_specular",
+    "KHR_texture_transform"
+  ],
+  "extensionsRequired": [
+    "EXT_texture_webp",
+    "KHR_texture_transform"
+  ]
+}

@@ -8,6 +8,7 @@ import {
   DEFAULT_STYLE_BY_KIND,
   DOOR_COLORS,
   OPENING_STYLES,
+  PAINT_COLORS,
   PITCH_OPTIONS,
   ROOF_MATERIALS,
   ROOF_SHAPES,
@@ -208,6 +209,51 @@ export function RoofPicker({ building, h }) {
   );
 }
 
+export function TrimPicker({ building, h }) {
+  const trim = building.trim || { color: "#f4f1ea", widthIn: 4, fasciaIn: 8, soffitColor: "#f7f5f0" };
+  const apply = (patch) => h.updateBuilding({ trim: { ...trim, ...patch } });
+  return (
+    <div className={styles.section} data-testid="cad-trim-picker">
+      <div className={styles.sectionTitle}>Trim: esquineros, marcos, fascia y soffit</div>
+      <ColorSwatches colors={PAINT_COLORS} value={trim.color} scope="trim" onPick={(hex) => apply({ color: hex })} />
+      <label className={styles.field}>
+        <span>Ancho del marco y esquinero</span>
+        <span className={styles.dimInputs}>
+          <input
+            className={`${styles.input} ${styles.inputSm}`}
+            type="number"
+            min="2"
+            max="12"
+            step="0.5"
+            value={trim.widthIn}
+            data-testid="cad-trim-width"
+            onChange={(event) => event.target.value !== "" && apply({ widthIn: Number(event.target.value) })}
+          />
+          in
+        </span>
+      </label>
+      <label className={styles.field}>
+        <span>Alto de la fascia</span>
+        <span className={styles.dimInputs}>
+          <input
+            className={`${styles.input} ${styles.inputSm}`}
+            type="number"
+            min="4"
+            max="16"
+            step="1"
+            value={trim.fasciaIn}
+            data-testid="cad-trim-fascia"
+            onChange={(event) => event.target.value !== "" && apply({ fasciaIn: Number(event.target.value) })}
+          />
+          in
+        </span>
+      </label>
+      <p className={styles.hint}>Color del soffit</p>
+      <ColorSwatches colors={PAINT_COLORS} value={trim.soffitColor} scope="soffit" onPick={(hex) => apply({ soffitColor: hex })} />
+    </div>
+  );
+}
+
 /** Style / color / grid editor for the selected door or window. */
 export function OpeningLookEditor({ opening, h }) {
   const isWindow = opening.kind === "window";
@@ -344,6 +390,7 @@ export function ExteriorPanel({ building, geometry, h, unitSystem, showElevation
     <div data-testid="cad-exterior-panel" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       <SidingPicker building={building} h={h} northDeg={northDeg} k={k} />
       <RoofPicker building={building} h={h} />
+      <TrimPicker building={building} h={h} />
       <OpeningBulk building={building} h={h} />
       {showElevation ? <ElevationPanel building={building} geometry={geometry} k={k} /> : null}
       <HouseSummary building={building} k={k} />

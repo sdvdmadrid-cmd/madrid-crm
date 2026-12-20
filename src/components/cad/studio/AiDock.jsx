@@ -31,6 +31,14 @@ export function describeAction(action = {}) {
       return "Camino de la puerta a la calle";
     case "load_site":
       return `Importar sitio: ${action.query}`;
+    case "show_3d":
+      return "Vista 3D con la foto del terreno";
+    case "front_modern":
+      return "Hardscape moderno al frente";
+    case "set_surface":
+      return `Material ${action.material || "brick"} en ${action.target || "walk"}`;
+    case "quote":
+      return "Precio, medidas y materiales";
     case "undo":
       return "Deshacer";
     case "fit":
@@ -45,12 +53,16 @@ export function describeAction(action = {}) {
 }
 
 const SUGGESTIONS = [
-  "piratea la casa y acerca",
-  "haz un patio de 24x24 y un camino",
-  "agrega un fire pit y 3 árboles",
+  "dibuja una casa de 40x28 y un hardscape enfrente moderno, dame el precio",
+  "cambiale el ladrillo al sidewalk y dame medidas y materiales",
+  "quiero esta casa de la direccion 1007 S Park Blvd, Streamwood IL",
 ];
 
-export default function AiDock({ onRun, getSnapshot }) {
+function money(value) {
+  return `$${Number(value || 0).toFixed(2)}`;
+}
+
+export default function AiDock({ onRun, getSnapshot, quote }) {
   const [prompt, setPrompt] = useState("");
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(true);
@@ -80,13 +92,16 @@ export default function AiDock({ onRun, getSnapshot }) {
       );
       const data = payload.data || {};
       const actions = Array.isArray(data.actions) ? data.actions : [];
-      const done = actions.length ? await onRun(actions) : [];
+      const result = actions.length ? await onRun(actions) : { done: [] };
+      const done = Array.isArray(result) ? result : result?.done || [];
+      const priced = Array.isArray(result) ? null : result?.quote;
+      const priceLine = priced?.lines?.length ? `Total ${money(priced.total)}` : "";
       setLog((prev) => [
         ...prev,
         {
           role: "ai",
-          text: data.reply || (actions.length ? "Listo." : "No encontré qué dibujar con eso. Prueba: «patio de 20x20 y un camino»."),
-          done: Array.isArray(done) && done.length ? done : actions.map(describeAction),
+          text: [data.reply, priceLine].filter(Boolean).join(" ") || (actions.length ? "Listo." : "No encontré qué dibujar con eso. Prueba: «hardscape enfrente moderno y dame el precio»."),
+          done: done.length ? done : actions.map(describeAction),
           source: data.source,
         },
       ]);
@@ -134,6 +149,29 @@ export default function AiDock({ onRun, getSnapshot }) {
           ))}
         </div>
       ) : null}
+      {open && quote?.lines?.length ? (
+        <div className={styles.quoteCard} data-testid="cad-design-quote">
+          <div className={styles.quoteHead}>
+            <b>Precio de este diseño</b>
+            <strong data-testid="cad-quote-total">{money(quote.total)}</strong>
+          </div>
+          <ul>
+            {quote.lines.map((line) => (
+              <li key={line.id} data-testid="cad-quote-line">
+                <span>
+                  {line.name} · {line.material}
+                  <small>{line.measure}</small>
+                </span>
+                <span>
+                  {line.qty} {line.unit} × {money(line.unitPrice)}
+                  <b>{money(line.total)}</b>
+                </span>
+              </li>
+            ))}
+          </ul>
+          <p>{quote.note}</p>
+        </div>
+      ) : null}
       <form
         className={styles.aiForm}
         onSubmit={(event) => {
@@ -145,7 +183,7 @@ export default function AiDock({ onRun, getSnapshot }) {
           className={styles.input}
           value={prompt}
           onChange={(event) => setPrompt(event.target.value)}
-          placeholder="Ej.: haz un patio de 24x24 y un camino"
+          placeholder="Ej.: hardscape enfrente moderno y dame el precio"
           aria-label="Orden para el asistente"
           data-testid="cad-ai-input"
         />

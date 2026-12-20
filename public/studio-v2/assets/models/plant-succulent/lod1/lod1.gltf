@@ -1,0 +1,266 @@
+{
+  "asset": {
+    "generator": "glTF-Transform v4.5.1",
+    "version": "2.0"
+  },
+  "accessors": [
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 5892,
+      "bufferView": 0,
+      "byteOffset": 0
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 114,
+      "bufferView": 0,
+      "byteOffset": 11784
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 4215,
+      "max": [
+        1.9047138690948486,
+        0.19533370435237885,
+        0.16856350004673004
+      ],
+      "min": [
+        -0.2533085346221924,
+        -0.04314419627189636,
+        -0.7900850176811218
+      ],
+      "bufferView": 1,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 4215,
+      "bufferView": 1,
+      "byteOffset": 12
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5126,
+      "count": 4215,
+      "bufferView": 1,
+      "byteOffset": 24
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 51,
+      "max": [
+        0.7531216144561768,
+        0.21402575075626373,
+        0.16590437293052673
+      ],
+      "min": [
+        -0.6937189102172852,
+        0.03815104439854622,
+        -0.7443103790283203
+      ],
+      "bufferView": 2,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 51,
+      "bufferView": 2,
+      "byteOffset": 12
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5126,
+      "count": 51,
+      "bufferView": 2,
+      "byteOffset": 24
+    }
+  ],
+  "bufferViews": [
+    {
+      "buffer": 0,
+      "byteOffset": 0,
+      "byteLength": 12012,
+      "target": 34963
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 12012,
+      "byteLength": 134880,
+      "byteStride": 32,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 146892,
+      "byteLength": 1632,
+      "byteStride": 32,
+      "target": 34962
+    }
+  ],
+  "samplers": [
+    {
+      "magFilter": 9729,
+      "minFilter": 9987,
+      "wrapS": 10497,
+      "wrapT": 10497
+    }
+  ],
+  "textures": [
+    {
+      "sampler": 0,
+      "extensions": {
+        "EXT_texture_webp": {
+          "source": 1
+        }
+      }
+    },
+    {
+      "sampler": 0,
+      "extensions": {
+        "EXT_texture_webp": {
+          "source": 0
+        }
+      }
+    },
+    {
+      "sampler": 0,
+      "extensions": {
+        "EXT_texture_webp": {
+          "source": 2
+        }
+      }
+    }
+  ],
+  "images": [
+    {
+      "name": "cheiridopsis_succulent_nor_gl",
+      "mimeType": "image/webp",
+      "uri": "textures/cheiridopsis_succulent_nor_gl_1k.webp"
+    },
+    {
+      "name": "cheiridopsis_succulent_diff",
+      "mimeType": "image/webp",
+      "uri": "textures/cheiridopsis_succulent_diff_1k.webp"
+    },
+    {
+      "name": "cheiridopsis_succulent_rough",
+      "mimeType": "image/webp",
+      "uri": "textures/cheiridopsis_succulent_arm_1k.webp"
+    }
+  ],
+  "buffers": [
+    {
+      "uri": "cheiridopsis_succulent.bin",
+      "byteLength": 148524
+    }
+  ],
+  "materials": [
+    {
+      "name": "cheiridopsis_succulent",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "metallicFactor": 0,
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicRoughnessTexture": {
+          "index": 2
+        }
+      },
+      "normalTexture": {
+        "index": 1
+      }
+    },
+    {
+      "name": "cheiridopsis_succulent_flower",
+      "alphaMode": "BLEND",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "metallicFactor": 0,
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicRoughnessTexture": {
+          "index": 2
+        }
+      },
+      "normalTexture": {
+        "index": 1
+      }
+    }
+  ],
+  "meshes": [
+    {
+      "name": "Icosphere.006",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 2,
+            "NORMAL": 3,
+            "TEXCOORD_0": 4
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 0
+        }
+      ]
+    },
+    {
+      "name": "Icosphere.005",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 5,
+            "NORMAL": 6,
+            "TEXCOORD_0": 7
+          },
+          "mode": 4,
+          "material": 1,
+          "indices": 1
+        }
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "name": "cheiridopsis_succulent_a_LOD0",
+      "translation": [
+        -0.8500000238418579,
+        0,
+        0.20000001788139343
+      ],
+      "mesh": 0
+    },
+    {
+      "name": "cheiridopsis_succulent_d_LOD0",
+      "translation": [
+        0.14999999105930328,
+        0,
+        0.20000001788139343
+      ],
+      "mesh": 1
+    }
+  ],
+  "scenes": [
+    {
+      "name": "Scene",
+      "nodes": [
+        0,
+        1
+      ]
+    }
+  ],
+  "scene": 0,
+  "extensionsUsed": [
+    "EXT_texture_webp"
+  ],
+  "extensionsRequired": [
+    "EXT_texture_webp"
+  ]
+}

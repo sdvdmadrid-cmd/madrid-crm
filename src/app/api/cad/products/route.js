@@ -1,4 +1,4 @@
-import { cadFeatureDisabledResponse } from "@/lib/cad-access";
+import { cadFeatureDisabledResponse, cadTenantMissingResponse } from "@/lib/cad-access";
 import { CAD_PRODUCT_CATEGORIES, mergeCadProducts } from "@/lib/cad-product-library";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import {
@@ -21,6 +21,8 @@ export async function GET(request) {
     if (blocked) return blocked;
     if (!context.authenticated) return unauthenticatedResponse();
     if (!canRead(context.role)) return forbiddenResponse();
+    const missingTenant = cadTenantMissingResponse(context);
+    if (missingTenant) return missingTenant;
 
     let tenantRows = [];
     const { data, error } = await supabaseAdmin

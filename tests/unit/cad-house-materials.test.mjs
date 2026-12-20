@@ -9,6 +9,8 @@ import {
   SIDING_TYPES,
   colorFromWord,
   normalizeFinish,
+  normalizeTrim,
+  patternImage,
   pitchFactor,
   sidingType,
 } from "../../src/lib/cad-house-materials.js";
@@ -45,6 +47,15 @@ describe("house materials catalog", () => {
     assert.match(normalizeFinish({ type: "nope", color: "zzz" }).color, /^#[0-9a-f]{6}$/i);
     assert.ok(pitchFactor(12) > pitchFactor(4));
     assert.equal(colorFromWord("azul").startsWith("#"), true);
+    const trim = normalizeTrim({ color: "#112233", widthIn: 5, fasciaIn: 9, soffitColor: "#abcdef" });
+    assert.equal(trim.color, "#112233");
+    assert.equal(trim.widthIn, 5);
+    assert.equal(normalizeTrim({ widthIn: 99 }).widthIn, 12);
+    for (const id of ["brick", "stone", "vinyl-lap", "asphalt-shingle"]) {
+      const image = patternImage(id, "#a4452f", 32);
+      assert.equal(image.data.length, 32 * 32 * 4);
+      assert.ok(image.tileW > 16 && image.tileH > 16);
+    }
   });
 
   it("persists siding, roof and opening looks through normalize/save/reopen", () => {

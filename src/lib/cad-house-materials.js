@@ -244,6 +244,88 @@ export function patternSpec(patternId) {
   return PATTERN_OPS[patternId] || null;
 }
 
+/** One texture covers several tiles so the repeat is a full brick bond, not a single joint. */
+export const PATTERN_REPEAT = { x: 2, y: 3 };
+
+function hexRgb(hex) {
+  const n = parseInt(String(hex || "#888888").replace("#", "").slice(0, 6), 16);
+  const safe = Number.isFinite(n) ? n : 0x888888;
+  return [(safe >> 16) & 255, (safe >> 8) & 255, safe & 255];
+}
+
+function patternHash(n) {
+  const x = Math.sin(n * 127.1) * 43758.5453;
+  return x - Math.floor(x);
+}
+
+/**
+ * RGBA pixels for one repeating finish. Tile size is in inches for the whole image,
+ * so a 16 in brick module stays 16 in on the wall.
+ */
+export function patternImage(patternId, hex, size = 96) {
+  const spec = patternSpec(patternId);
+  if (!spec || size < 8) return null;
+  const rgb = hexRgb(hex);
+  const data = new Uint8Array(size * size * 4);
+  const ops = spec.ops || [];
+  const rx = PATTERN_REPEAT.x;
+  const ry = PATTERN_REPEAT.y;
+  for (let y = 0; y < size; y += 1) {
+    const v = y / size;
+    const tileRow = Math.floor(v * ry);
+    const tileV = v * ry - tileRow;
+    for (let x = 0; x < size; x += 1) {
+      const u = x / size;
+      const tileCol = Math.floor(u * rx);
+      const tileU = u * rx - tileCol;
+      let tone = "";
+      for (let i = 0; i < ops.length; i += 1) {
+        const op = ops[i];
+        if (op.t === "l") {
+          const dx = op.x2 - op.x1;
+          const dy = op.y2 - op.y1;
+          const len2 = dx * dx + dy * dy || 1e-6;
+          const t = Math.max(0, Math.min(1, ((tileU - op.x1) * dx + (tileV - op.y1) * dy) / len2));
+          const dist = Math.hypot(tileU - (op.x1 + dx * t), tileV - (op.y1 + dy * t));
+          if (dist < 0.012 + (op.w || 1) * 0.0035) {
+            tone = op.tone;
+            break;
+          }
+        } else if (op.t === "r" && tileU >= op.x && tileU <= op.x + op.w && tileV >= op.y && tileV <= op.y + op.h) {
+          tone = op.tone;
+          break;
+        }
+      }
+      const jitter = (patternHash(tileCol * 17 + tileRow * 31 + Math.floor(tileU * 5) + Math.floor(tileV * 5) * 7) - 0.5) * 16;
+      const shift = tone === "dark" ? -46 + jitter * 0.25 : tone === "light" ? 26 + jitter * 0.25 : jitter;
+      const o = (y * size + x) * 4;
+      data[o] = Math.max(0, Math.min(255, rgb[0] + shift));
+      data[o + 1] = Math.max(0, Math.min(255, rgb[1] + shift));
+      data[o + 2] = Math.max(0, Math.min(255, rgb[2] + shift));
+      data[o + 3] = 255;
+    }
+  }
+  return {
+    data,
+    width: size,
+    height: size,
+    tileW: spec.tileW * rx,
+    tileH: spec.tileH * ry,
+  };
+}
+
+export const DEFAULT_TRIM = { color: "#f4f1ea", widthIn: 4, fasciaIn: 8, soffitColor: "#f7f5f0" };
+
+/** Trim is paint: casing, corners, fascia, and soffit. Width is the board face in inches. */
+export function normalizeTrim(input = {}) {
+  return {
+    color: normalizeHex(input?.color, "") || DEFAULT_TRIM.color,
+    widthIn: clamp(num(input?.widthIn, DEFAULT_TRIM.widthIn), 2, 12),
+    fasciaIn: clamp(num(input?.fasciaIn, DEFAULT_TRIM.fasciaIn), 4, 16),
+    soffitColor: normalizeHex(input?.soffitColor, "") || DEFAULT_TRIM.soffitColor,
+  };
+}
+
 // ───────── siding ─────────
 
 export const SIDING_TYPES = [

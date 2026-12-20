@@ -1,0 +1,484 @@
+{
+  "license": "CC0-1.0",
+  "source": "Poly Haven (https://polyhaven.com)",
+  "hdris": [
+    {
+      "id": "morning",
+      "label": "Mañana",
+      "url": "/studio-v2/assets/hdri/morning.hdr",
+      "sourceId": "kloofendal_misty_morning_puresky"
+    },
+    {
+      "id": "midday",
+      "label": "Mediodía",
+      "url": "/studio-v2/assets/hdri/midday.hdr",
+      "sourceId": "kloofendal_48d_partly_cloudy_puresky"
+    },
+    {
+      "id": "golden",
+      "label": "Atardecer",
+      "url": "/studio-v2/assets/hdri/golden.hdr",
+      "sourceId": "belfast_sunset_puresky"
+    },
+    {
+      "id": "night",
+      "label": "Noche",
+      "url": "/studio-v2/assets/hdri/night.hdr",
+      "sourceId": "blaubeuren_night"
+    }
+  ],
+  "textures": [
+    {
+      "id": "turf-grass",
+      "label": "Césped",
+      "category": "terrain",
+      "repeatM": 4,
+      "maps": {
+        "map": "/studio-v2/assets/pbr/turf-grass/map.jpg",
+        "armMap": "/studio-v2/assets/pbr/turf-grass/armMap.jpg",
+        "normalMap": "/studio-v2/assets/pbr/turf-grass/normalMap.jpg"
+      },
+      "sourceId": "leafy_grass"
+    },
+    {
+      "id": "red-brick",
+      "label": "Ladrillo clásico",
+      "category": "wall",
+      "repeatM": 2.2,
+      "maps": {
+        "armMap": "/studio-v2/assets/pbr/red-brick/armMap.jpg",
+        "map": "/studio-v2/assets/pbr/red-brick/map.jpg",
+        "normalMap": "/studio-v2/assets/pbr/red-brick/normalMap.jpg"
+      },
+      "sourceId": "red_brick_03"
+    },
+    {
+      "id": "lap-siding",
+      "label": "Revestimiento (siding)",
+      "category": "wall",
+      "repeatM": 2.2,
+      "defaultRotationRad": 1.5707963,
+      "maps": {
+        "map": "/studio-v2/assets/pbr/lap-siding/map.jpg",
+        "armMap": "/studio-v2/assets/pbr/lap-siding/armMap.jpg",
+        "normalMap": "/studio-v2/assets/pbr/lap-siding/normalMap.jpg"
+      },
+      "sourceId": "white_planks_clean"
+    },
+    {
+      "id": "stone-veneer",
+      "label": "Piedra apilada",
+      "category": "wall",
+      "repeatM": 1.8,
+      "maps": {
+        "armMap": "/studio-v2/assets/pbr/stone-veneer/armMap.jpg",
+        "map": "/studio-v2/assets/pbr/stone-veneer/map.jpg",
+        "normalMap": "/studio-v2/assets/pbr/stone-veneer/normalMap.jpg"
+      },
+      "sourceId": "stacked_stone_wall"
+    },
+    {
+      "id": "retaining-block",
+      "label": "Bloque muro contención",
+      "category": "structure",
+      "repeatM": 1.8,
+      "maps": {
+        "armMap": "/studio-v2/assets/pbr/retaining-block/armMap.jpg",
+        "map": "/studio-v2/assets/pbr/retaining-block/map.jpg",
+        "normalMap": "/studio-v2/assets/pbr/retaining-block/normalMap.jpg"
+      },
+      "sourceId": "sandstone_brick_wall_01"
+    },
+    {
+      "id": "cedar-fence",
+      "label": "Cedro cerca",
+      "category": "structure",
+      "repeatM": 2.0,
+      "maps": {
+        "armMap": "/studio-v2/assets/pbr/cedar-fence/armMap.jpg",
+        "map": "/studio-v2/assets/pbr/cedar-fence/map.jpg",
+        "normalMap": "/studio-v2/assets/pbr/cedar-fence/normalMap.jpg"
+      },
+      "sourceId": "japanese_cedar_planks"
+    },
+    {
+      "id": "asphalt-shingle",
+      "label": "Teja / Shingle",
+      "category": "roof",
+      "repeatM": 2,
+      "maps": {
+        "map": "/studio-v2/assets/pbr/asphalt-shingle/map.jpg",
+        "armMap": "/studio-v2/assets/pbr/asphalt-shingle/armMap.jpg",
+        "normalMap": "/studio-v2/assets/pbr/asphalt-shingle/normalMap.jpg"
+      },
+      "sourceId": "roof_slates_02"
+    },
+    {
+      "id": "painted-trim",
+      "label": "Moldura / Pintura satinada",
+      "category": "trim",
+      "mode": "satin-paint",
+      "roughness": 0.44,
+      "repeatM": 2,
+      "maps": {
+        "map": "/studio-v2/assets/pbr/painted-trim/map.jpg",
+        "armMap": "/studio-v2/assets/pbr/painted-trim/armMap.jpg",
+        "normalMap": "/studio-v2/assets/pbr/painted-trim/normalMap.jpg"
+      },
+      "sourceId": "procedural-satin"
+    },
+    {
+      "id": "paver-running-bond",
+      "label": "Adoquín trabado",
+      "category": "paver",
+      "repeatM": 1.8,
+      "maps": {
+        "map": "/studio-v2/assets/pbr/paver-running-bond/map.jpg",
+        "armMap": "/studio-v2/assets/pbr/paver-running-bond/armMap.jpg",
+        "normalMap": "/studio-v2/assets/pbr/paver-running-bond/normalMap.jpg"
+      },
+      "sourceId": "interlocking_concrete_pavers"
+    },
+    {
+      "id": "paver-herringbone",
+      "label": "Adoquín espiga",
+      "category": "paver",
+      "repeatM": 1.6,
+      "maps": {
+        "map": "/studio-v2/assets/pbr/paver-herringbone/map.jpg",
+        "armMap": "/studio-v2/assets/pbr/paver-herringbone/armMap.jpg",
+        "normalMap": "/studio-v2/assets/pbr/paver-herringbone/normalMap.jpg"
+      },
+      "sourceId": "herringbone_pavement_02"
+    },
+    {
+      "id": "paver-cobble",
+      "label": "Adoquín rústico",
+      "category": "paver",
+      "repeatM": 1.8,
+      "maps": {
+        "map": "/studio-v2/assets/pbr/paver-cobble/map.jpg",
+        "armMap": "/studio-v2/assets/pbr/paver-cobble/armMap.jpg",
+        "normalMap": "/studio-v2/assets/pbr/paver-cobble/normalMap.jpg"
+      },
+      "sourceId": "cobblestone_pavement"
+    },
+    {
+      "id": "paver-stone",
+      "label": "Losa piedra natural",
+      "category": "paver",
+      "repeatM": 2,
+      "maps": {
+        "map": "/studio-v2/assets/pbr/paver-stone/map.jpg",
+        "armMap": "/studio-v2/assets/pbr/paver-stone/armMap.jpg",
+        "normalMap": "/studio-v2/assets/pbr/paver-stone/normalMap.jpg"
+      },
+      "sourceId": "stone_tiles_02"
+    },
+    {
+      "id": "brushed-concrete",
+      "label": "Concreto cepillado",
+      "category": "hardscape",
+      "repeatM": 2.5,
+      "maps": {
+        "armMap": "/studio-v2/assets/pbr/brushed-concrete/armMap.jpg",
+        "map": "/studio-v2/assets/pbr/brushed-concrete/map.jpg",
+        "normalMap": "/studio-v2/assets/pbr/brushed-concrete/normalMap.jpg"
+      },
+      "sourceId": "concrete_floor_02"
+    },
+    {
+      "id": "asphalt-driveway",
+      "label": "Asfalto entrada",
+      "category": "hardscape",
+      "repeatM": 2.4,
+      "maps": {
+        "map": "/studio-v2/assets/pbr/asphalt-driveway/map.jpg",
+        "armMap": "/studio-v2/assets/pbr/asphalt-driveway/armMap.jpg",
+        "normalMap": "/studio-v2/assets/pbr/asphalt-driveway/normalMap.jpg"
+      },
+      "sourceId": "asphalt_02"
+    },
+    {
+      "id": "wood-decking",
+      "label": "Madera deck",
+      "category": "hardscape",
+      "repeatM": 2,
+      "maps": {
+        "map": "/studio-v2/assets/pbr/wood-decking/map.jpg",
+        "armMap": "/studio-v2/assets/pbr/wood-decking/armMap.jpg",
+        "normalMap": "/studio-v2/assets/pbr/wood-decking/normalMap.jpg"
+      },
+      "sourceId": "wood_floor_deck"
+    },
+    {
+      "id": "bark-mulch",
+      "label": "Mulch corteza",
+      "category": "bed",
+      "repeatM": 1.6,
+      "maps": {
+        "map": "/studio-v2/assets/pbr/bark-mulch/map.jpg",
+        "armMap": "/studio-v2/assets/pbr/bark-mulch/armMap.jpg",
+        "normalMap": "/studio-v2/assets/pbr/bark-mulch/normalMap.jpg"
+      },
+      "sourceId": "wood_chips"
+    },
+    {
+      "id": "river-rock",
+      "label": "Piedra de río",
+      "category": "bed",
+      "repeatM": 1.4,
+      "maps": {
+        "armMap": "/studio-v2/assets/pbr/river-rock/armMap.jpg",
+        "map": "/studio-v2/assets/pbr/river-rock/map.jpg",
+        "normalMap": "/studio-v2/assets/pbr/river-rock/normalMap.jpg"
+      },
+      "sourceId": "pebble_ground_01"
+    }
+  ],
+  "models": [
+    {
+      "id": "tree-evergreen",
+      "label": "Abeto maduro (Evergreen)",
+      "kind": "tree",
+      "regions": ["midwest", "northeast", "west", "mountain", "national"],
+      "defaultHeightM": 6.8,
+      "url": "/studio-v2/assets/models/tree-arborvitae/lod0/lod0.gltf",
+      "lod1Url": "/studio-v2/assets/models/tree-arborvitae/lod1/lod1.gltf",
+      "brighten": 1.65,
+      "sourceId": "fir_sapling_medium",
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "tree-pine",
+      "label": "Pino maduro",
+      "kind": "tree",
+      "regions": ["midwest", "northeast", "southeast", "west", "mountain", "national"],
+      "defaultHeightM": 7.4,
+      "url": "/studio-v2/assets/models/tree-ornamental/lod0/lod0.gltf",
+      "lod1Url": "/studio-v2/assets/models/tree-ornamental/lod1/lod1.gltf",
+      "brighten": 1.45,
+      "sourceId": "tree_small_02",
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "tree-arborvitae",
+      "label": "Conífera vertical (Arborvitae)",
+      "kind": "tree",
+      "regions": ["midwest", "northeast", "west", "national"],
+      "defaultHeightM": 3.8,
+      "url": "/studio-v2/assets/models/tree-arborvitae/lod0/lod0.gltf",
+      "lod1Url": "/studio-v2/assets/models/tree-arborvitae/lod1/lod1.gltf",
+      "brighten": 1.28,
+      "sourceId": "fir_sapling_medium",
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "tree-ornamental",
+      "label": "Árbol ornamental verde",
+      "kind": "tree",
+      "regions": ["midwest", "northeast", "southeast", "west", "national"],
+      "defaultHeightM": 4.8,
+      "url": "/studio-v2/assets/models/tree-ornamental/lod0/lod0.gltf",
+      "lod1Url": "/studio-v2/assets/models/tree-ornamental/lod1/lod1.gltf",
+      "brighten": 1.3,
+      "sourceId": "tree_small_02",
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "tree-shade",
+      "label": "Árbol de sombra (hoja ancha)",
+      "kind": "tree",
+      "regions": ["midwest", "northeast", "southeast", "national"],
+      "defaultHeightM": 6.5,
+      "url": "/studio-v2/assets/models/tree-shade/lod0/lod0.gltf",
+      "lod1Url": "/studio-v2/assets/models/tree-shade/lod1/lod1.gltf",
+      "brighten": 1.28,
+      "sourceId": "island_tree_01",
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "tree-jacaranda",
+      "label": "Jacaranda (floración)",
+      "kind": "tree",
+      "regions": ["southeast", "southwest", "west"],
+      "defaultHeightM": 6.0,
+      "url": "/studio-v2/assets/models/tree-jacaranda/lod0/lod0.gltf",
+      "lod1Url": "/studio-v2/assets/models/tree-jacaranda/lod1/lod1.gltf",
+      "brighten": 1.25,
+      "sourceId": "jacaranda_tree",
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "shrub-broadleaf",
+      "label": "Arbusto frondoso",
+      "kind": "shrub",
+      "regions": ["national", "midwest", "northeast", "southeast", "southwest", "west"],
+      "defaultHeightM": 1.35,
+      "url": "/studio-v2/assets/models/shrub-broadleaf/lod0/lod0.gltf",
+      "lod1Url": "/studio-v2/assets/models/shrub-broadleaf/lod1/lod1.gltf",
+      "brighten": 2.8,
+      "maxWidthRatio": 1.4,
+      "sourceId": "searsia_burchellii",
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "shrub-green",
+      "label": "Arbusto verde",
+      "kind": "shrub",
+      "regions": ["national"],
+      "defaultHeightM": 1.15,
+      "url": "/studio-v2/assets/models/shrub-green/lod0/lod0.gltf",
+      "lod1Url": "/studio-v2/assets/models/shrub-green/lod1/lod1.gltf",
+      "brighten": 1.75,
+      "sourceId": "shrub_01",
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "shrub-compact",
+      "label": "Arbusto compacto",
+      "kind": "shrub",
+      "regions": ["national"],
+      "defaultHeightM": 0.95,
+      "url": "/studio-v2/assets/models/shrub-compact/lod0/lod0.gltf",
+      "lod1Url": "/studio-v2/assets/models/shrub-compact/lod1/lod1.gltf",
+      "brighten": 1.35,
+      "sourceId": "shrub_02",
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "shrub-boxwood",
+      "label": "Arbusto de follaje",
+      "kind": "shrub",
+      "regions": ["national"],
+      "defaultHeightM": 1.2,
+      "url": "/studio-v2/assets/models/shrub-boxwood/lod0/lod0.gltf",
+      "lod1Url": "/studio-v2/assets/models/shrub-boxwood/lod1/lod1.gltf",
+      "brighten": 1.45,
+      "sourceId": "shrub_03",
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "shrub-flowering",
+      "label": "Arbusto ornamental",
+      "kind": "shrub",
+      "regions": ["national"],
+      "defaultHeightM": 1.1,
+      "url": "/studio-v2/assets/models/shrub-flowering/lod0/lod0.gltf",
+      "lod1Url": "/studio-v2/assets/models/shrub-flowering/lod1/lod1.gltf",
+      "brighten": 1.9,
+      "sourceId": "shrub_04",
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "plant-hosta",
+      "label": "Follaje de sombra (Hosta)",
+      "kind": "shrub",
+      "regions": ["midwest", "northeast", "southeast", "west"],
+      "defaultHeightM": 0.65,
+      "url": "/studio-v2/assets/models/plant-hosta/lod0/lod0.gltf",
+      "lod1Url": "/studio-v2/assets/models/plant-hosta/lod1/lod1.gltf",
+      "brighten": 1.3,
+      "sourceId": "calathea_orbifolia_01",
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "shrub-fern",
+      "label": "Helecho ornamental",
+      "kind": "shrub",
+      "regions": ["midwest", "northeast", "southeast", "west"],
+      "defaultHeightM": 0.65,
+      "url": "/studio-v2/assets/models/shrub-fern/lod0/lod0.gltf",
+      "lod1Url": "/studio-v2/assets/models/shrub-fern/lod1/lod1.gltf",
+      "brighten": 1.25,
+      "sourceId": "fern_02",
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "grass-ornamental",
+      "label": "Pasto ornamental",
+      "kind": "grass",
+      "regions": ["national", "midwest", "northeast", "southeast", "southwest", "west"],
+      "defaultHeightM": 0.9,
+      "url": "/studio-v2/assets/models/grass-ornamental/lod0/lod0.gltf",
+      "lod1Url": "/studio-v2/assets/models/grass-ornamental/lod1/lod1.gltf",
+      "brighten": 1.65,
+      "maxWidthRatio": 1.35,
+      "sourceId": "grass_medium_01",
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "flower-periwinkle",
+      "label": "Flor perenne morada (Vinca)",
+      "kind": "flower",
+      "regions": ["national", "midwest", "northeast", "southeast"],
+      "defaultHeightM": 0.62,
+      "url": "/studio-v2/assets/models/flower-periwinkle/lod0/lod0.gltf",
+      "lod1Url": "/studio-v2/assets/models/flower-periwinkle/lod1/lod1.gltf",
+      "brighten": 1.4,
+      "sourceId": "periwinkle_plant",
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "flower-gazania",
+      "label": "Flor perenne Gazania",
+      "kind": "flower",
+      "regions": ["national", "southeast", "southwest", "west"],
+      "defaultHeightM": 0.55,
+      "url": "/studio-v2/assets/models/flower-gazania/lod0/lod0.gltf",
+      "lod1Url": "/studio-v2/assets/models/flower-gazania/lod1/lod1.gltf",
+      "brighten": 1.35,
+      "sourceId": "flower_gazania",
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "flower-perennial",
+      "label": "Flor perenne amarilla",
+      "kind": "flower",
+      "regions": ["national"],
+      "defaultHeightM": 0.62,
+      "url": "/studio-v2/assets/models/flower-perennial/lod0/lod0.gltf",
+      "lod1Url": "/studio-v2/assets/models/flower-perennial/lod1/lod1.gltf",
+      "brighten": 1.35,
+      "sourceId": "didelta_spinosa",
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "flower-tropical",
+      "label": "Flor tropical (Anturio)",
+      "kind": "flower",
+      "regions": ["southeast", "west"],
+      "defaultHeightM": 0.72,
+      "url": "/studio-v2/assets/models/flower-tropical/lod0/lod0.gltf",
+      "lod1Url": "/studio-v2/assets/models/flower-tropical/lod1/lod1.gltf",
+      "brighten": 1.3,
+      "sourceId": "anthurium_botany_01",
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "plant-succulent",
+      "label": "Suculenta (Xeriscape)",
+      "kind": "shrub",
+      "regions": ["southwest", "west"],
+      "defaultHeightM": 0.45,
+      "url": "/studio-v2/assets/models/plant-succulent/lod0/lod0.gltf",
+      "lod1Url": "/studio-v2/assets/models/plant-succulent/lod1/lod1.gltf",
+      "brighten": 1.25,
+      "sourceId": "cheiridopsis_succulent",
+      "license": "CC0-1.0"
+    },
+    {
+      "id": "prop-boulder",
+      "label": "Roca de paisajismo",
+      "kind": "prop",
+      "regions": ["national", "midwest", "northeast", "southeast", "southwest", "west", "mountain"],
+      "defaultHeightM": 0.65,
+      "url": "/studio-v2/assets/models/prop-boulder/lod0/lod0.gltf",
+      "lod1Url": "/studio-v2/assets/models/prop-boulder/lod1/lod1.gltf",
+      "brighten": 1.15,
+      "groundOffsetM": -0.04,
+      "sourceId": "boulder_01",
+      "license": "CC0-1.0"
+    }
+  ]
+}

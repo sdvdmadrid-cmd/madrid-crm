@@ -1,4 +1,4 @@
-import { cadFeatureDisabledResponse } from "@/lib/cad-access";
+import { cadFeatureDisabledResponse, cadTenantMissingResponse } from "@/lib/cad-access";
 import { createCadDrawing, listCadDrawings } from "@/lib/cad-drawings-server";
 import { applyMutationCsrfGuard } from "@/lib/mutation-guard";
 import {
@@ -22,6 +22,8 @@ export async function GET(request) {
     if (blocked) return blocked;
     if (!context.authenticated) return unauthenticatedResponse();
     if (!canRead(context.role)) return forbiddenResponse();
+    const missingTenant = cadTenantMissingResponse(context);
+    if (missingTenant) return missingTenant;
 
     const data = await listCadDrawings(context.tenantDbId);
     return Response.json({ success: true, data });
@@ -46,6 +48,8 @@ export async function POST(request) {
     if (blocked) return blocked;
     if (!context.authenticated) return unauthenticatedResponse();
     if (!canWrite(context.role)) return forbiddenResponse();
+    const missingTenant = cadTenantMissingResponse(context);
+    if (missingTenant) return missingTenant;
 
     const body = await request.json();
     const data = await createCadDrawing(

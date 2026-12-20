@@ -41,6 +41,23 @@ export function bboxFromCenter(lat, lng, widthM, heightM) {
   };
 }
 
+function normalizeObstacles(input) {
+  if (!Array.isArray(input)) return [];
+  const rings = [];
+  for (const ring of input.slice(0, 48)) {
+    if (!Array.isArray(ring)) continue;
+    const points = [];
+    for (const point of ring.slice(0, 80)) {
+      const x = Number(point?.x);
+      const y = Number(point?.y);
+      if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+      points.push({ x, y });
+    }
+    if (points.length >= 3) rings.push(points);
+  }
+  return rings;
+}
+
 export function normalizeSite(input = {}) {
   const lat = Number(input.lat);
   const lng = Number(input.lng);
@@ -66,5 +83,6 @@ export function normalizeSite(input = {}) {
     widthIn: size.widthIn,
     heightIn: size.heightIn,
     metersPerPixel: size.metersPerPixel,
+    placementObstacles: normalizeObstacles(input.placementObstacles),
   };
 }

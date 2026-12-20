@@ -17,8 +17,15 @@ export const OVERPASS_ENDPOINTS = [
   "https://overpass.kumi.systems/api/interpreter",
 ].filter(Boolean);
 
-export function overpassQuery(lat, lng, radiusM = 45) {
-  return `[out:json][timeout:20];way(around:${Math.round(radiusM)},${Number(lat).toFixed(7)},${Number(lng).toFixed(7)})["building"];out geom tags;`;
+/** Studio-only extra mirror. V1 keeps the original endpoint list. */
+export const STUDIO_OVERPASS_ENDPOINTS = [
+  ...OVERPASS_ENDPOINTS,
+  "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+];
+
+export function overpassQuery(lat, lng, radiusM = 45, timeoutSec = 3) {
+  const timeout = Math.max(3, Math.min(25, Math.round(Number(timeoutSec) || 3)));
+  return `[out:json][timeout:${timeout}];way(around:${Math.round(radiusM)},${Number(lat).toFixed(7)},${Number(lng).toFixed(7)})["building"];out geom tags;`;
 }
 
 /**
@@ -40,12 +47,14 @@ export async function nominatimFootprint(lat, lng, { fetchImpl = fetch } = {}) {
     const body = await response.json();
     const geometry = body?.geojson;
     if (body?.osm_type !== "way" || geometry?.type !== "Polygon" || !Array.isArray(geometry.coordinates?.[0])) return null;
+    // A reverse result is a building only when Nominatim says so. A street, place, or landuse polygon stays out.
+    if (body.category !== "building") return null;
     const payload = {
       elements: [
         {
           type: "way",
           id: body.osm_id,
-          tags: { building: body.type && body.category === "building" ? body.type : "yes", "addr:housenumber": body.address?.house_number },
+          tags: { building: body.type || "yes", "addr:housenumber": body.address?.house_number },
           geometry: geometry.coordinates[0].map(([lon, la]) => ({ lat: la, lon })),
         },
       ],
@@ -57,19 +66,34 @@ export async function nominatimFootprint(lat, lng, { fetchImpl = fetch } = {}) {
   }
 }
 
-export async function fetchFootprints(lat, lng, { radiusM = 45, timeoutMs = 9000, endpoints = OVERPASS_ENDPOINTS, fetchImpl = fetch } = {}) {
+function overpassFailureStatus(error, text = "", contentType = "") {
+  if (error?.status) return error.status;
+  if (error?.name === "TimeoutError" || error?.name === "AbortError") return "timeout";
+  if (/text\/html/i.test(contentType) || /^\s*</.test(text)) return "html";
+  return "network";
+}
+
+function looksLikeHtml(text, contentType) {
+  return /text\/html/i.test(contentType) || /^\s*</.test(String(text || ""));
+}
+
+export async function fetchFootprints(lat, lng, { radiusM = 45, timeoutMs = 3200, queryTimeoutSec = 3, retry = false, sequentialRetry = false, preferNonEmpty = false, endpoints = OVERPASS_ENDPOINTS, fetchImpl = fetch } = {}) {
   const tried = [];
   // Public mirrors are flaky: query them in parallel and take the first valid answer.
   const attempt = async (endpoint) => {
+    let text = "";
+    let contentType = "";
     try {
       const response = await fetchImpl(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded", "User-Agent": UA, Accept: "application/json" },
-        body: `data=${encodeURIComponent(overpassQuery(lat, lng, radiusM))}`,
+        body: `data=${encodeURIComponent(overpassQuery(lat, lng, radiusM, queryTimeoutSec))}`,
         signal: AbortSignal.timeout(timeoutMs),
       });
-      const text = await response.text();
+      contentType = String(response.headers?.get?.("content-type") || "");
+      text = await response.text();
       if (!response.ok) throw Object.assign(new Error("status"), { status: response.status });
+      if (looksLikeHtml(text, contentType)) throw Object.assign(new Error("html"), { status: "html" });
       let payload = null;
       try {
         payload = JSON.parse(text);
@@ -81,26 +105,53 @@ export async function fetchFootprints(lat, lng, { radiusM = 45, timeoutMs = 9000
       }
       return { candidates: parseOverpassBuildings(payload, { lat, lng }), endpoint: new URL(endpoint).host };
     } catch (error) {
-      tried.push({ endpoint, status: error?.status || (error?.name === "TimeoutError" ? "timeout" : "network") });
+      tried.push({ endpoint, status: overpassFailureStatus(error, text, contentType) });
       throw error;
     }
   };
-  for (let round = 0; round < 2; round += 1) {
-    try {
-      const won = await Promise.any(endpoints.map(attempt));
-      return { ok: true, candidates: won.candidates, endpoint: won.endpoint };
-    } catch {
-      if (round === 0) await new Promise((resolve) => setTimeout(resolve, 1200));
+  const race = async () => {
+    if (!preferNonEmpty) {
+      try {
+        const won = await Promise.any(endpoints.map(attempt));
+        return { ok: true, candidates: won.candidates, endpoint: won.endpoint, tried };
+      } catch {
+        return null;
+      }
+    }
+    const settled = await Promise.allSettled(endpoints.map(attempt));
+    const wins = settled.filter((item) => item.status === "fulfilled").map((item) => item.value);
+    const nonempty = wins.find((item) => item.candidates.length);
+    if (nonempty) return { ok: true, candidates: nonempty.candidates, endpoint: nonempty.endpoint, tried };
+    if (wins.length) return { ok: true, candidates: [], endpoint: wins[0].endpoint, tried };
+    return null;
+  };
+  const first = await race();
+  if (first) return first;
+  if (retry) {
+    const second = await race();
+    if (second) return second;
+  }
+  if (sequentialRetry) {
+    for (const endpoint of endpoints) {
+      try {
+        const won = await attempt(endpoint);
+        if (preferNonEmpty && !won.candidates.length) continue;
+        return { ok: true, candidates: won.candidates, endpoint: won.endpoint, tried };
+      } catch {
+        /* try the next mirror on its own */
+      }
     }
   }
-  {
-    return {
-      ok: false,
-      code: "unavailable",
-      message: "OpenStreetMap (Overpass) no respondió. Inténtalo de nuevo en un momento o traza la casa a mano.",
-      tried,
-    };
+  const fallback = await nominatimFootprint(lat, lng, { fetchImpl });
+  if (fallback?.length) {
+    return { ok: true, candidates: fallback, endpoint: "nominatim.openstreetmap.org", tried };
   }
+  return {
+    ok: false,
+    code: "unavailable",
+    message: "OpenStreetMap no respondió. Inténtalo de nuevo en un momento o ingresa las medidas de la casa.",
+    tried,
+  };
 }
 // ───────── Street View Static API ─────────
 

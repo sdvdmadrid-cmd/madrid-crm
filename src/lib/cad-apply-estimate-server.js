@@ -6,6 +6,7 @@ import {
   isUuid,
   mergeCadServicesIntoEstimateItems,
 } from "./cad-takeoff-to-estimate.js";
+import { requireCadTenantId } from "./cad-tenant.js";
 import { getCadDrawing } from "./cad-drawings-server.js";
 import { normalizeGeometry } from "./cad-geometry.js";
 import { formatEstimateNumber, pickMaxEstimateSequence } from "./estimate-number.js";
@@ -62,6 +63,7 @@ export async function applyCadTakeoffToEstimate({
   jobId = null,
   replaceCad = true,
 } = {}) {
+  tenantId = requireCadTenantId(tenantId);
   const drawing = await getCadDrawing(tenantId, drawingId);
   if (!drawing?.revision?.geometry) {
     throw new Error("Drawing not found or has no geometry");

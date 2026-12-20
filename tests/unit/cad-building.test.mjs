@@ -8,11 +8,14 @@ import {
 } from "../../src/lib/cad-geometry.js";
 import {
   addOpening,
+  buildingRoofSections,
   buildingStats,
   buildingWalls,
   buildingWallPieces,
   createBuilding,
+  houseParts,
   listBuildings,
+  normalizeBuilding,
   openingFrame,
   resizeBuildingBox,
   wallBySide,
@@ -286,3 +289,105 @@ describe("cad-building", () => {
     assert.match(text, /superficie de deck/);
     assert.match(text, /1120\.0 sq ft/);
   });});
+
+describe("house parts", () => {
+  it("keeps independent wall ids, roof sections, and estimated flags through normalize", () => {
+    const building = normalizeBuilding({
+      ...createBuilding({ id: "casa-1", x: 0, y: 0, widthIn: 480, heightIn: 336, roofType: "gable" }),
+      geometrySource: "openstreetmap",
+      footprintVerified: false,
+      osmId: "way/1",
+    });
+    const walls = building.parts.filter((part) => part.part === "wall");
+    const roofs = building.parts.filter((part) => part.part === "roof");
+    assert.equal(walls.length, 4);
+    assert.equal(new Set(walls.map((part) => part.id)).size, 4);
+    assert.deepEqual(walls.map((part) => part.id), ["casa-1:wall:0", "casa-1:wall:1", "casa-1:wall:2", "casa-1:wall:3"]);
+    assert.ok(roofs.length >= 2);
+    assert.equal(building.estimated, true);
+    assert.ok(walls.every((part) => part.estimated === true && part.heightEstimated === true));
+    assert.ok(roofs.every((part) => part.estimated === true));
+    assert.equal(building.geometrySource, "openstreetmap");
+
+    const saved = normalizeBuilding(JSON.parse(JSON.stringify(building)));
+    assert.deepEqual(saved.parts.map((part) => part.id), building.parts.map((part) => part.id));
+    assert.equal(saved.estimated, true);
+    assert.ok(buildingRoofSections(saved).every((section) => section.triangles.length >= 3));
+  });
+
+  it("marks explicit customer measurements verified and leaves unsupplied height estimated", () => {
+    const verified = normalizeBuilding({
+      ...createBuilding({
+        id: "med-1",
+        x: 0,
+        y: 0,
+        widthIn: 40 * 12,
+        heightIn: 28 * 12,
+        wallHeightIn: 108,
+        roofPitch: 6,
+        roofType: "gable",
+      }),
+      geometrySource: "measurement",
+      footprintVerified: true,
+      heightVerified: true,
+      roofVerified: true,
+    });
+    assert.equal(verified.estimated, false);
+    assert.ok(verified.parts.filter((part) => part.part === "wall").every((part) => part.estimated === false && part.heightEstimated === false));
+    assert.ok(verified.parts.filter((part) => part.part === "roof").every((part) => part.estimated === false));
+
+    const footprintOnly = normalizeBuilding({
+      ...createBuilding({ id: "med-2", widthIn: 360, heightIn: 240, roofType: "gable" }),
+      geometrySource: "measurement",
+      footprintVerified: true,
+    });
+    assert.equal(footprintOnly.estimated, false);
+    assert.ok(footprintOnly.parts.filter((part) => part.part === "wall").every((part) => part.heightEstimated === true));
+    assert.ok(footprintOnly.parts.filter((part) => part.part === "roof").every((part) => part.estimated === true));
+    assert.equal(houseParts(footprintOnly).length, footprintOnly.parts.length);
+  });
+
+  it("keeps a house and a detached garage as separate buildings after normalize", () => {
+    const house = normalizeBuilding({
+      ...createBuilding({ id: "osm-way-10", x: 0, y: 0, widthIn: 480, heightIn: 336, name: "Casa" }),
+      geometrySource: "openstreetmap",
+      osmId: "way/10",
+    });
+    const garage = normalizeBuilding({
+      ...createBuilding({ id: "osm-way-11", x: 560, y: 40, widthIn: 240, heightIn: 220, buildingType: "garage", name: "Garaje" }),
+      geometrySource: "openstreetmap",
+      osmId: "way/11",
+    });
+    const again = [house, garage].map((building) => normalizeBuilding(JSON.parse(JSON.stringify(building))));
+    assert.deepEqual(again.map((building) => building.id), ["osm-way-10", "osm-way-11"]);
+    assert.ok(again[0].parts.every((part) => part.id.startsWith("osm-way-10:")));
+    assert.ok(again[1].parts.every((part) => part.id.startsWith("osm-way-11:")));
+    assert.equal(again[1].buildingType, "garage");
+    assert.ok(again.every((building) => building.estimated === true));
+    assert.ok(again[1].parts.some((part) => part.id === "osm-way-11:roof:ridge"));
+    assert.ok(again[0].parts.every((part) => !part.id.startsWith("osm-way-11:")));
+  });
+
+  it("gives a gable a ridge and one eave, fascia, and soffit per wall", () => {
+    const gable = normalizeBuilding(createBuilding({ id: "gable-1", widthIn: 480, heightIn: 336, roofType: "gable", roofOverhangIn: 16 }));
+    const hip = normalizeBuilding(createBuilding({ id: "hip-1", widthIn: 480, heightIn: 336, roofType: "hip" }));
+    const shed = normalizeBuilding(createBuilding({ id: "shed-1", widthIn: 480, heightIn: 240, roofType: "shed" }));
+    const flat = normalizeBuilding(createBuilding({ id: "flat-1", widthIn: 480, heightIn: 240, roofType: "flat" }));
+    const ids = (building, part) => building.parts.filter((item) => item.part === part).map((item) => item.id);
+    assert.deepEqual(ids(gable, "eave"), ["gable-1:roof:eave:0", "gable-1:roof:eave:1", "gable-1:roof:eave:2", "gable-1:roof:eave:3"]);
+    assert.deepEqual(ids(gable, "fascia"), ["gable-1:roof:fascia:0", "gable-1:roof:fascia:1", "gable-1:roof:fascia:2", "gable-1:roof:fascia:3"]);
+    assert.deepEqual(ids(gable, "soffit"), ["gable-1:roof:soffit:0", "gable-1:roof:soffit:1", "gable-1:roof:soffit:2", "gable-1:roof:soffit:3"]);
+    assert.deepEqual(ids(gable, "ridge"), ["gable-1:roof:ridge"]);
+    assert.deepEqual(ids(hip, "ridge"), ["hip-1:roof:ridge"]);
+    assert.equal(ids(shed, "eave").length, 4);
+    assert.equal(ids(shed, "ridge").length, 0);
+    assert.equal(ids(flat, "ridge").length, 0);
+    assert.equal(ids(flat, "eave").length, 0);
+    assert.ok(ids(flat, "roof").includes("flat-1:roof:deck"));
+    const saved = normalizeBuilding(JSON.parse(JSON.stringify({ ...gable, trim: { color: "#223344", widthIn: 5 } })));
+    assert.equal(saved.trim.color, "#223344");
+    assert.equal(saved.trim.widthIn, 5);
+    assert.deepEqual(saved.parts.map((part) => part.id), normalizeBuilding({ ...gable, trim: { color: "#223344", widthIn: 5 } }).parts.map((part) => part.id));
+    assert.ok(saved.parts.filter((part) => part.part === "wall").every((part) => part.id.startsWith("gable-1:wall:")));
+  });
+});

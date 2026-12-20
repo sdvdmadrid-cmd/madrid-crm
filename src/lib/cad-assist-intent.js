@@ -22,6 +22,10 @@ export const CAD_ASSIST_TYPES = [
   "zoom_out",
   "fit",
   "undo",
+  "show_3d",
+  "set_surface",
+  "front_modern",
+  "quote",
 ];
 
 const TYPE_SET = new Set(CAD_ASSIST_TYPES);
@@ -50,9 +54,11 @@ export function sanitizeCadActions(actions = []) {
     const key =
       type === "tree"
         ? `tree-${raw.count}`
-        : ["draw_house", "add_door", "add_deck", "add_bed", "walk_door"].includes(type)
-          ? `${type}-${raw.kind || raw.buildingType || ""}-${side}-${raw.widthFt || ""}-${raw.depthFt || ""}`
-          : type;
+        : type === "set_surface"
+          ? `set_surface-${raw.target || "walk"}-${raw.material || "brick"}`
+          : ["draw_house", "add_door", "add_deck", "add_bed", "walk_door"].includes(type)
+            ? `${type}-${raw.kind || raw.buildingType || ""}-${side}-${raw.widthFt || ""}-${raw.depthFt || ""}`
+            : type;
     if (seen.has(key)) continue;
     seen.add(key);
     const action = { type };
@@ -104,6 +110,10 @@ export function sanitizeCadActions(actions = []) {
       action.widthFt = Number(raw.widthFt || 0) > 2 ? Number(raw.widthFt) : 4;
     }
     if (type === "load_site" && raw.query) action.query = String(raw.query).slice(0, 200);
+    if (type === "set_surface") {
+      action.target = ["walk", "patio", "hardscape"].includes(raw.target) ? raw.target : "walk";
+      action.material = ["brick", "porcelain", "concrete", "paver", "flagstone"].includes(raw.material) ? raw.material : "brick";
+    }
     if (type === "style_house") {
       const pick = (value, list) => (list.includes(value) ? value : "");
       const hex = (value) => normalizeHex(value, "");
@@ -294,18 +304,49 @@ export function parseCadIntent(message = "", rawSnapshot = {}) {
     return { actions: [], reply: "Pásame la dirección completa, por ejemplo: 1007 S Park Blvd, Streamwood IL." };
   }
 
+  const wantsRealHouse = Boolean(address) && /casa|house|foto|imagen|3d/.test(original);
   const wantsAiTrace =
-    (/pirate|delimita|detecta|outline|escanea|reconoce|calca/.test(text) && /casa|house|techo|roof|edifici/.test(text)) ||
-    /traza (?:la )?casa|marca (?:la )?casa (?:sobre|en)|copia (?:la )?casa|casa sobre (?:la )?(?:foto|sat|imagen)/.test(text);
+    wantsRealHouse ||
+    ((/pirate|delimita|detecta|outline|escanea|reconoce|calca/.test(text) && /casa|house|techo|roof|edifici/.test(text)) ||
+      /traza (?:la )?casa|marca (?:la )?casa (?:sobre|en)|copia (?:la )?casa|casa sobre (?:la )?(?:foto|sat|imagen)/.test(text));
   if (wantsAiTrace && !pair) {
     actions.push({ type: "trace_house" });
-    bits.push("Trazo la casa sobre la foto con IA y acerco la vista.");
+    bits.push(wantsRealHouse ? "Tomo la foto de esa dirección, trazo la casa y la pongo en 3D." : "Trazo la casa sobre la foto con IA y acerco la vista.");
   } else if (/dibuj|traza|marca|pon(?:me)? la casa|haz la casa|\bcasa\b|house|techo|edifici/.test(text)) {
     actions.push({ type: "draw_house" });
     bits.push("Marco la casa.");
   }
 
+  const wantsFrontModern = /hardscape/.test(original) && /frente|enfrente|frontal|delante|moderno|modern/.test(original);
+  if (wantsFrontModern) {
+    actions.push({ type: "front_modern" });
+    bits.push("Hardscape moderno al frente: porcelánico 24×24, sidewalk y camas laterales.");
+  }
+
+  const wantsBrickWalk = /ladrillo|brick|clay/.test(original) && /sidewalk|banqueta|camino|pasillo|acera/.test(original);
+  if (wantsBrickWalk) {
+    actions.push({ type: "set_surface", target: "walk", material: "brick" });
+    bits.push("Sidewalk en ladrillo de barro 4×8.");
+  } else if (/porcel[aá]n/.test(original) && /sidewalk|banqueta|camino|hardscape|patio/.test(original)) {
+    actions.push({
+      type: "set_surface",
+      target: /sidewalk|banqueta|camino/.test(original) ? "walk" : "hardscape",
+      material: "porcelain",
+    });
+    bits.push("Superficie en porcelánico 24×24.");
+  }
+
+  if (/precio|cu[aá]nto|cotiza|medidas|qu[eé] material|materiales/.test(original)) {
+    actions.push({ type: "quote" });
+    bits.push("Mido el diseño y calculo el precio con la lista de instalación.");
+  }
+  if (/3d|tres d|en 3d|foto en/.test(original) || wantsRealHouse || wantsFrontModern) {
+    actions.push({ type: "show_3d" });
+    bits.push("Abro el 3D con la foto del terreno.");
+  }
+
   const wantsPatio =
+    !wantsFrontModern &&
     /patio|paver|adoqu[ií]n|atrás|atras|backyard|detrás|detras|haz un patio|as un patio|pégalo|pegalo|arrim|junto|placa|hardscape/.test(
       text,
     );
@@ -338,7 +379,7 @@ export function parseCadIntent(message = "", rawSnapshot = {}) {
     actions.push({ type: "fire_pit" });
     bits.push("Fire pit.");
   }
-  if (/walk|camino|pasillo|entrada/.test(text)) {
+  if (!wantsBrickWalk && /walk|camino|pasillo|entrada/.test(text)) {
     actions.push({
       type: "walk",
       lengthFt: depthFt > 4 && !wantsPatio ? depthFt : 18,

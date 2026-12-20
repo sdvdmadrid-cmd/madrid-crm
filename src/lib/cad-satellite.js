@@ -9,7 +9,7 @@ export async function geocodeAddress(query) {
   const q = String(query || "").trim();
   if (q.length < 3) return null;
   const attempts = [q];
-  if (!/usa|united states|il\b|illinois/i.test(q)) attempts.push(`${q}, Illinois, USA`);
+  if (!/\b(usa|u\.s\.a\.|united states)\b/i.test(q)) attempts.push(`${q}, USA`);
 
   const key = googleKey();
   if (key) {

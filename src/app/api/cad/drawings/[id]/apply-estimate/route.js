@@ -1,4 +1,4 @@
-import { cadFeatureDisabledResponse } from "@/lib/cad-access";
+import { cadFeatureDisabledResponse, cadTenantMissingResponse } from "@/lib/cad-access";
 import { applyCadTakeoffToEstimate } from "@/lib/cad-apply-estimate-server";
 import { applyMutationCsrfGuard } from "@/lib/mutation-guard";
 import {
@@ -24,6 +24,8 @@ export async function POST(request, { params }) {
     if (blocked) return blocked;
     if (!context.authenticated) return unauthenticatedResponse();
     if (!canWrite(context.role)) return forbiddenResponse();
+    const missingTenant = cadTenantMissingResponse(context);
+    if (missingTenant) return missingTenant;
 
     const { id } = await params;
     const body = await request.json().catch(() => ({}));

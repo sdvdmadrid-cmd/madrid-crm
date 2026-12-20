@@ -1,5 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { geocodeAddress } from "../../src/lib/cad-satellite.js";
 import { metersPerPixel } from "../../src/lib/cad-geo.js";
 import {
   buildSourceChain,
@@ -53,5 +54,39 @@ describe("cad-site-import", () => {
 
   it("builds a Google Earth link", () => {
     assert.equal(googleEarthUrl("1007 S Park Blvd, IL"), "https://earth.google.com/web/search/1007%20S%20Park%20Blvd%2C%20IL");
+  });
+
+  it("does not rewrite a non-Illinois address to Illinois", async () => {
+    const calls = [];
+    const original = globalThis.fetch;
+    const google = process.env.GOOGLE_MAPS_API_KEY;
+    const publicGoogle = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
+    delete process.env.GOOGLE_MAPS_API_KEY;
+    delete process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
+    globalThis.fetch = async (url) => {
+      calls.push(String(url));
+      return new Response("[]", { status: 200, headers: { "content-type": "application/json" } });
+    };
+    try {
+      await geocodeAddress("123 Main St, Austin, TX");
+      await geocodeAddress("1007 S Park Blvd, Streamwood IL");
+    } finally {
+      globalThis.fetch = original;
+      if (google == null) delete process.env.GOOGLE_MAPS_API_KEY;
+      else process.env.GOOGLE_MAPS_API_KEY = google;
+      if (publicGoogle == null) delete process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
+      else process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY = publicGoogle;
+    }
+    const decoded = calls.map((href) => {
+      try {
+        return decodeURIComponent(href).replaceAll("+", " ");
+      } catch {
+        return href.replaceAll("+", " ");
+      }
+    });
+    assert.ok(decoded.some((href) => href.includes("123 Main St, Austin, TX")));
+    assert.ok(decoded.some((href) => href.includes("123 Main St, Austin, TX, USA")));
+    assert.ok(decoded.some((href) => href.includes("1007 S Park Blvd, Streamwood IL")));
+    assert.equal(decoded.some((href) => /illinois/i.test(href)), false);
   });
 });

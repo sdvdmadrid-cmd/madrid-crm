@@ -31,6 +31,19 @@ export async function GET(request) {
 
     const key = mapsKey();
     const publicKeyConfigured = Boolean(String(process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY || "").trim());
+    const fast = new URL(request.url).searchParams.get("fast") === "1";
+    if (key && fast) {
+      return Response.json({
+        success: true,
+        data: {
+          ok: true,
+          code: "ok",
+          message: "Google Photorealistic 3D Tiles",
+          publicKeyConfigured,
+          clientToken: key,
+        },
+      });
+    }
     if (!key) {
       return Response.json({
         success: true,

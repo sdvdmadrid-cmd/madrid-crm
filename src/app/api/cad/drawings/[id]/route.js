@@ -1,4 +1,4 @@
-import { cadFeatureDisabledResponse } from "@/lib/cad-access";
+import { cadFeatureDisabledResponse, cadTenantMissingResponse } from "@/lib/cad-access";
 import {
   archiveCadDrawing,
   getCadDrawing,
@@ -27,6 +27,8 @@ export async function GET(request, { params }) {
     if (blocked) return blocked;
     if (!context.authenticated) return unauthenticatedResponse();
     if (!canRead(context.role)) return forbiddenResponse();
+    const missingTenant = cadTenantMissingResponse(context);
+    if (missingTenant) return missingTenant;
 
     const { id } = await params;
     const data = await getCadDrawing(context.tenantDbId, id);
@@ -55,6 +57,8 @@ export async function DELETE(request, { params }) {
     if (blocked) return blocked;
     if (!context.authenticated) return unauthenticatedResponse();
     if (!canDelete(context.role)) return forbiddenResponse();
+    const missingTenant = cadTenantMissingResponse(context);
+    if (missingTenant) return missingTenant;
 
     const { id } = await params;
     const ok = await archiveCadDrawing(context.tenantDbId, id);
@@ -83,6 +87,8 @@ export async function PATCH(request, { params }) {
     if (blocked) return blocked;
     if (!context.authenticated) return unauthenticatedResponse();
     if (!canWrite(context.role)) return forbiddenResponse();
+    const missingTenant = cadTenantMissingResponse(context);
+    if (missingTenant) return missingTenant;
 
     const { id } = await params;
     const body = await request.json().catch(() => ({}));

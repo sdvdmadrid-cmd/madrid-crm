@@ -1,0 +1,52 @@
+FieldBase Studio V2 — Curated CC0-1.0 Asset Pack
+All assets below are licensed under CC0 1.0 Universal (Public Domain).
+Source: https://polyhaven.com/license
+
+- HDRI morning: https://polyhaven.com/a/kloofendal_misty_morning_puresky
+- HDRI midday: https://polyhaven.com/a/kloofendal_43d_clear_puresky
+- HDRI golden: https://polyhaven.com/a/belfast_sunset_puresky
+- HDRI night: https://polyhaven.com/a/blaubeuren_night
+- PBR turf-grass: https://polyhaven.com/a/leafy_grass
+- PBR red-brick: https://polyhaven.com/a/brick_wall_001
+- PBR lap-siding: https://polyhaven.com/a/wood_planks_grey
+- PBR stone-veneer: https://polyhaven.com/a/rock_wall_02
+- PBR asphalt-shingle: https://polyhaven.com/a/roof_slates_02
+- PBR painted-trim: https://polyhaven.com/a/white_plaster_02
+- PBR paver-running-bond: https://polyhaven.com/a/interlocking_concrete_pavers
+- PBR paver-herringbone: https://polyhaven.com/a/herringbone_pavement_02
+- PBR paver-cobble: https://polyhaven.com/a/cobblestone_pavement
+- PBR paver-stone: https://polyhaven.com/a/stone_tiles_02
+- PBR brushed-concrete: https://polyhaven.com/a/concrete_floor_02
+- PBR asphalt-driveway: https://polyhaven.com/a/clean_asphalt
+- PBR wood-decking: https://polyhaven.com/a/wood_floor_deck
+- PBR bark-mulch: https://polyhaven.com/a/wood_chips
+- PBR river-rock: https://polyhaven.com/a/pebble_ground_01
+- Model tree-evergreen: https://polyhaven.com/a/pine_sapling_small
+- Model tree-ornamental: https://polyhaven.com/a/quiver_tree_01
+- Model shrub-green: https://polyhaven.com/a/shrub_01
+- Model shrub-compact: https://polyhaven.com/a/shrub_02
+- Model shrub-fern: https://polyhaven.com/a/fern_02
+- Model shrub-boxwood: https://polyhaven.com/a/shrub_03
+
+--- Upgrade Pass Additions (all Poly Haven CC0-1.0, https://polyhaven.com/license) ---
+HDRI: kloofendal_48d_partly_cloudy_puresky (2K)
+PBR: stone_wall (2K), red_brick_03 (2K), leafy_grass (2K), cobblestone_pavement (2K), wood_planks_grey (2K), roof_slates_02 (2K), concrete_floor_02 (2K), clean_asphalt (2K), wood_chips (2K), white_plaster_02 (2K)
+Models (decimated LOD0/LOD1 GLB w/ WebP via @gltf-transform/cli): didelta_spinosa, shrub_04, plus LOD0/LOD1 conversions of pine_sapling_small, quiver_tree_01, shrub_01, shrub_02, fern_02, shrub_03
+
+--- Stage 1 & National Catalog Additions (all Poly Haven CC0-1.0, https://polyhaven.com/license) ---
+PBR (2K): white_planks_clean (lap-siding), stacked_stone_wall (stone-veneer), asphalt_02 (asphalt-driveway), japanese_cedar_planks (cedar-fence), sandstone_brick_wall_01 (retaining-block); painted-trim uses procedural satin-paint mode (no plaster map)
+Models (unpacked CSP-safe LOD0/LOD1 GLTF+BIN+WebP via @gltf-transform/cli):
+- tree-evergreen: https://polyhaven.com/a/fir_tree_01 (replaces pine_sapling_small)
+- tree-pine: https://polyhaven.com/a/pine_tree_01
+- tree-arborvitae: https://polyhaven.com/a/fir_sapling_medium
+- tree-ornamental: https://polyhaven.com/a/tree_small_02 (replaces quiver_tree_01)
+- tree-shade: https://polyhaven.com/a/island_tree_01
+- tree-jacaranda: https://polyhaven.com/a/jacaranda_tree
+- shrub-broadleaf: https://polyhaven.com/a/searsia_burchellii
+- plant-hosta: https://polyhaven.com/a/calathea_orbifolia_01
+- grass-ornamental: https://polyhaven.com/a/grass_medium_01
+- flower-periwinkle: https://polyhaven.com/a/periwinkle_plant
+- flower-gazania: https://polyhaven.com/a/flower_gazania
+- flower-tropical: https://polyhaven.com/a/anthurium_botany_01
+- plant-succulent: https://polyhaven.com/a/cheiridopsis_succulent
+- prop-boulder: https://polyhaven.com/a/boulder_01

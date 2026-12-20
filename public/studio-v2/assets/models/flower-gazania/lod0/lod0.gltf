@@ -1,0 +1,199 @@
+{
+  "asset": {
+    "generator": "glTF-Transform v4.5.1",
+    "version": "2.0"
+  },
+  "accessors": [
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 23997,
+      "bufferView": 0,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 9774,
+      "max": [
+        8.563370704650879,
+        1.2630506753921509,
+        6.580691814422607
+      ],
+      "min": [
+        -0.4966520071029663,
+        -1.238422155380249,
+        -2.4524505138397217
+      ],
+      "bufferView": 1,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 9774,
+      "bufferView": 1,
+      "byteOffset": 12
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5126,
+      "count": 9774,
+      "bufferView": 1,
+      "byteOffset": 24
+    },
+    {
+      "type": "VEC4",
+      "componentType": 5121,
+      "count": 9774,
+      "normalized": true,
+      "bufferView": 1,
+      "byteOffset": 32
+    }
+  ],
+  "bufferViews": [
+    {
+      "buffer": 0,
+      "byteOffset": 0,
+      "byteLength": 47996,
+      "target": 34963
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 47996,
+      "byteLength": 351864,
+      "byteStride": 36,
+      "target": 34962
+    }
+  ],
+  "samplers": [
+    {
+      "magFilter": 9729,
+      "minFilter": 9987,
+      "wrapS": 10497,
+      "wrapT": 10497
+    }
+  ],
+  "textures": [
+    {
+      "sampler": 0,
+      "extensions": {
+        "EXT_texture_webp": {
+          "source": 1
+        }
+      }
+    },
+    {
+      "sampler": 0,
+      "extensions": {
+        "EXT_texture_webp": {
+          "source": 0
+        }
+      }
+    },
+    {
+      "sampler": 0,
+      "extensions": {
+        "EXT_texture_webp": {
+          "source": 2
+        }
+      }
+    }
+  ],
+  "images": [
+    {
+      "name": "flower_gazania_nor_gl",
+      "mimeType": "image/webp",
+      "uri": "textures/flower_gazania_nor_gl_1k.webp"
+    },
+    {
+      "name": "flower_gazania_diff",
+      "mimeType": "image/webp",
+      "uri": "textures/flower_gazania_diff_1k.webp"
+    },
+    {
+      "name": "flower_gazania_rough",
+      "mimeType": "image/webp",
+      "uri": "textures/flower_gazania_arm_1k.webp"
+    }
+  ],
+  "buffers": [
+    {
+      "uri": "flower_gazania.bin",
+      "byteLength": 399860
+    }
+  ],
+  "materials": [
+    {
+      "name": "flower_gazania",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "metallicFactor": 0,
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicRoughnessTexture": {
+          "index": 2
+        }
+      },
+      "normalTexture": {
+        "index": 1
+      }
+    }
+  ],
+  "meshes": [
+    {
+      "name": "Plane.097",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 1,
+            "NORMAL": 2,
+            "TEXCOORD_0": 3,
+            "COLOR_0": 4
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 0
+        }
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "name": "flower_gazania_a_LOD0",
+      "translation": [
+        -0.5999999642372131,
+        0,
+        0.19999998807907104
+      ],
+      "rotation": [
+        -0.1234712302684784,
+        0.3928438127040863,
+        0.029324987903237343,
+        0.9108065962791443
+      ],
+      "scale": [
+        0.14843104779720306,
+        0.14843104779720306,
+        0.14843106269836426
+      ],
+      "mesh": 0
+    }
+  ],
+  "scenes": [
+    {
+      "name": "Scene",
+      "nodes": [
+        0
+      ]
+    }
+  ],
+  "scene": 0,
+  "extensionsUsed": [
+    "EXT_texture_webp"
+  ],
+  "extensionsRequired": [
+    "EXT_texture_webp"
+  ]
+}

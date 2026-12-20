@@ -17,6 +17,7 @@ import {
   normalizeFinish,
   normalizeOpeningLook,
   normalizeRoofFields,
+  normalizeTrim,
   DEFAULT_SIDING,
   ROOF_SHAPES,
 } from "./cad-house-materials.js";
@@ -129,6 +130,7 @@ export function createBuilding({
   roofColor,
   roofPitch,
   roofOverhangIn,
+  trim,
 } = {}) {
   const pts = Array.isArray(points) && points.length >= 3
     ? points.map((p) => ({ x: num(p.x), y: num(p.y) }))
@@ -154,6 +156,7 @@ export function createBuilding({
     roofColor,
     roofPitch,
     roofOverhangIn,
+    trim,
     fill: "rgba(148,163,184,0.16)",
     stroke: type === "house" ? "#e2e8f0" : "#94a3b8",
   });
@@ -179,16 +182,76 @@ export function normalizeBuilding(shape = {}) {
     ...normalizeRoofFields(shape),
     siding: normalizeFinish(shape.siding, DEFAULT_SIDING),
     wallFinish: normalizeWallFinish(shape.wallFinish, points.length, shape.siding),
+    trim: normalizeTrim(shape.trim),
     estimateHouse: shape.estimateHouse === true,
     label: String(shape.label || defaultBuildingName(shape.buildingType)).slice(0, 80),
   };
-  if (points.length < 3) return { ...base, openings: [] };
+  const source = buildingProvenance(shape);
+  if (points.length < 3) return { ...base, ...source, openings: [], parts: [], wallHeights: {}, heightVerifiedWalls: {} };
   const walls = buildingWalls(base);
   const openings = (Array.isArray(shape.openings) ? shape.openings : [])
     .slice(0, 64)
     .map((opening) => normalizeOpening(opening, walls))
     .filter(Boolean);
-  return { ...base, openings };
+  const next = {
+    ...base,
+    ...source,
+    openings,
+    wallHeights: normalizeWallHeights(shape.wallHeights, walls.length),
+    heightVerifiedWalls: normalizeHeightVerifiedWalls(shape.heightVerifiedWalls, walls.length),
+  };
+  return { ...next, parts: houseParts(next) };
+}
+
+const GEOMETRY_SOURCES = new Set(["openstreetmap", "usa-structures", "microsoft", "county", "measurement", "unspecified"]);
+
+function buildingProvenance(shape = {}) {
+  const geometrySource = GEOMETRY_SOURCES.has(shape.geometrySource) ? shape.geometrySource : "unspecified";
+  const footprintVerified = shape.footprintVerified === true && geometrySource === "measurement";
+  const heightVerified = shape.heightVerified === true && footprintVerified;
+  const roofVerified = shape.roofVerified === true && footprintVerified;
+  return {
+    geometrySource,
+    footprintVerified,
+    heightVerified,
+    roofVerified,
+    estimated: !footprintVerified,
+    osmId: shape.osmId ? String(shape.osmId).slice(0, 80) : "",
+    traceSource: shape.traceSource ? String(shape.traceSource).slice(0, 80) : "",
+    footprintAttribution: shape.footprintAttribution ? String(shape.footprintAttribution).slice(0, 160) : "",
+    footprintLicense: shape.footprintLicense ? String(shape.footprintLicense).slice(0, 80) : "",
+  };
+}
+
+function normalizeWallHeights(input, wallCount) {
+  const out = {};
+  if (!input || typeof input !== "object") return out;
+  for (const [key, value] of Object.entries(input)) {
+    const index = Math.round(Number(key));
+    if (!Number.isInteger(index) || index < 0 || index >= wallCount) continue;
+    const height = num(value, 0);
+    if (height >= 60 && height <= 720) out[index] = height;
+  }
+  return out;
+}
+
+function normalizeHeightVerifiedWalls(input, wallCount) {
+  const out = {};
+  if (!input || typeof input !== "object") return out;
+  for (const [key, value] of Object.entries(input)) {
+    const index = Math.round(Number(key));
+    if (!Number.isInteger(index) || index < 0 || index >= wallCount || value !== true) continue;
+    out[index] = true;
+  }
+  return out;
+}
+
+export function wallHeightTotal(building, wallIndex) {
+  const stories = clamp(Math.round(num(building?.stories, 1)), 1, 3);
+  const fallback = num(building?.wallHeightIn, DEFAULT_WALL_HEIGHT_IN) * stories;
+  const own = building?.wallHeights?.[wallIndex];
+  if (own == null || own === "") return fallback;
+  return clamp(num(own, fallback), 60, 720);
 }
 
 /** Per-wall siding overrides keyed by wall index (only walls that exist; empty = use building siding). */
@@ -320,7 +383,7 @@ export function normalizeOpening(opening = {}, walls = []) {
   };
 }
 
-export function createOpening(building, { kind = "door", style, wall = 0, offsetIn, widthIn, sillIn, heightIn, swing, label, color, grid } = {}) {
+export function createOpening(building, { id, kind = "door", style, wall = 0, offsetIn, widthIn, sillIn, heightIn, swing, label, color, grid } = {}) {
   const walls = buildingWalls(building);
   const w = walls[wall];
   if (!w) return null;
@@ -329,7 +392,7 @@ export function createOpening(building, { kind = "door", style, wall = 0, offset
   const spec = styleSpec || OPENING_KINDS[kind] || OPENING_KINDS.door;
   return normalizeOpening(
     {
-      id: uid("op"),
+      id: id || uid("op"),
       kind: OPENING_KINDS[kind] ? kind : "door",
       style: styleSpec ? style : coerceStyle(OPENING_KINDS[kind] ? kind : "door", undefined),
       color,
@@ -589,10 +652,9 @@ export function buildingTakeoffLines(building, k = 1) {
  */
 export function buildingWallPieces(building, k = 1) {
   const walls = buildingWalls(building, k);
-  const storyH = num(building.wallHeightIn, DEFAULT_WALL_HEIGHT_IN);
-  const total = storyH * clamp(Math.round(num(building.stories, 1)), 1, 3);
   const pieces = [];
   for (const wall of walls) {
+    const total = wallHeightTotal(building, wall.index);
     const t = wall.thickness;
     const quad = (s0, s1) => {
       const a = { x: wall.x1 + wall.ux * s0, y: wall.y1 + wall.uy * s0 };
@@ -739,4 +801,221 @@ export function buildingRoofModel(building, k = 1) {
 
 export function buildingRoofTriangles(building, k = 1) {
   return buildingRoofModel(building, k).triangles;
+}
+
+/** Height of the roof edge at a plan point. Hip and irregular eaves stay level. Gable ends rise to the ridge. */
+export function roofPerimeterHeight(building, x, planY) {
+  const model = buildingRoofModel(building);
+  if (model.shape === "flat") return model.baseY + 6;
+  if (model.shape === "hip" || !model.rectangular) return model.eaveY;
+  const box = model.box;
+  const oh = model.overhang;
+  const x0 = box.x - oh;
+  const x1 = box.x + box.width + oh;
+  const z0 = box.y - oh;
+  const z1 = box.y + box.height + oh;
+  const eave = model.eaveY;
+  const top = model.topY;
+  if (model.shape === "shed") {
+    const span = Math.max(1, z1 - z0);
+    const t = clamp((num(planY) - z0) / span, 0, 1);
+    return eave + (top - eave) * (1 - t);
+  }
+  if (model.ridgeAlongX) {
+    const zm = (z0 + z1) / 2;
+    const run = Math.max(1, (z1 - z0) / 2);
+    const dist = Math.min(run, Math.abs(num(planY) - zm));
+    return top - (top - eave) * (dist / run);
+  }
+  const xm = (x0 + x1) / 2;
+  const run = Math.max(1, (x1 - x0) / 2);
+  const dist = Math.min(run, Math.abs(num(x) - xm));
+  return top - (top - eave) * (dist / run);
+}
+
+/** Ridge segment for a rectangular gable or hip. Shed, flat, and irregular roofs have no straight ridge. */
+export function buildingRidgeSegment(building) {
+  const model = buildingRoofModel(building);
+  if (!model.rectangular || (model.shape !== "gable" && model.shape !== "hip")) return null;
+  const box = model.box;
+  const oh = model.overhang;
+  const x0 = box.x - oh;
+  const x1 = box.x + box.width + oh;
+  const z0 = box.y - oh;
+  const z1 = box.y + box.height + oh;
+  const top = model.topY;
+  const run = Math.min(box.width, box.height) / 2;
+  if (model.shape === "gable") {
+    if (model.ridgeAlongX) {
+      const zm = (z0 + z1) / 2;
+      return [{ x: x0, y: top, z: zm }, { x: x1, y: top, z: zm }];
+    }
+    const xm = (x0 + x1) / 2;
+    return [{ x: xm, y: top, z: z0 }, { x: xm, y: top, z: z1 }];
+  }
+  if (model.ridgeAlongX) {
+    const zm = (z0 + z1) / 2;
+    const span = box.width - run * 2;
+    if (span < 6) return [{ x: (x0 + x1) / 2, y: top, z: zm }, { x: (x0 + x1) / 2 + 6, y: top, z: zm }];
+    return [
+      { x: box.x + run, y: top, z: zm },
+      { x: box.x + box.width - run, y: top, z: zm },
+    ];
+  }
+  const xm = (x0 + x1) / 2;
+  const span = box.height - run * 2;
+  if (span < 6) return [{ x: xm, y: top, z: (z0 + z1) / 2 }, { x: xm, y: top, z: (z0 + z1) / 2 + 6 }];
+  return [
+    { x: xm, y: top, z: box.y + run },
+    { x: xm, y: top, z: box.y + box.height - run },
+  ];
+}
+
+/** Separate roof slopes. Each section keeps its own id and triangle list. */
+export function buildingRoofSections(building, k = 1) {
+  const model = buildingRoofModel(building, k);
+  const tris = model.triangles || [];
+  const id = building?.id || "building";
+  const pack = (section, start, count) => {
+    const triangles = tris.slice(start * 3, (start + count) * 3);
+    const ys = triangles.map((vertex) => vertex.y);
+    return {
+      id: `${id}:roof:${section}`,
+      section,
+      triangles,
+      riseIn: ys.length ? Math.max(...ys) - Math.min(...ys) : 0,
+    };
+  };
+  if (!tris.length) return [];
+  const triCount = Math.floor(tris.length / 3);
+  if (model.rectangular && (model.shape === "gable" || model.shape === "hip" || model.shape === "shed") && triCount >= 6) {
+    return [pack("slope-a", 0, 2), pack("slope-b", 2, 2), pack("end-a", 4, 1), pack("end-b", 5, 1)];
+  }
+  if (model.shape === "flat") return [pack("deck", 0, triCount)];
+  return Array.from({ length: triCount }, (_, index) => pack(`face-${index}`, index, 1));
+}
+
+/**
+ * Editable parts of one building. Ids stay stable for the same footprint, wall index, and opening id.
+ * A part is estimated unless that dimension came from an explicit customer measurement.
+ */
+export function houseParts(building) {
+  if (!building?.id || (building.points || []).length < 3) return [];
+  const source = building.geometrySource || "unspecified";
+  const footprintEstimated = building.estimated !== false;
+  const walls = buildingWalls(building);
+  const parts = walls.map((wall) => {
+    const heightMeasured = building.heightVerified === true || building.heightVerifiedWalls?.[wall.index] === true;
+    return {
+      id: `${building.id}:wall:${wall.index}`,
+      part: "wall",
+      buildingId: building.id,
+      wallIndex: wall.index,
+      lengthIn: Math.round(wall.lengthIn * 10) / 10,
+      heightIn: Math.round(wallHeightTotal(building, wall.index) * 10) / 10,
+      thicknessIn: num(building.wallIn, DEFAULT_WALL_IN),
+      estimated: footprintEstimated,
+      heightEstimated: !heightMeasured,
+      geometrySource: source,
+    };
+  });
+  for (const section of buildingRoofSections(building)) {
+    parts.push({
+      id: section.id,
+      part: "roof",
+      buildingId: building.id,
+      section: section.section,
+      pitch: num(building.roofPitch, 0),
+      riseIn: Math.round(section.riseIn * 10) / 10,
+      estimated: building.roofVerified === true ? false : true,
+      geometrySource: source,
+    });
+  }
+  const roofShape = building.roofType || "gable";
+  const roofEstimated = building.roofVerified === true ? false : true;
+  if (buildingRidgeSegment(building)) {
+    parts.push({
+      id: `${building.id}:roof:ridge`,
+      part: "ridge",
+      buildingId: building.id,
+      section: "ridge",
+      pitch: num(building.roofPitch, 0),
+      estimated: roofEstimated,
+      geometrySource: source,
+    });
+  }
+  if (roofShape !== "flat") {
+    const overhangIn = num(building.roofOverhangIn, 12);
+    for (const wall of walls) {
+      const common = {
+        buildingId: building.id,
+        wallIndex: wall.index,
+        overhangIn,
+        estimated: roofEstimated,
+        geometrySource: source,
+      };
+      parts.push({ id: `${building.id}:roof:eave:${wall.index}`, part: "eave", ...common });
+      parts.push({ id: `${building.id}:roof:fascia:${wall.index}`, part: "fascia", ...common });
+      parts.push({ id: `${building.id}:roof:soffit:${wall.index}`, part: "soffit", ...common });
+    }
+  }
+  const trim = normalizeTrim(building.trim);
+  for (const wall of walls) {
+    parts.push({
+      id: `${building.id}:trim:corner:${wall.index}`,
+      part: "trim",
+      member: "corner",
+      buildingId: building.id,
+      wallIndex: wall.index,
+      widthIn: trim.widthIn,
+      color: trim.color,
+      estimated: footprintEstimated,
+      geometrySource: source,
+    });
+  }
+  for (const opening of building.openings || []) {
+    const part = opening.kind === "garage" ? "garage" : opening.kind === "window" ? "window" : "door";
+    parts.push({
+      id: `${building.id}:opening:${opening.id}`,
+      part,
+      buildingId: building.id,
+      openingId: opening.id,
+      wallIndex: opening.wall,
+      widthIn: opening.widthIn,
+      heightIn: opening.heightIn,
+      estimated: opening.verified === true ? false : true,
+      geometrySource: source,
+    });
+    parts.push({
+      id: `${building.id}:trim:casing:${opening.id}`,
+      part: "trim",
+      member: "casing",
+      buildingId: building.id,
+      openingId: opening.id,
+      wallIndex: opening.wall,
+      widthIn: trim.widthIn,
+      color: trim.color,
+      estimated: opening.verified === true ? false : true,
+      geometrySource: source,
+    });
+  }
+  parts.push({
+    id: `${building.id}:section:body`,
+    part: "section",
+    buildingId: building.id,
+    section: building.buildingType || "house",
+    estimated: footprintEstimated,
+    geometrySource: source,
+  });
+  if (building.buildingType === "garage" || (building.openings || []).some((opening) => opening.kind === "garage")) {
+    parts.push({
+      id: `${building.id}:section:garage`,
+      part: "garage",
+      buildingId: building.id,
+      section: "garage",
+      estimated: footprintEstimated,
+      geometrySource: source,
+    });
+  }
+  return parts;
 }

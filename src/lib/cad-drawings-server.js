@@ -2,10 +2,11 @@ import "server-only";
 
 import {
   assertGeometrySize,
-  computeTakeoffs,
   createEmptyGeometry,
   normalizeGeometry,
 } from "./cad-geometry.js";
+import { requireCadTenantId } from "./cad-tenant.js";
+import { resolvePersistedTakeoffs, takeoffInsertPayload } from "./cad-studio-takeoff.js";
 import { supabaseAdmin } from "./supabase-admin.js";
 import { logSupabaseError } from "./supabase-db.js";
 
@@ -35,6 +36,7 @@ function serializeDrawing(row = {}, revision = null, takeoffs = []) {
 }
 
 export async function listCadDrawings(tenantId) {
+  tenantId = requireCadTenantId(tenantId);
   const { data, error } = await supabaseAdmin
     .from("cad_drawings")
     .select(
@@ -54,6 +56,7 @@ export async function listCadDrawings(tenantId) {
 }
 
 export async function getCadDrawing(tenantId, drawingId) {
+  tenantId = requireCadTenantId(tenantId);
   const { data: drawing, error } = await supabaseAdmin
     .from("cad_drawings")
     .select("*")
@@ -73,6 +76,7 @@ export async function getCadDrawing(tenantId, drawingId) {
       .from("cad_revisions")
       .select("*")
       .eq("tenant_id", tenantId)
+      .eq("drawing_id", drawing.id)
       .eq("id", drawing.current_revision_id)
       .maybeSingle();
     if (revError) throw new Error(revError.message);
@@ -85,6 +89,7 @@ export async function getCadDrawing(tenantId, drawingId) {
       .from("cad_takeoffs")
       .select("id, label, qty, unit, waste_pct, source_shape_ids")
       .eq("tenant_id", tenantId)
+      .eq("drawing_id", drawing.id)
       .eq("revision_id", drawing.current_revision_id);
     if (takeoffError) throw new Error(takeoffError.message);
     takeoffRows = data || [];
@@ -94,6 +99,7 @@ export async function getCadDrawing(tenantId, drawingId) {
 }
 
 export async function createCadDrawing(tenantId, userId, body = {}) {
+  tenantId = requireCadTenantId(tenantId);
   const unitSystem = body.unitSystem === "metric" ? "metric" : "imperial";
   const templateKey = String(body.templateKey || "").trim();
   const title = String(body.title || "").trim() || "Untitled plan";
@@ -129,6 +135,7 @@ export async function createCadDrawing(tenantId, userId, body = {}) {
 }
 
 export async function saveCadRevision(tenantId, userId, drawingId, rawGeometry) {
+  tenantId = requireCadTenantId(tenantId);
   const geometry = normalizeGeometry(rawGeometry);
   assertGeometrySize(geometry);
 
@@ -169,19 +176,26 @@ export async function saveCadRevision(tenantId, userId, drawingId, rawGeometry) 
 
   if (revError) throw new Error(revError.message);
 
-  const takeoffs = computeTakeoffs(geometry);
+  const persisted = resolvePersistedTakeoffs(geometry);
+  const { error: clearError } = await supabaseAdmin
+    .from("cad_takeoffs")
+    .delete()
+    .eq("tenant_id", tenantId)
+    .eq("drawing_id", drawingId)
+    .eq("revision_id", revision.id);
+  if (clearError) throw new Error(clearError.message);
+
+  const takeoffs = persisted.rows;
   if (takeoffs.length) {
     const { error: takeoffError } = await supabaseAdmin.from("cad_takeoffs").insert(
-      takeoffs.map((line) => ({
-        tenant_id: tenantId,
-        drawing_id: drawingId,
-        revision_id: revision.id,
-        label: line.label,
-        qty: line.qty,
-        unit: line.unit,
-        waste_pct: Number(line.wastePct || 0),
-        source_shape_ids: line.sourceShapeIds,
-      })),
+      takeoffs.map((line) =>
+        takeoffInsertPayload(line, {
+          source: persisted.source,
+          tenantId,
+          drawingId,
+          revisionId: revision.id,
+        }),
+      ),
     );
     if (takeoffError) throw new Error(takeoffError.message);
   }
@@ -204,6 +218,7 @@ export async function saveCadRevision(tenantId, userId, drawingId, rawGeometry) 
 }
 
 export async function archiveCadDrawing(tenantId, drawingId) {
+  tenantId = requireCadTenantId(tenantId);
   const { data, error } = await supabaseAdmin
     .from("cad_drawings")
     .update({
@@ -220,6 +235,7 @@ export async function archiveCadDrawing(tenantId, drawingId) {
 }
 
 export async function updateCadDrawingMeta(tenantId, drawingId, patch = {}) {
+  tenantId = requireCadTenantId(tenantId);
   const update = { updated_at: new Date().toISOString() };
   if (typeof patch.title === "string") {
     const title = patch.title.trim().slice(0, 160);

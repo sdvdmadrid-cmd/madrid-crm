@@ -4,8 +4,8 @@
  */
 
 import { listShapes, shapePoints, wallPolygon } from "./cad-geometry.js";
-import { buildingRoofTriangles, buildingWallPieces, openingFrame, isBuildingShape, wallSiding } from "./cad-building.js";
-import { OPENING_STYLES, roofMaterial, sidingType } from "./cad-house-materials.js";
+import { buildingRidgeSegment, buildingRoofSections, buildingWallPieces, buildingWalls, isBuildingShape, openingFrame, roofPerimeterHeight, wallHeightTotal, wallSiding } from "./cad-building.js";
+import { OPENING_STYLES, PATTERN_REPEAT, patternSpec, roofMaterial, sidingType } from "./cad-house-materials.js";
 import { deckStairGeometry, isBedShape, isDeckShape } from "./cad-outdoor.js";
 
 const DEFAULT_HEIGHTS = Object.freeze({
@@ -200,7 +200,7 @@ function openingMeshes(shape, opening, k, wallColor) {
     ...extra,
   });
   const glass = (s0, s1, base, height) =>
-    box(s0, s1, -frame.thickness * 0.55, -frame.thickness * 0.45, base, height, GLASS, { roughness: 0.1, metalness: 0.2, opacity: 0.5 });
+    box(s0, s1, -frame.thickness * 0.5, -frame.thickness * 0.5 + 0.75, base, height, GLASS, { roughness: 0.08, metalness: 0.04, opacity: 0.38, glass: true });
   const out = [];
   const t = frame.thickness;
   const depth = Math.max(1.5 * k, t * 0.35);
@@ -360,14 +360,222 @@ function openingMeshes(shape, opening, k, wallColor) {
   return out;
 }
 
-/** Walls (with door/window cut-outs, siding per wall), openings with frames/glass, and the roof for one building. */
+function patternTiles(patternId) {
+  const spec = patternSpec(patternId);
+  if (!spec) return {};
+  return { tileW: spec.tileW * PATTERN_REPEAT.x, tileH: spec.tileH * PATTERN_REPEAT.y };
+}
+
+/** Close each roof triangle into a thin volume so the slope has a top, a soffit side, and an edge. */
+function thickenRoofPositions(positions, thicknessIn = 1.75) {
+  const out = [];
+  for (let i = 0; i + 8 < positions.length; i += 9) {
+    const a = [positions[i], positions[i + 1], positions[i + 2]];
+    const b = [positions[i + 3], positions[i + 4], positions[i + 5]];
+    const c = [positions[i + 6], positions[i + 7], positions[i + 8]];
+    let nx = (b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1]);
+    let ny = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]);
+    let nz = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+    const len = Math.hypot(nx, ny, nz) || 1;
+    nx /= len;
+    ny /= len;
+    nz /= len;
+    if (ny < 0) {
+      nx = -nx;
+      ny = -ny;
+      nz = -nz;
+    }
+    const lift = (p) => [p[0] + nx * thicknessIn, p[1] + ny * thicknessIn, p[2] + nz * thicknessIn];
+    const A = lift(a);
+    const B = lift(b);
+    const C = lift(c);
+    const tri = (p, q, r) => out.push(p[0], p[1], p[2], q[0], q[1], q[2], r[0], r[1], r[2]);
+    tri(A, B, C);
+    tri(a, c, b);
+    const side = (p0, p1, q0, q1) => {
+      tri(p0, p1, q1);
+      tri(p0, q1, q0);
+    };
+    side(a, b, A, B);
+    side(b, c, B, C);
+    side(c, a, C, A);
+  }
+  return out;
+}
+
+function boardPositions(a, b, across, acrossAmt, third, thirdAmt) {
+  const len = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
+  if (len < 1 || acrossAmt < 0.2 || thirdAmt < 0.2) return [];
+  const add = (p, dir, amt) => ({ x: p.x + dir.x * amt, y: p.y + dir.y * amt, z: p.z + dir.z * amt });
+  const a2 = add(a, across, acrossAmt);
+  const b2 = add(b, across, acrossAmt);
+  const a3 = add(a, third, thirdAmt);
+  const b3 = add(b, third, thirdAmt);
+  const a4 = add(a2, third, thirdAmt);
+  const b4 = add(b2, third, thirdAmt);
+  const faces = [
+    [a, b, b2, a2],
+    [a3, a4, b4, b3],
+    [a, a3, b3, b],
+    [a2, b2, b4, a4],
+    [a, a2, a4, a3],
+    [b, b3, b4, b2],
+  ];
+  const out = [];
+  for (const [p, q, r, s] of faces) {
+    out.push(p.x, p.y, p.z, q.x, q.y, q.z, r.x, r.y, r.z, p.x, p.y, p.z, r.x, r.y, r.z, s.x, s.y, s.z);
+  }
+  return out;
+}
+
+function pushBoard(meshes, shape, { part, partId, positions, color, member, openingId = "", roughness = 0.62 }) {
+  if (!positions?.length) return;
+  meshes.push(stampPart({
+    id: `${partId}#${meshes.length}`,
+    kind: "trimesh",
+    positions,
+    color,
+    role: part === "ridge" ? "roof" : "trim",
+    roughness,
+    metalness: 0.03,
+    opacity: 1,
+    heightIn: 8,
+    member,
+  }, shape, { part, partId, member, openingId }));
+}
+
+function architecturalMeshes(shape) {
+  const meshes = [];
+  const trim = shape.trim || {};
+  const fasciaColor = trim.color || "#f4f1ea";
+  const soffitColor = trim.soffitColor || fasciaColor;
+  const fasciaIn = Number(trim.fasciaIn) || 8;
+  const trimW = Number(trim.widthIn) || 4;
+  const oh = Math.max(0, Number(shape.roofOverhangIn) || 0);
+  const walls = buildingWalls(shape);
+  const down = { x: 0, y: -1, z: 0 };
+  if ((shape.roofType || "gable") !== "flat" && oh > 0.5) {
+    for (const wall of walls) {
+      const outward = { x: wall.nx, y: 0, z: wall.ny };
+      const inward = { x: -wall.nx, y: 0, z: -wall.ny };
+      const sample = (t) => {
+        const along = wall.lengthIn * t;
+        const x = wall.x1 + wall.ux * along + wall.nx * oh;
+        const z = wall.y1 + wall.uy * along + wall.ny * oh;
+        return { x, y: roofPerimeterHeight(shape, x, z), z };
+      };
+      const a = sample(0);
+      const mid = sample(0.5);
+      const b = sample(1);
+      const peaked = mid.y > Math.max(a.y, b.y) + 3;
+      const spans = peaked ? [[a, mid], [mid, b]] : [[a, b]];
+      spans.forEach(([p, q], index) => {
+        pushBoard(meshes, shape, {
+          part: "fascia",
+          partId: `${shape.id}:roof:fascia:${wall.index}`,
+          member: "fascia",
+          color: fasciaColor,
+          positions: boardPositions(p, q, inward, 1.5, down, fasciaIn),
+        });
+        pushBoard(meshes, shape, {
+          part: "soffit",
+          partId: `${shape.id}:roof:soffit:${wall.index}`,
+          member: "soffit",
+          color: soffitColor,
+          positions: boardPositions(p, q, inward, peaked ? 6 : oh, down, 1),
+        });
+        const lipA = { x: p.x, y: p.y - fasciaIn, z: p.z };
+        const lipB = { x: q.x, y: q.y - fasciaIn, z: q.z };
+        pushBoard(meshes, shape, {
+          part: "eave",
+          partId: `${shape.id}:roof:eave:${wall.index}`,
+          member: "eave",
+          color: fasciaColor,
+          positions: boardPositions(lipA, lipB, inward, 1.25, down, 1.25),
+        });
+      });
+    }
+  }
+  const ridge = buildingRidgeSegment(shape);
+  if (ridge && oh >= 0) {
+    const side = Math.abs(ridge[1].x - ridge[0].x) >= Math.abs(ridge[1].z - ridge[0].z) ? { x: 0, y: 0, z: 1 } : { x: 1, y: 0, z: 0 };
+    const a = { x: ridge[0].x - side.x * 3, y: ridge[0].y + 1.2, z: ridge[0].z - side.z * 3 };
+    const b = { x: ridge[1].x - side.x * 3, y: ridge[1].y + 1.2, z: ridge[1].z - side.z * 3 };
+    pushBoard(meshes, shape, {
+      part: "ridge",
+      partId: `${shape.id}:roof:ridge`,
+      member: "ridge",
+      color: shape.roofColor || "#4a4b4f",
+      roughness: 0.85,
+      positions: boardPositions(a, b, side, 6, down, 3),
+    });
+  }
+  for (const wall of walls) {
+    const prev = walls[(wall.index + walls.length - 1) % walls.length];
+    let bx = wall.nx + prev.nx;
+    let bz = wall.ny + prev.ny;
+    const bl = Math.hypot(bx, bz) || 1;
+    bx /= bl;
+    bz /= bl;
+    const height = wallHeightTotal(shape, wall.index);
+    const origin = { x: wall.x1 + bx * 0.6, y: height, z: wall.y1 + bz * 0.6 };
+    const foot = { x: origin.x, y: 0, z: origin.z };
+    pushBoard(meshes, shape, {
+      part: "trim",
+      partId: `${shape.id}:trim:corner:${wall.index}`,
+      member: "corner",
+      color: fasciaColor,
+      positions: boardPositions(origin, foot, { x: wall.ux, y: 0, z: wall.uy }, trimW, { x: bx, y: 0, z: bz }, trimW),
+    });
+  }
+  for (const opening of shape.openings || []) {
+    const frame = openingFrame(shape, opening);
+    if (!frame) continue;
+    const n = { x: frame.n.x, y: 0, z: frame.n.y };
+    const u = { x: frame.u.x, y: 0, z: frame.u.y };
+    const sill = Number(opening.sillIn) || 0;
+    const head = sill + (Number(opening.heightIn) || 80);
+    const jamb = (point, side) => boardPositions(
+      { x: point.x, y: head, z: point.y },
+      { x: point.x, y: sill, z: point.y },
+      { x: side * u.x, y: 0, z: side * u.z },
+      trimW,
+      n,
+      1.25,
+    );
+    const header = boardPositions(
+      { x: frame.p1.x, y: head, z: frame.p1.y },
+      { x: frame.p2.x, y: head, z: frame.p2.y },
+      { x: 0, y: 1, z: 0 },
+      trimW,
+      n,
+      1.25,
+    );
+    pushBoard(meshes, shape, { part: "trim", partId: `${shape.id}:trim:casing:${opening.id}`, member: "casing", openingId: opening.id, color: fasciaColor, positions: jamb(frame.p1, -1) });
+    pushBoard(meshes, shape, { part: "trim", partId: `${shape.id}:trim:casing:${opening.id}`, member: "casing", openingId: opening.id, color: fasciaColor, positions: jamb(frame.p2, 1) });
+    pushBoard(meshes, shape, { part: "trim", partId: `${shape.id}:trim:casing:${opening.id}`, member: "casing", openingId: opening.id, color: fasciaColor, positions: header });
+  }
+  return meshes;
+}
+
+function stampPart(mesh, shape, extra = {}) {
+  return {
+    ...mesh,
+    shapeId: shape.id,
+    buildingId: shape.id,
+    estimated: shape.estimated !== false,
+    geometrySource: shape.geometrySource || "unspecified",
+    ...extra,
+  };
+}
+
 function buildingMeshes(shape, k = 1, site = null) {
   const meshes = [];
   const photo = Boolean(shape.photoTextured || site?.imageUrl);
   buildingWallPieces(shape, k).forEach((piece, index) => {
     const finish = wallSiding(shape, piece.wall);
     const spec = sidingType(finish.type);
-    meshes.push({
+    meshes.push(stampPart({
       id: `${shape.id}#wp${index}`,
       kind: "prism",
       points: piece.points,
@@ -375,6 +583,7 @@ function buildingMeshes(shape, k = 1, site = null) {
       heightIn: piece.heightIn,
       color: finish.color,
       pattern: photo ? "" : spec.pattern,
+      ...patternTiles(photo ? "" : spec.pattern),
       label: shape.label,
       role: "building",
       roughness: spec.roughness,
@@ -383,52 +592,46 @@ function buildingMeshes(shape, k = 1, site = null) {
       mapScale: 48,
       photoRole: photo ? "wall" : "",
       wallIndex: piece.wall,
-    });
+    }, shape, {
+      part: "wall",
+      partId: `${shape.id}:wall:${piece.wall}`,
+    }));
   });
   const firstFinish = wallSiding(shape, 0);
   for (const opening of shape.openings || []) {
-    meshes.push(...openingMeshes(shape, opening, k, wallSiding(shape, opening.wall).color || firstFinish.color));
-  }
-  const wallH = Number(shape.wallHeightIn) || DEFAULT_HEIGHTS.building;
-  if (photo) {
-    // Flat photo-draped roof: aerial pixels sit exactly on the footprint (no gable warp).
-    const foot = (shape.points || []).map((p) => ({ x: Number(p.x), y: Number(p.y) }));
-    if (foot.length >= 3) {
-      meshes.push({
-        id: `${shape.id}#roof`,
-        kind: "prism",
-        points: foot,
-        baseIn: wallH - 3,
-        heightIn: 3,
-        color: shape.roofColor || "#6b7280",
-        pattern: "",
-        label: `${shape.label} (techo)`,
-        role: "roof",
-        roughness: 0.92,
-        metalness: 0.04,
-        opacity: 1,
-        photoRole: "roof-flat",
-      });
-    }
-  } else {
-    const tris = buildingRoofTriangles(shape, k);
-    if (tris.length) {
-      const roof = roofMaterial(shape.roofMaterial);
-      meshes.push({
-        id: `${shape.id}#roof`,
-        kind: "trimesh",
-        positions: tris.flatMap((v) => [v.x, v.y, v.z]),
-        color: shape.roofColor || roof.defaultColor,
-        pattern: roof.pattern,
-        label: `${shape.label} (techo)`,
-        role: "roof",
-        heightIn: Math.max(...tris.map((v) => v.y)),
-        roughness: roof.roughness,
-        metalness: roof.metalness,
-        opacity: 1,
-      });
+    const part = opening.kind === "garage" ? "garage" : opening.kind === "window" ? "window" : "door";
+    for (const mesh of openingMeshes(shape, opening, k, wallSiding(shape, opening.wall).color || firstFinish.color)) {
+      meshes.push(stampPart(mesh, shape, {
+        part,
+        partId: `${shape.id}:opening:${opening.id}`,
+        openingId: opening.id,
+      }));
     }
   }
+  const roof = roofMaterial(shape.roofMaterial);
+  for (const section of buildingRoofSections(shape, k)) {
+    if (!section.triangles.length) continue;
+    const flat = section.triangles.flatMap((vertex) => [vertex.x, vertex.y, vertex.z]);
+    meshes.push(stampPart({
+      id: section.id,
+      kind: "trimesh",
+      positions: thickenRoofPositions(flat),
+      color: shape.roofColor || roof.defaultColor,
+      pattern: roof.pattern,
+      ...patternTiles(roof.pattern),
+      label: `${shape.label} (${section.section})`,
+      role: "roof",
+      heightIn: Math.max(...section.triangles.map((vertex) => vertex.y)),
+      roughness: roof.roughness,
+      metalness: roof.metalness,
+      opacity: 1,
+      photoRole: "",
+    }, shape, {
+      part: "roof",
+      partId: section.id,
+    }));
+  }
+  meshes.push(...architecturalMeshes(shape));
   // Footprint silhouette for facade placement helpers in the 3D view.
   meshes.push({
     id: `${shape.id}#footprint`,
@@ -553,6 +756,7 @@ export function buildExtrusionMeshes(geometry = {}) {
     if (isBedShape(shape)) {
       meshes.push({
         id: shape.id,
+        shapeId: shape.id,
         kind: "prism",
         points: shapePoints(shape).map((p) => ({ x: Number(p.x), y: Number(p.y) })),
         baseIn: 0,
@@ -571,6 +775,7 @@ export function buildExtrusionMeshes(geometry = {}) {
       const mat = materialProps(shape);
       meshes.push({
         id: shape.id,
+        shapeId: shape.id,
         kind: "cylinder",
         cx: Number(shape.x || 0),
         cy: Number(shape.y || 0),
@@ -586,6 +791,7 @@ export function buildExtrusionMeshes(geometry = {}) {
     const mat = materialProps(shape);
     meshes.push({
       id: shape.id,
+      shapeId: shape.id,
       kind: "prism",
       points,
       heightIn: roleHeight(shape),
