@@ -6,88 +6,59 @@ import { shapePoints, listShapes } from "@/lib/cad-geometry";
 import { isBuildingShape } from "@/lib/cad-building";
 import { isBedShape, isDeckShape } from "@/lib/cad-outdoor";
 import { planPolygonToEnu, planToEnuMeters, INCH_TO_M } from "@/lib/cad-plan-to-enu";
-import { apiFetch } from "@/lib/client-auth";
 import styles from "./studio/studio.module.css";
 
 /**
- * 3D view:
- * 1) Preferred — Google Photorealistic 3D Tiles (real house) + CAD landscape overlay.
- * 2) Fallback — extruded massing from the 2D plan.
+ * 3D view. With a real address this is Google's photorealistic scan of the house,
+ * mounted once per location so drawing edits do not restart the neighborhood.
+ * Without an address it falls back to an extruded plan on the aerial photo.
  */
 export default function CadView3D({ geometry }) {
   const canvasHostRef = useRef(null);
-  const [banner, setBanner] = useState("Cargando vista 3D…");
+  const geometryRef = useRef(geometry);
+  geometryRef.current = geometry;
+  const [banner, setBanner] = useState("Cargando la casa…");
+  const site = geometry?.site;
+  const siteKey = site?.lat && site?.lng ? `${Number(site.lat).toFixed(5)},${Number(site.lng).toFixed(5)}` : "";
 
   useEffect(() => {
     const host = canvasHostRef.current;
     if (!host) return undefined;
     let disposed = false;
-    let renderer = null;
-    let controls = null;
-    let resizeObserver = null;
-    let animationId = 0;
-    let tilesRenderer = null;
-
-    const site = geometry?.site || null;
 
     (async () => {
       try {
         const THREE = await import("three");
         if (disposed) return;
-
-        let tilesOk = false;
-        let tilesMessage = "";
-        let clientToken = "";
-        if (site?.lat && site?.lng) {
+        let ctx = null;
+        if (siteKey && geometryRef.current?.site?.lat) {
           try {
-            const res = await apiFetch("/api/cad/site/tiles3d?status=1", { timeoutMs: 15000 });
-            const body = await res.json().catch(() => null);
-            tilesOk = Boolean(body?.data?.ok);
-            tilesMessage = body?.data?.message || "";
-            clientToken = String(body?.data?.clientToken || "").trim();
-            if (tilesOk && !clientToken) {
-              tilesOk = false;
-              tilesMessage = "Map Tiles OK pero falta la llave para el navegador";
-            }
-          } catch (error) {
-            tilesOk = false;
-            tilesMessage = error.message || "No se pudo verificar Map Tiles API";
-          }
-        } else {
-          tilesMessage = "Importa un sitio con dirección para ver la casa real en 3D";
-        }
-
-        if (disposed) return;
-
-        if (tilesOk) {
-          setBanner("Cargando casa real de Google (3D Tiles)…");
-          try {
-            const ctx = await runGoogleTilesScene(THREE, host, geometry, site, clientToken, {
+            ctx = await runGoogleTilesScene(THREE, host, geometryRef, geometryRef.current.site, {
               isDisposed: () => disposed,
               setBanner,
             });
-            renderer = ctx.renderer;
-            controls = ctx.controls;
-            resizeObserver = ctx.resizeObserver;
-            animationId = ctx.animationId;
-            tilesRenderer = ctx.tiles;
-            host.__cad3dStop = ctx.stop;
-            setBanner("3D Google · conectando Photorealistic Tiles…");
-            return;
           } catch (error) {
-            console.error("[cad-3d] google tiles failed", error);
+            console.error("[cad-3d] tiles", error);
             window.__cad3dLastError = String(error?.message || error);
-            setBanner(`3D Google falló: ${error.message || "error"}. Usando vista simplificada.`);
+            setBanner(`No se pudo abrir la casa real: ${error.message || "error"}`);
           }
-        } else {
-          setBanner(`3D simplificado · ${tilesMessage}`);
         }
-
-        const ctx = await runMassingScene(THREE, host, geometry, { isDisposed: () => disposed });
-        renderer = ctx.renderer;
-        controls = ctx.controls;
-        resizeObserver = ctx.resizeObserver;
-        animationId = ctx.animationId;
+        if (disposed) {
+          ctx?.stop?.();
+          return;
+        }
+        if (!ctx) {
+          setBanner(
+            geometryRef.current?.site?.imageUrl
+              ? "3D · foto del terreno y la casa · arrastra para girar"
+              : "3D del diseño · arrastra para girar",
+          );
+          ctx = await runMassingScene(THREE, host, geometryRef.current, { isDisposed: () => disposed });
+        }
+        if (disposed) {
+          ctx?.stop?.();
+          return;
+        }
         host.__cad3dStop = ctx.stop;
       } catch (error) {
         console.error("[cad-3d] fatal", error);
@@ -104,30 +75,16 @@ export default function CadView3D({ geometry }) {
         /* ignore */
       }
       delete host.__cad3dStop;
-      cancelAnimationFrame(animationId);
-      resizeObserver?.disconnect();
-      if (tilesRenderer) {
-        try {
-          tilesRenderer.dispose?.();
-        } catch {
-          /* ignore */
-        }
-      }
-      if (renderer && controls) {
-        renderer.domElement.removeEventListener("pointerdown", controls.onPointerDown);
-        renderer.domElement.removeEventListener("pointerup", controls.onPointerUp);
-        renderer.domElement.removeEventListener("pointermove", controls.onPointerMove);
-        renderer.domElement.removeEventListener("wheel", controls.onWheel);
-      }
-      if (renderer) {
-        try {
-          renderer.dispose();
-        } catch {
-          /* ignore */
-        }
-      }
+      delete host.__cad3dSetOverlay;
       host.innerHTML = "";
     };
+    // A located property keeps the same scan while the drawing changes.
+    // A drawing with no address still rebuilds the simple massing.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [siteKey, siteKey ? 0 : geometry]);
+
+  useEffect(() => {
+    canvasHostRef.current?.__cad3dSetOverlay?.();
   }, [geometry]);
 
   return (
@@ -152,6 +109,22 @@ export default function CadView3D({ geometry }) {
         {banner}
       </div>
       <div ref={canvasHostRef} style={{ position: "absolute", inset: 0 }} />
+      {siteKey ? (
+        <div
+          style={{
+            position: "absolute",
+            right: 10,
+            bottom: 8,
+            zIndex: 3,
+            color: "#e2e8f0",
+            fontSize: 11,
+            textShadow: "0 1px 2px rgba(0,0,0,0.8)",
+            pointerEvents: "none",
+          }}
+        >
+          3D © Google
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -227,40 +200,56 @@ function buildLandscapeEnuGroup(THREE, geometry, site) {
   return group;
 }
 
-async function runGoogleTilesScene(THREE, host, geometry, site, apiToken, { isDisposed, setBanner }) {
+async function runGoogleTilesScene(THREE, host, geometryRef, site, { isDisposed, setBanner }) {
+  const { apiFetch } = await import("@/lib/client-auth");
+  setBanner?.("Cargando la casa real…");
+  let apiToken = "";
+  try {
+    const res = await apiFetch("/api/cad/site/tiles3d?fast=1", { timeoutMs: 5000 });
+    const body = await res.json();
+    apiToken = String(body?.data?.clientToken || "");
+    if (!body?.data?.ok || !apiToken) {
+      setBanner?.(body?.data?.message || "La casa real de Google no está activa");
+      return null;
+    }
+  } catch (error) {
+    setBanner?.("No pude conectar el 3D de Google");
+    window.__cad3dLastError = String(error?.message || error);
+    return null;
+  }
+  if (isDisposed()) return null;
+
   const { TilesRenderer } = await import("3d-tiles-renderer/three");
   const plugins = await import("3d-tiles-renderer/three/plugins");
   const { GoogleCloudAuthPlugin, ReorientationPlugin, TileCompressionPlugin, TilesFadePlugin, GLTFExtensionsPlugin } = plugins;
   const { DRACOLoader } = await import("three/examples/jsm/loaders/DRACOLoader.js");
   const { OrbitControls } = await import("three/examples/jsm/controls/OrbitControls.js");
 
-  if (isDisposed()) throw new Error("disposed");
+  if (isDisposed()) return null;
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x87a0b8);
 
-  // Near plane low enough for walking up to the facade; far plane for the neighborhood.
-  const camera = new THREE.PerspectiveCamera(60, 1, 0.35, 1600000);
-  camera.position.set(55, 35, 55);
+  // Start above a typical suburb so the first frame already shows the block.
+  // A guessed street-level camera falls inside the earth and only the underside shows.
+  const camera = new THREE.PerspectiveCamera(50, 1, 0.25, 80000);
+  camera.position.set(48, 420, 48);
 
-  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: "high-performance" });
   renderer.setClearColor(0x87a0b8, 1);
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
   renderer.setSize(host.clientWidth || 800, host.clientHeight || 600);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   host.innerHTML = "";
   host.appendChild(renderer.domElement);
 
-  scene.add(new THREE.AmbientLight(0xffffff, 1.1));
-  const sun = new THREE.DirectionalLight(0xfff1d6, 1.35);
+  scene.add(new THREE.AmbientLight(0xffffff, 1.15));
+  const sun = new THREE.DirectionalLight(0xfff1d6, 0.85);
   sun.position.set(200, 400, 120);
   scene.add(sun);
 
   const lat = (Number(site.lat) * Math.PI) / 180;
   const lon = (Number(site.lng) * Math.PI) / 180;
-  // Ellipsoid height of ground (m). Midwestern suburbs are often ~200–300 m; site may carry alt.
-  const siteAltM = Number(site.alt ?? site.elevation ?? site.heightM);
-  const ellipsoHeight = Number.isFinite(siteAltM) ? siteAltM : 240;
 
   // Embedded GLB JPEGs are exposed as blob: URLs. In this browser fetch(blob:) always fails, so
   // Three's ImageBitmapLoader (used by GLTFLoader) never attaches textures → solid white meshes.
@@ -275,7 +264,7 @@ async function runGoogleTilesScene(THREE, host, geometry, site, apiToken, { isDi
 
   const tiles = new TilesRenderer();
   tiles.fetchOptions = { mode: "cors" };
-  tiles.registerPlugin(new GoogleCloudAuthPlugin({ apiToken, autoRefreshToken: true }));
+  tiles.registerPlugin(new GoogleCloudAuthPlugin({ apiToken, autoRefreshToken: true, useRecommendedSettings: false }));
   tiles.registerPlugin(new TileCompressionPlugin());
   tiles.registerPlugin(new TilesFadePlugin());
   tiles.registerPlugin(
@@ -285,26 +274,51 @@ async function runGoogleTilesScene(THREE, host, geometry, site, apiToken, { isDi
       ),
     }),
   );
-  // Put the origin on the terrain, not the bare ellipsoid (avoids camera sitting under the mesh).
-  tiles.registerPlugin(new ReorientationPlugin({ lat, lon, height: ellipsoHeight }));
-  tiles.errorTarget = 6;
+  // height 0 keeps the origin on the ellipsoid. The mesh sits at real terrain height;
+  // the camera is placed on it after a raycast, never at a guessed elevation.
+  tiles.registerPlugin(new ReorientationPlugin({ lat, lon, height: 0 }));
+  // Coarse enough for a first complete house, then tightened once the camera is on the property.
+  tiles.errorTarget = 24;
+  // Keep the coarse house on screen while finer tiles arrive, so the mesh does not open holes.
+  tiles.displayActiveTiles = true;
+  tiles.parseQueue.maxJobs = 8;
   tiles.setCamera(camera);
   tiles.setResolutionFromRenderer(camera, renderer);
   scene.add(tiles.group);
 
-  const landscape = buildLandscapeEnuGroup(THREE, geometry, site);
+  const landscape = new THREE.Group();
   scene.add(landscape);
+  const clearGroup = (group) => {
+    for (const child of [...group.children]) {
+      group.remove(child);
+      child.traverse((obj) => {
+        obj.geometry?.dispose?.();
+        const materials = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const material of materials) material?.dispose?.();
+      });
+    }
+  };
+  const rebuildOverlay = () => {
+    const y = landscape.position.y;
+    clearGroup(landscape);
+    const next = buildLandscapeEnuGroup(THREE, geometryRef.current, site);
+    while (next.children.length) landscape.add(next.children[0]);
+    landscape.position.y = y;
+  };
+  rebuildOverlay();
+  host.__cad3dSetOverlay = () => {
+    if (isDisposed()) return;
+    rebuildOverlay();
+  };
 
   const controls = new OrbitControls(camera, renderer.domElement);
-  controls.target.set(0, 4, 0);
-  // Allow walking up to the facade (~2 m) and street-level pitch.
-  controls.minDistance = 2;
-  controls.maxDistance = 8000;
-  controls.minPolarAngle = 0.05;
-  controls.maxPolarAngle = Math.PI * 0.495;
+  controls.target.set(0, 80, 0);
+  controls.minDistance = 55;
+  controls.maxDistance = 2500;
+  controls.minPolarAngle = 0.12;
+  controls.maxPolarAngle = 0.85;
   controls.enableDamping = true;
   controls.dampingFactor = 0.08;
-  camera.position.set(45, 28, 45);
   controls.update();
 
   const loadErrors = [];
@@ -323,26 +337,44 @@ async function runGoogleTilesScene(THREE, host, geometry, site, apiToken, { isDi
   const down = new THREE.Vector3(0, -1, 0);
   const from = new THREE.Vector3();
   let framed = false;
+  let framedAt = 0;
   let groundY = 0;
 
-  const frameAboveGround = (y, { close = false } = {}) => {
+  const frameAboveGround = (y) => {
     groundY = y;
-    const eye = close ? 18 : 42;
-    const height = close ? 12 : 26;
-    controls.target.set(0, y + 2.5, 0);
-    camera.position.set(eye, y + height, eye);
+    // High oblique. A street-level camera asks for every tile to the horizon
+    // and the block stays a blur of floating pieces until they all arrive.
+    controls.target.set(0, y + 2, 0);
+    camera.position.set(46, y + 72, 46);
     controls.update();
     framed = true;
-    landscape.position.y = y;
+    framedAt = frames;
+    landscape.position.y = y + 0.08;
+    tiles.errorTarget = 4.5;
   };
 
-  const tryFrameFromRaycast = (close = false) => {
-    if ((tiles.visibleTiles?.size || 0) < 2) return false;
-    from.set(0, 4000, 0);
-    raycaster.set(from, down);
-    const hits = raycaster.intersectObject(tiles.group, true);
-    if (!hits.length) return false;
-    frameAboveGround(hits[0].point.y, { close });
+  const tryFrameFromRaycast = () => {
+    if ((tiles.visibleTiles?.size || 0) < 4) return false;
+    const samples = [];
+    for (const [x, z] of [
+      [0, 0],
+      [8, 0],
+      [-8, 0],
+      [0, 8],
+      [0, -8],
+      [14, 10],
+      [-14, 10],
+    ]) {
+      from.set(x, 2500, z);
+      raycaster.set(from, down);
+      const hits = raycaster.intersectObject(tiles.group, true);
+      // Hits far below the ellipsoid are the underside of a coarse tile, not the ground.
+      const y = hits[0]?.point?.y;
+      if (Number.isFinite(y) && y > -30 && y < 900) samples.push(y);
+    }
+    if (samples.length < 3) return false;
+    samples.sort((a, b) => a - b);
+    frameAboveGround(samples[Math.floor(samples.length / 2)]);
     return true;
   };
 
@@ -358,10 +390,9 @@ async function runGoogleTilesScene(THREE, host, geometry, site, apiToken, { isDi
     const hit = hits[0].point;
     controls.target.copy(hit);
     const offset = camera.position.clone().sub(controls.target);
-    const dist = Math.max(3.5, Math.min(28, offset.length() * 0.35));
+    const dist = Math.max(60, Math.min(180, offset.length() * 0.62));
     offset.setLength(dist);
-    // Prefer a slightly street-level look when zooming in.
-    if (offset.y < dist * 0.25) offset.y = dist * 0.35;
+    if (offset.y < 48) offset.y = 48;
     camera.position.copy(controls.target).add(offset);
     controls.update();
     return true;
@@ -369,17 +400,10 @@ async function runGoogleTilesScene(THREE, host, geometry, site, apiToken, { isDi
 
   const onDblClick = (event) => {
     if (zoomToPointer(event.clientX, event.clientY)) {
-      setBanner?.("3D Google · cerca de la casa · rueda para acercar más · doble clic en otro punto");
+      setBanner?.("Casa real · más cerca · rueda para afinar · doble clic en otro punto");
     }
   };
   renderer.domElement.addEventListener("dblclick", onDblClick);
-
-  tiles.addEventListener("load-tile-set", () => {
-    setTimeout(() => {
-      // Start close on the property, not the whole neighborhood.
-      frameAboveGround(0, { close: true });
-    }, 80);
-  });
 
   const resize = () => {
     const w = host.clientWidth || 800;
@@ -396,7 +420,7 @@ async function runGoogleTilesScene(THREE, host, geometry, site, apiToken, { isDi
   let animationId = 0;
   let frames = 0;
   let sawVisible = false;
-  let refinedFrame = false;
+  let announcedSharp = false;
   const tick = () => {
     if (isDisposed()) return;
     animationId = requestAnimationFrame(tick);
@@ -416,13 +440,12 @@ async function runGoogleTilesScene(THREE, host, geometry, site, apiToken, { isDi
     const parsing = tiles.stats?.parsing || 0;
     const draws = renderer.info?.render?.calls || 0;
     const camDist = camera.position.distanceTo(controls.target);
-    // Closer camera → demand finer tiles (lower geometric error target).
-    tiles.errorTarget = camDist < 20 ? 2 : camDist < 60 ? 4 : camDist < 150 ? 6 : 10;
 
-    if (!refinedFrame && frames % 45 === 0 && tryFrameFromRaycast(true)) {
-      refinedFrame = true;
+    if (!framed && frames % 8 === 0) tryFrameFromRaycast();
+    if (framed) {
+      const desired = camDist < 45 ? 3 : camDist < 200 ? 4.5 : 8;
+      if (Math.abs(tiles.errorTarget - desired) > 0.3) tiles.errorTarget = desired;
     }
-    if (!framed && frames === 60) frameAboveGround(0, { close: true });
 
     if (frames % 60 === 0 || !window.__cad3dDebug) {
       let meshes = 0;
@@ -447,9 +470,8 @@ async function runGoogleTilesScene(THREE, host, geometry, site, apiToken, { isDi
       window.__cad3dDebug = {
         frames,
         framed,
-        refinedFrame,
+        errorTarget: tiles.errorTarget,
         groundY: Math.round(groundY * 10) / 10,
-        ellipsoHeight,
         visible,
         downloading,
         parsing,
@@ -467,14 +489,21 @@ async function runGoogleTilesScene(THREE, host, geometry, site, apiToken, { isDi
       window.__cad3d = { tiles, camera, controls, scene, renderer };
     }
 
-    if (!sawVisible && visible > 0 && draws > 0) {
+    if (!sawVisible && framed && draws > 0) {
       sawVisible = true;
-      setBanner?.("3D Google · casa real · rueda acerca · doble clic acerca al punto · Street View en la barra");
-    } else if (!sawVisible && frames === 360) {
+      setBanner?.("Afinando la casa… se pone más nítida sola");
+    } else if (
+      sawVisible &&
+      !announcedSharp &&
+      framed &&
+      frames - framedAt > 40 &&
+      (downloading + parsing < 3 || frames - framedAt > 180)
+    ) {
+      announcedSharp = true;
+      setBanner?.("Casa real · arrastra para girar · doble clic para acercarte");
+    } else if (!sawVisible && frames === 420) {
       setBanner?.(
-        `3D Google: visibles ${visible} draws ${draws}${
-          loadErrors[0] ? ` · ${loadErrors[0]}` : " · sin mallas aún"
-        }`,
+        `La casa real no terminó de llegar${loadErrors[0] ? ` · ${loadErrors[0]}` : ""}`,
       );
     }
 
@@ -514,7 +543,8 @@ async function runGoogleTilesScene(THREE, host, geometry, site, apiToken, { isDi
 
 async function runMassingScene(THREE, host, geometry, { isDisposed }) {
   const meshes = buildExtrusionMeshes(geometry);
-  const bounds = sceneBoundsFromMeshes(meshes);
+  const focus = meshes.filter((mesh) => mesh.kind !== "ground-photo" && mesh.kind !== "meta");
+  const bounds = sceneBoundsFromMeshes(focus.length ? focus : meshes);
   const span = Math.max(48, bounds.span);
 
   const scene = new THREE.Scene();
@@ -523,8 +553,8 @@ async function runMassingScene(THREE, host, geometry, { isDisposed }) {
   camera.position.set(bounds.cx + span * 1.35, span * 1.05, bounds.cy + span * 1.35);
   camera.lookAt(bounds.cx, 0, bounds.cy);
 
-  const renderer = new THREE.WebGLRenderer({ antialias: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance" });
+  renderer.setPixelRatio(1);
   renderer.setSize(host.clientWidth || 800, host.clientHeight || 600);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   host.innerHTML = "";
@@ -535,17 +565,36 @@ async function runMassingScene(THREE, host, geometry, { isDisposed }) {
   sun.position.set(span, span * 1.4, span * 0.4);
   scene.add(sun);
 
-  const ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(span * 2.4, span * 2.4),
-    new THREE.MeshStandardMaterial({ color: "#3b5236", roughness: 1 }),
-  );
-  ground.rotation.x = -Math.PI / 2;
-  ground.position.set(bounds.cx, -0.5, bounds.cy);
-  scene.add(ground);
+  const hasPhoto = meshes.some((mesh) => mesh.kind === "ground-photo" && mesh.imageUrl);
+  if (!hasPhoto) {
+    const ground = new THREE.Mesh(
+      new THREE.PlaneGeometry(span * 2.4, span * 2.4),
+      new THREE.MeshStandardMaterial({ color: "#3b5236", roughness: 1 }),
+    );
+    ground.rotation.x = -Math.PI / 2;
+    ground.position.set(bounds.cx, -0.5, bounds.cy);
+    scene.add(ground);
+  }
 
   const group = new THREE.Group();
   for (const mesh of meshes) {
-    if (mesh.kind === "ground-photo" || mesh.kind === "meta") continue;
+    if (mesh.kind === "meta") continue;
+    if (mesh.kind === "ground-photo" && mesh.imageUrl) {
+      const tex = new THREE.TextureLoader().load(mesh.imageUrl);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      const plane = new THREE.Mesh(
+        new THREE.PlaneGeometry(Math.max(1, mesh.widthIn), Math.max(1, mesh.heightIn)),
+        new THREE.MeshBasicMaterial({ map: tex }),
+      );
+      // Shape extrusions use (planX, -planY) then rotateX(-90), so world z = plan y.
+      // Flip local Y so the north edge of the photo stays north.
+      plane.scale.y = -1;
+      plane.rotation.x = -Math.PI / 2;
+      plane.position.set(mesh.x + mesh.widthIn / 2, -0.6, mesh.y + mesh.heightIn / 2);
+      group.add(plane);
+      continue;
+    }
+    if (mesh.kind === "ground-photo") continue;
     if (mesh.kind === "trimesh") {
       const geo = new THREE.BufferGeometry();
       geo.setAttribute("position", new THREE.Float32BufferAttribute(mesh.positions, 3));
@@ -647,6 +696,14 @@ async function runMassingScene(THREE, host, geometry, { isDisposed }) {
     renderer.domElement.removeEventListener("pointerup", onPointerUp);
     renderer.domElement.removeEventListener("pointermove", onPointerMove);
     renderer.domElement.removeEventListener("wheel", onWheel);
+    scene.traverse((obj) => {
+      obj.geometry?.dispose?.();
+      const materials = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const material of materials) {
+        material?.map?.dispose?.();
+        material?.dispose?.();
+      }
+    });
     renderer.dispose();
     host.innerHTML = "";
   };

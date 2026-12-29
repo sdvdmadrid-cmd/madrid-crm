@@ -2,6 +2,8 @@ import { pdfResponse } from "@/lib/document-pdf-core";
 import { buildPayStubPdfBuffer, pdfFilenameForPayStub } from "@/lib/payroll-stub-pdf";
 import { loadPayStubContext } from "@/lib/payroll-stub-service";
 import {
+  canRead,
+  forbiddenResponse,
   getAuthenticatedTenantContext,
   getSubscriptionBlockedResponse,
   unauthenticatedResponse,
@@ -17,6 +19,7 @@ export async function GET(request, { params }) {
     if (subscriptionBlocked) return subscriptionBlocked;
     const { authenticated, tenantDbId, role  } = context;
         if (!authenticated) return unauthenticatedResponse();
+    if (!canRead(role)) return forbiddenResponse();
 
     const { id: runId, itemId } = await params;
     const ctx = await loadPayStubContext({ tenantDbId, role, runId, itemId });

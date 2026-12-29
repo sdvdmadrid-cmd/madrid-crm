@@ -563,8 +563,18 @@ export default function EstimatesPageClient({ initialList = null }) {
           currentStatus: estimate.status || "draft",
         }),
       });
-      await getJsonOrThrow(response, "Unable to send estimate.");
-      setStatusMessage(`Estimate sent to ${estimate.clientEmail}`);
+      const payload = await getJsonOrThrow(response, "Unable to send estimate.");
+      const delivery = payload?.data?.delivery || payload?.delivery || {};
+      const emailDelivery = delivery.email || {};
+      if (emailDelivery.attempted && !emailDelivery.sent) {
+        setStatusMessage(
+          `Estimate marked sent, but email failed${
+            emailDelivery.error ? `: ${emailDelivery.error}` : ""
+          }. Retry from this list or open the estimate.`,
+        );
+      } else {
+        setStatusMessage(`Estimate sent to ${estimate.clientEmail}`);
+      }
       await loadEstimates();
     } catch (error) {
       setStatusMessage(error.message || "Failed to send estimate.");

@@ -1,4 +1,5 @@
 ﻿import { getCompanyProfileByTenant } from "@/lib/company-profile-store";
+import { escapeHtml, escapeUrl } from "@/lib/html-text";
 import { normalizeRecipients, sendEmail } from "@/lib/email";
 import { buildInvoicePaymentInstructions } from "@/lib/invoice-client-payment-instructions";
 import {
@@ -17,6 +18,7 @@ import {
 } from "@/lib/stripe-payments";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { logSupabaseError } from "@/lib/supabase-db";
+import { enforceSameOriginForMutation } from "@/lib/request-security";
 import {
   canManageSensitive,
   forbiddenResponse,
@@ -26,8 +28,26 @@ import {
 } from "@/lib/tenant";
 
 const INVOICES = "invoices";
+const CHECKOUT_LINK_TIMEOUT_MS = 8_000;
 
 export const runtime = "nodejs";
+
+async function createCheckoutLinkWithTimeout(work, timeoutMs = CHECKOUT_LINK_TIMEOUT_MS) {
+  let timer;
+  try {
+    return await Promise.race([
+      work(),
+      new Promise((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error(`Checkout link timed out after ${timeoutMs}ms`)),
+          timeoutMs,
+        );
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
 
 function buildInvoiceEmailTemplate({
   companyName,
@@ -42,28 +62,35 @@ function buildInvoiceEmailTemplate({
   paymentTextBlock = "",
   paymentHtmlBlock = "",
 }) {
-  const safeCompany = companyName || "FieldBase";
-  const safeClient = clientName || "Client";
-  const safeInvoice = invoiceNumber || "Invoice";
-  const safeTitle = invoiceTitle || "Service invoice";
-  const safeAmount = Number(amount || 0).toFixed(2);
-  const safeDueDate = dueDate || "Not specified";
-  const safeCheckoutUrl = String(checkoutUrl || "").trim();
+  const plainCompany = companyName || "FieldBase";
+  const plainClient = clientName || "Client";
+  const plainInvoice = invoiceNumber || "Invoice";
+  const plainTitle = invoiceTitle || "Service invoice";
+  const plainAmount = Number(amount || 0).toFixed(2);
+  const plainDueDate = dueDate || "Not specified";
+  const plainCheckoutUrl = String(checkoutUrl || "").trim();
+  const safeCompany = escapeHtml(plainCompany);
+  const safeClient = escapeHtml(plainClient);
+  const safeInvoice = escapeHtml(plainInvoice);
+  const safeTitle = escapeHtml(plainTitle);
+  const safeAmount = escapeHtml(plainAmount);
+  const safeDueDate = escapeHtml(plainDueDate);
+  const safeCheckoutUrl = escapeUrl(plainCheckoutUrl);
 
-  const subject = `${safeCompany} - ${safeInvoice}`;
+  const subject = `${plainCompany} - ${plainInvoice}`;
   const text = [
-    `Hi ${safeClient},`,
+    `Hi ${plainClient},`,
     "",
-    `Your invoice is ready: ${safeInvoice}`,
-    `Description: ${safeTitle}`,
-    `Amount due: $${safeAmount}`,
-    `Due date: ${safeDueDate}`,
+    `Your invoice is ready: ${plainInvoice}`,
+    `Description: ${plainTitle}`,
+    `Amount due: $${plainAmount}`,
+    `Due date: ${plainDueDate}`,
     "",
     ...(paymentTextBlock ? ["", paymentTextBlock] : []),
     "For questions, reply to this email.",
     "",
     `Thank you,`,
-    safeCompany,
+    plainCompany,
     "",
     appendFieldBasePoweredByText(""),
   ].join("\n");
@@ -80,7 +107,7 @@ function buildInvoiceEmailTemplate({
       </ul>
       ${
         safeCheckoutUrl
-          ? `<p><a href="${safeCheckoutUrl}" style="display:inline-block;padding:10px 14px;background:#111;color:#fff;text-decoration:none;border-radius:8px;">Pay invoice securely</a></p><p>Or open this link: <br /><a href="${safeCheckoutUrl}">${safeCheckoutUrl}</a></p>`
+          ? `<p><a href="${safeCheckoutUrl}" style="display:inline-block;padding:10px 14px;background:#111;color:#fff;text-decoration:none;border-radius:8px;">Pay invoice securely</a></p><p>Or open this link: <br /><a href="${safeCheckoutUrl}">${escapeHtml(plainCheckoutUrl)}</a></p>`
           : "<p>If you already received a payment link, you can complete payment securely online.</p>"
       }
       <p>For questions, reply to this email.</p>
@@ -94,6 +121,9 @@ function buildInvoiceEmailTemplate({
 
 export async function POST(request, { params }) {
   try {
+    const csrfResponse = enforceSameOriginForMutation(request);
+    if (csrfResponse) return csrfResponse;
+
     const context = await getAuthenticatedTenantContext(request);
     const subscriptionBlocked = getSubscriptionBlockedResponse(context);
     if (subscriptionBlocked) return subscriptionBlocked;
@@ -151,12 +181,14 @@ export async function POST(request, { params }) {
 
     try {
       const checkoutResult = stripe
-        ? await createStripeCheckoutSessionForAccess({
-            request,
-            access,
-            amount: invoice.balance_due || invoice.amount,
-            source: "invoice_email",
-          })
+        ? await createCheckoutLinkWithTimeout(() =>
+            createStripeCheckoutSessionForAccess({
+              request,
+              access,
+              amount: invoice.balance_due || invoice.amount,
+              source: "invoice_email",
+            }),
+          )
         : { checkoutUrl: "", sessionId: "" };
       if (checkoutResult.response) {
         throw new Error("Unable to create checkout session");
@@ -164,6 +196,7 @@ export async function POST(request, { params }) {
       checkoutUrl = checkoutResult.checkoutUrl;
       checkoutSessionId = checkoutResult.sessionId;
     } catch (checkoutError) {
+      // Email send must not hang on slow/unreachable Stripe; instructions still go out.
       console.error("Failed to create invoice checkout URL", checkoutError);
     }
 

@@ -496,6 +496,7 @@
     "estimates": "Estimados",
     "cad": "CAD 2D",
     "jobs": "Trabajos",
+    "mapsEarth": "Mapas y Earth",
     "invoices": "Facturas",
     "invoiceTotals": "Totales de facturas",
     "payroll": "Nómina",
@@ -655,9 +656,12 @@
       "overtime": "Horas extra",
       "pto": "PTO",
       "sick": "Enfermedad",
-      "gpsEnabled": "Ubicacion GPS capturada al fichar entrada",
-      "gpsDenied": "Ubicacion no disponible — fichaje guardado sin GPS",
-      "totalHours": "Horas esta semana"
+      "gpsEnabled": "Ubicacion GPS capturada para este fichaje",
+      "gpsDenied": "Ubicacion no disponible — fichaje guardado sin verificacion GPS",
+      "totalHours": "Horas esta semana",
+      "notClockedIn": "No tienes fichaje de entrada activo",
+      "mapTitle": "Ubicaciones de fichaje",
+      "geofence": "Geocerca"
     },
     "calendar": {
       "title": "Calendario de nomina",
@@ -687,14 +691,21 @@
         "defaultWorkState": "Estado principal de trabajo",
         "defaultPaySchedule": "Con que frecuencia pagas",
         "standardWeeklyHours": "Horas semanales estandar",
-        "payWeekStartDay": "La semana laboral empieza"
+        "payWeekStartDay": "La semana laboral empieza",
+        "workGeofence": "Geocerca del sitio de trabajo",
+        "geofenceEnabled": "Exigir fichajes dentro del area de trabajo",
+        "geofenceLabel": "Etiqueta del sitio (opcional)",
+        "geofenceLatitude": "Latitud",
+        "geofenceLongitude": "Longitud",
+        "geofenceRadius": "Radio (metros)"
       },
       "hints": {
         "employerLegalName": "Aparece en recibos de pago y formularios fiscales.",
         "defaultWorkState": "Estado predeterminado para nuevos empleados.",
         "defaultPaySchedule": "Usado en vistas previas y fechas sugeridas de pago.",
         "standardWeeklyHours": "Para estimar pago anual de empleados por hora (ej.: 40 tiempo completo).",
-        "payWeekStartDay": "Primer dia de tu semana laboral de nomina."
+        "payWeekStartDay": "Primer dia de tu semana laboral de nomina.",
+        "workGeofence": "Define el centro de tu sitio y el radio en metros. Los fichajes fuera se rechazan si la geocerca esta activa."
       },
       "placeholders": {
         "employerLegalName": "Mi Empresa LLC"
@@ -831,6 +842,40 @@
     "companyCardAria": "Empresa: {{company}}",
     "switcherSoon": "Cambiar empresa (proximamente)"
   },
+  "mapsHub": {
+    "title": "Mapas y Earth",
+    "subtitle": "Google Maps, Earth, Street View y herramientas FieldBase para rutas y estimados visuales.",
+    "addressTitle": "Direccion del trabajo",
+    "addressPlaceholder": "Calle y numero",
+    "city": "Ciudad",
+    "state": "Estado",
+    "zip": "ZIP",
+    "openMaps": "Abrir en Google Maps",
+    "openEarth": "Abrir en Google Earth",
+    "openStreetView": "Street View (Google)",
+    "loadSitePhoto": "Foto calle/satélite aquí",
+    "uploadPhoto": "Subir foto",
+    "loadingPhoto": "Cargando…",
+    "enlargePhoto": "Foto más grande",
+    "shrinkPhoto": "Foto más chica",
+    "showOriginal": "Ver original",
+    "aiPreviewLabel": "Vista previa con IA",
+    "aiTitle": "Editar la foto del sitio con IA",
+    "aiHint": "Describe el cambio (patio, techo, jardín). También puedes pedírselo al asistente con Modo agente activado.",
+    "promptLabel": "¿Qué le mostramos al cliente?",
+    "promptPlaceholder": "Ej. Agregar patio de concreto estampado y camino al frente",
+    "generatePreview": "Generar vista previa",
+    "generating": "Generando…",
+    "needPhoto": "Primero carga o sube una foto del sitio.",
+    "needPrompt": "Describe el cambio que quieres en la foto.",
+    "uploadTooBig": "La foto debe ser menor de 4 MB.",
+    "calendarTitle": "Calendario y rutas",
+    "calendarDesc": "Optimizar ruta del dia.",
+    "estimateTitle": "Estimado visual",
+    "estimateDesc": "Foto del sitio + mockup IA en la cotizacion.",
+    "jobsTitle": "Trabajos",
+    "jobsDesc": "Ver trabajos y direcciones."
+  },
   "settingsHub": {
     "title": "Ajustes",
     "subtitle": "Administra tu cuenta de FieldBase, tu suscripcion y como cobras a tus clientes.",
@@ -848,7 +893,39 @@
       "title": "Suscripcion FieldBase",
       "desc": "Tu plan, periodo de prueba y facturacion de FieldBase.",
       "cta": "Gestionar suscripcion"
+    },
+    "yourAi": {
+      "title": "Conecta tu IA",
+      "desc": "2 minutos con el celular: cotizaciones visuales, asistente y web mas potentes con tu OpenAI.",
+      "cta": "Conectar ahora"
     }
+  },
+  "settingsAi": {
+    "title": "Conecta tu IA",
+    "subtitle": "Mismo enlace FieldBase para cualquier proveedor. La clave se guarda cifrada solo para tu empresa.",
+    "subtitleSimple": "Escanea el QR, pega tu clave de OpenAI una vez — IA sin topes de la plataforma.",
+    "pitchTitle": "Por que vale la pena (2 minutos)",
+    "pitch1": "Pagas OpenAI directo — sin limites de uso de IA en FieldBase.",
+    "pitch2": "Mas rapido el asistente, ideas visuales en estimados y tu sitio web.",
+    "pitch3": "Tu clave queda cifrada y solo sirve para tu empresa.",
+    "pitchCta": "Recomendado si usas IA cada semana en trabajos o cotizaciones.",
+    "step1": "Escanea este QR con el teléfono (o toca Abrir en el teléfono).",
+    "step2": "Pega la API key del servicio de IA que ya pagas.",
+    "step3": "Toca Conectar — FieldBase usa tu clave, no la de la plataforma.",
+    "openOnPhone": "Abrir página de conexión aquí",
+    "qrTitle": "QR y codigo de empresa",
+    "qrDesc": "Escanea o comparte el enlace. En la pagina usa el codigo de empresa si no viene precargado.",
+    "companyCode": "Codigo de empresa",
+    "link": "Enlace universal",
+    "rotateCode": "Generar nuevo codigo",
+    "statusTitle": "Clave API",
+    "connected": "Listo — IA conectada ({{provider}}, …{{last4}})",
+    "notConnected": "Conecta tu IA: escanea el QR — 2 pasos en el telefono.",
+    "provider": "Proveedor",
+    "apiKey": "Clave API",
+    "saveKey": "Guardar clave",
+    "disconnect": "Desconectar",
+    "saved": "IA guardada."
   },
   "companyBranding": {
     "title": "Empresa y logo",
@@ -1009,9 +1086,12 @@
     "loginError": "No se pudo iniciar sesion",
     "registerError": "No se pudo registrar",
     "industries": {
+      "concrete": "Concreto / Flatwork",
+      "drywall": "Drywall / Interiores",
       "landscapingHardscaping": "Jardineria / Paisajismo",
       "cleaning": "Limpieza",
       "construction": "Construccion",
+      "remodeling": "Remodelacion",
       "generalContractor": "Contratista General",
       "electrical": "Electricidad",
       "hvac": "Climatizacion (HVAC)",
@@ -1020,8 +1100,28 @@
       "plumbing": "Plomeria",
       "roofing": "Techado",
       "treeCare": "Cuidado de Arboles",
+      "junkRemoval": "Retiro de Basura / Acarreo",
       "other": "Otro"
     }
+  },
+  "tradeEstimateWizard": {
+    "title": "Calculadora de estimado por oficio",
+    "intro": "Ingrese medidas del trabajo para calcular materiales y mano de obra. Aplique partidas al estimado y use Guardar y enviar; el cliente aprueba y firma en la pagina publica.",
+    "tradeLabel": "Plantilla de oficio",
+    "scopeHint": "Abra cada seccion para capturar cantidades. Marque Incluir para agregar partidas opcionales (sod, plantas, iluminacion, etc.).",
+    "includeScope": "Incluir",
+    "toggleOnlyModule": "Activo en este estimado; ajuste otras secciones o desmarque Incluir para quitarlo.",
+    "calculate": "Calcular materiales",
+    "calculating": "Calculando…",
+    "aiRefine": "Refinar alcance con IA",
+    "aiLoading": "IA…",
+    "apply": "Aplicar a partidas",
+    "starterLink": "abrir ejemplo provisionado",
+    "starterPrefix": "Borrador plantilla inicial:",
+    "item": "Partida",
+    "qty": "Cant.",
+    "unitPrice": "Precio unit.",
+    "total": "Total"
   },
   "quote": {
     "loading": "Cargando tu cotizacion...",

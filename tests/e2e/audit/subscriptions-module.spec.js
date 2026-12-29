@@ -30,4 +30,33 @@ test.describe("Subscriptions module audit", () => {
       expect(res.ok(), path).toBeTruthy();
     }
   });
+
+  test("POST checkout asserts blocked/503 without Stripe (not live PASS)", async ({
+    page,
+  }) => {
+    const checkoutRes = await page.request.post(
+      `${ORIGIN}/api/subscriptions/checkout`,
+      {
+        headers: { ...ORIGIN_HEADERS, "Content-Type": "application/json" },
+        data: {},
+      },
+    );
+    const body = await checkoutRes.json().catch(() => ({}));
+    if (checkoutRes.status() === 503) {
+      expect(body.success).toBe(false);
+      expect(String(body.error || "")).toMatch(/stripe|not configured/i);
+      return;
+    }
+    if ([400, 403].includes(checkoutRes.status())) {
+      expect(body.success).toBe(false);
+      expect(String(body.error || body.code || "")).toBeTruthy();
+      return;
+    }
+    if (checkoutRes.ok()) {
+      expect(body.success).toBe(true);
+      return;
+    }
+    expect(checkoutRes.status()).toBeGreaterThanOrEqual(400);
+    expect(String(body.error || "")).toBeTruthy();
+  });
 });

@@ -1,5 +1,6 @@
 import "server-only";
 
+import { payPeriodUtcBounds } from "@/lib/payroll-business-timezone.js";
 import { PAYROLL_TABLES } from "@/lib/payroll-constants.js";
 import { supabaseAdmin } from "@/lib/supabase-admin.js";
 import {
@@ -13,13 +14,13 @@ export async function fetchTenantTimeRowsForPeriod({
   tenantDbId,
   periodStart,
   periodEnd,
+  timeZone,
   statuses = IMPORTABLE_TIME_STATUSES,
   unlinkedOnly = false,
 }) {
   const start = normalizePeriodDate(periodStart, "periodStart");
   const end = normalizePeriodDate(periodEnd, "periodEnd");
-  const startBound = `${start}T00:00:00.000Z`;
-  const endBound = `${end}T23:59:59.999Z`;
+  const { startBound, endBound } = payPeriodUtcBounds(start, end, timeZone);
 
   let clockedQuery = supabaseAdmin
     .from(PAYROLL_TABLES.TIME_ENTRIES)
@@ -56,6 +57,7 @@ export async function fetchTenantTimeRowsForPeriod({
     [...(clocked || []), ...(manual || [])],
     start,
     end,
+    timeZone,
   );
 }
 
@@ -64,13 +66,13 @@ export async function fetchEmployeeTimeRowsForPeriod({
   employeeId,
   periodStart,
   periodEnd,
+  timeZone,
   statuses = IMPORTABLE_TIME_STATUSES,
   unlinkedOnly = false,
 }) {
   const start = normalizePeriodDate(periodStart, "periodStart");
   const end = normalizePeriodDate(periodEnd, "periodEnd");
-  const startBound = `${start}T00:00:00.000Z`;
-  const endBound = `${end}T23:59:59.999Z`;
+  const { startBound, endBound } = payPeriodUtcBounds(start, end, timeZone);
 
   let query = supabaseAdmin
     .from(PAYROLL_TABLES.TIME_ENTRIES)
@@ -108,5 +110,5 @@ export async function fetchEmployeeTimeRowsForPeriod({
   if (manualError) throw new Error(manualError.message);
 
   const merged = [...(clocked || []), ...(manual || [])];
-  return filterTimeRowsForPayPeriod(merged, start, end);
+  return filterTimeRowsForPayPeriod(merged, start, end, timeZone);
 }

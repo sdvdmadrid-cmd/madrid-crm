@@ -73,6 +73,8 @@ export async function POST(request) {
   const existingForm =
     body.currentForm && typeof body.currentForm === "object" ? body.currentForm : {};
   const enhanceCopy = body.enhanceCopy !== false;
+  /** Full site rebuild — ignore stale draft services; use catalog + industry pack. */
+  const fullRebuild = body.fullRebuild === true;
 
   const [profileRaw, websiteResult, catalogResult] = await Promise.all([
     getCompanyProfileByTenant({ tenantId: access.tenantDbId }),
@@ -112,8 +114,9 @@ export async function POST(request) {
 
   const mergedForm = {
     ...existingForm,
-    services:
-      services.length > 0
+    services: fullRebuild
+      ? catalogServices
+      : services.length > 0
         ? services
         : Array.isArray(existingForm.services) && existingForm.services.length > 0
           ? existingForm.services
@@ -130,7 +133,8 @@ export async function POST(request) {
   );
 
   if (enhanceCopy && aiDescriptionEnabled) {
-    const topServices = services
+    const servicesForPrompt = fullRebuild ? catalogServices : services;
+    const topServices = servicesForPrompt
       .slice(0, 12)
       .map(
         (s) =>
@@ -165,7 +169,7 @@ export async function POST(request) {
       );
 
       const parsed = parseAiJson(response.text || "{}");
-      fullSite = buildFullSiteFromAi(parsed, pack, profile, mergedForm);
+      fullSite = buildFullSiteFromAi(parsed, pack, profile, mergedForm, { fullRebuild });
       if (fullSite.siteMeta && typeof fullSite.siteMeta === "object") {
         fullSite.siteMeta.generationSource = "ai";
       }

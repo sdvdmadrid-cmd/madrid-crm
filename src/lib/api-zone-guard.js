@@ -8,15 +8,28 @@ import {
   getAuthenticatedTenantContext,
   unauthenticatedResponse,
 } from "@/lib/tenant";
-import { canWriteOperationalData } from "@/lib/access-control";
+import {
+  canReadTenantData,
+  canWriteOperationalData,
+} from "@/lib/access-control";
 
 /**
  * Private dashboard API — requires authenticated tenant session.
+ * Viewers (and other non-read roles) are rejected for both reads and writes.
  */
 export async function requirePrivateTenantApi(request, { write = false } = {}) {
   const ctx = await getAuthenticatedTenantContext(request);
   if (!ctx.authenticated || !ctx.tenantDbId) {
     return { ok: false, response: unauthenticatedResponse() };
+  }
+  if (!canReadTenantData(ctx.role)) {
+    return {
+      ok: false,
+      response: Response.json(
+        { success: false, error: "Forbidden" },
+        { status: 403, headers: zoneResponseHeaders(PLATFORM_ZONE.PRIVATE_DASHBOARD) },
+      ),
+    };
   }
   if (write && !canWriteOperationalData(ctx.role)) {
     return {

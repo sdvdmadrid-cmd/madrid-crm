@@ -1,7 +1,12 @@
 import { after } from "next/server";
 import Stripe from "stripe";
 import { INNGEST_EVENTS, isInngestEnabled, sendInngestEvent } from "@/lib/inngest";
-import { processStripeWebhookEvent } from "@/lib/stripe-webhook-processing";
+import {
+  claimStripeWebhookEvent,
+  completeStripeWebhookEvent,
+  failStripeWebhookEvent,
+  processStripeWebhookEvent,
+} from "@/lib/stripe-webhook-processing";
 import {
   getStripeSecretKey,
   getStripeWebhookSecrets,
@@ -36,10 +41,11 @@ function jsonResponse(payload, status = 200) {
   });
 }
 
-async function queueStripeWebhookProcessing(event) {
+async function queueStripeWebhookProcessing(event, holderKey) {
   if (isInngestEnabled()) {
     const queued = await sendInngestEvent(INNGEST_EVENTS.STRIPE_WEBHOOK, {
       stripeEventId: event.id,
+      holderKey,
       event,
     });
     if (queued) {
@@ -49,13 +55,18 @@ async function queueStripeWebhookProcessing(event) {
 
   after(async () => {
     try {
-      await processStripeWebhookEvent(event);
+      await processStripeWebhookEvent(event, { holderKey });
     } catch (error) {
       console.error(
         "[api/payments/webhooks/stripe][after] processing failed",
         event?.id || "unknown",
         event?.type || "unknown",
         error,
+      );
+      await failStripeWebhookEvent(
+        event?.id,
+        holderKey,
+        error instanceof Error ? error.message : "after_processing_failed",
       );
     }
   });
@@ -109,14 +120,60 @@ export async function POST(request) {
       return jsonResponse({ success: true, ignored: true, eventType: event.type });
     }
 
-    const delivery = await queueStripeWebhookProcessing(event);
-    return jsonResponse({
-      success: true,
-      received: true,
-      eventType: event.type,
-      eventId: event.id,
-      delivery: delivery.mode,
-    });
+    // Claim before acknowledging delivery so a crash after 200 still has a durable row.
+    const claim = await claimStripeWebhookEvent(event);
+    if (claim.status === "already_completed") {
+      return jsonResponse({
+        success: true,
+        skipped: true,
+        reason: "Duplicate Stripe event",
+        eventId: event.id,
+        eventType: event.type,
+      });
+    }
+    if (claim.status === "busy") {
+      return jsonResponse(
+        {
+          success: false,
+          error: "Webhook event is already being processed",
+          eventId: event.id,
+          code: "WEBHOOK_BUSY",
+        },
+        500,
+      );
+    }
+    if (claim.status !== "claimed") {
+      return jsonResponse(
+        {
+          success: false,
+          error: "Unable to claim Stripe webhook event",
+          eventId: event.id,
+          code:
+            claim.status === "unavailable"
+              ? "WEBHOOK_CLAIM_UNAVAILABLE"
+              : "WEBHOOK_CLAIM_FAILED",
+        },
+        500,
+      );
+    }
+
+    try {
+      const delivery = await queueStripeWebhookProcessing(event, claim.holderKey);
+      return jsonResponse({
+        success: true,
+        received: true,
+        eventType: event.type,
+        eventId: event.id,
+        delivery: delivery.mode,
+      });
+    } catch (queueError) {
+      await failStripeWebhookEvent(
+        event.id,
+        claim.holderKey,
+        queueError instanceof Error ? queueError.message : "queue_failed",
+      );
+      throw queueError;
+    }
   } catch (error) {
     console.error("[api/payments/webhooks/stripe][POST] error", error);
     return jsonResponse(

@@ -2,11 +2,15 @@ import {
   createStripeCheckoutSessionForAccess,
   requireInvoicePaymentAccess,
 } from "@/lib/stripe-payments";
+import { enforceSameOriginForMutation } from "@/lib/request-security";
 
 export const runtime = "nodejs";
 
 export async function POST(request, { params }) {
   try {
+    const csrfResponse = enforceSameOriginForMutation(request);
+    if (csrfResponse) return csrfResponse;
+
     const { id } = await params;
     if (!id) {
       return new Response(

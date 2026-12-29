@@ -5,7 +5,6 @@ import TurnstileField from "@/components/security/TurnstileField";
 import LeadMapMarkup from "@/components/site/LeadMapMarkup";
 import { getPublicSiteCopy } from "@/lib/public-site-copy";
 import {
-  LEAD_BUDGET_OPTIONS,
   LEAD_CONTACT_PREFERENCES,
   LEAD_SERVICE_OTHER,
   LEAD_TIMELINE_OPTIONS,
@@ -96,7 +95,6 @@ export default function PremiumLeadForm({
   const [serviceOptions, setServiceOptions] = useState(serviceOptionsProp);
   const [locale, setLocale] = useState(localeProp);
   const [themeColor, setThemeColor] = useState(themeColorProp);
-  const [budgetOptions, setBudgetOptions] = useState(LEAD_BUDGET_OPTIONS);
   const [timelineOptions, setTimelineOptions] = useState(LEAD_TIMELINE_OPTIONS);
   const [contactPrefs, setContactPrefs] = useState(LEAD_CONTACT_PREFERENCES);
 
@@ -186,9 +184,6 @@ export default function PremiumLeadForm({
         setServiceOptions(services.length ? services : serviceOptionsProp);
         setLocale(data.locale || localeProp);
         setThemeColor(data.themeColor || themeColorProp);
-        if (Array.isArray(data.budgetOptions) && data.budgetOptions.length) {
-          setBudgetOptions(data.budgetOptions);
-        }
         if (Array.isArray(data.timelineOptions) && data.timelineOptions.length) {
           setTimelineOptions(data.timelineOptions);
         }
@@ -257,8 +252,9 @@ export default function PremiumLeadForm({
       if (isOtherService && !String(form.serviceOther || "").trim()) {
         next.serviceOther = formCopy.serviceOtherRequired;
       }
-      if (!String(form.description || "").trim()) next.description = formCopy.message;
-      if (!String(form.budgetRange || "").trim()) next.budgetRange = formCopy.budgetRequired;
+      if (!String(form.description || "").trim()) {
+        next.description = formCopy.messageRequired || formCopy.message;
+      }
       if (!String(form.timeline || "").trim()) next.timeline = formCopy.timelineRequired;
     }
     if (index === 1) {
@@ -481,7 +477,14 @@ export default function PremiumLeadForm({
     if (!validateStep(step)) return;
     if (step === 3) {
       const ok = await loadPackages();
-      if (!ok) return;
+      if (!ok) {
+        setError("");
+        setPackages(null);
+        setForm((prev) => ({
+          ...prev,
+          packageTier: prev.packageTier || "better",
+        }));
+      }
     }
     setStep((s) => Math.min(s + 1, STEPS - 1));
   };
@@ -505,8 +508,6 @@ export default function PremiumLeadForm({
   ];
 
   const reviewLines = useMemo(() => {
-    const budgetLabel =
-      budgetOptions.find((o) => o.id === form.budgetRange)?.label || form.budgetRange;
     const timelineLabel =
       timelineOptions.find((o) => o.id === form.timeline)?.label || form.timeline;
     const prefLabel =
@@ -514,7 +515,7 @@ export default function PremiumLeadForm({
       form.contactPreference;
     return [
       { label: formCopy.service, value: form.serviceNeeded },
-      { label: formCopy.budget, value: budgetLabel },
+      { label: formCopy.message, value: form.description },
       { label: formCopy.timeline, value: timelineLabel },
       { label: formCopy.contactPreference, value: prefLabel },
       {
@@ -525,7 +526,7 @@ export default function PremiumLeadForm({
       { label: formCopy.phone, value: form.phone },
       { label: formCopy.emailOptional, value: form.email || "—" },
     ];
-  }, [form, budgetOptions, timelineOptions, contactPrefs, formCopy]);
+  }, [form, timelineOptions, contactPrefs, formCopy]);
 
   if (configLoading) {
     return (
@@ -615,7 +616,7 @@ export default function PremiumLeadForm({
         <p className="ps-lead-sub">{stepSubs[step]}</p>
 
         {configError ? (
-          <p className="ps-lead-sub" style={{ color: "#fde68a", marginBottom: 8 }}>
+          <p className="ps-lead-sub" style={{ color: "#b45309", marginBottom: 8 }}>
             {configError}
           </p>
         ) : null}
@@ -702,51 +703,27 @@ export default function PremiumLeadForm({
                 />
                 {errors.description ? <p className="ps-field-error">{errors.description}</p> : null}
               </div>
-              <div className="ps-field-row">
-                <div className="ps-field">
-                  <label className="ps-label" htmlFor="ps-budget">
-                    {formCopy.budget}
-                  </label>
-                  <select
-                    id="ps-budget"
-                    name="budgetRange"
-                    value={form.budgetRange}
-                    onChange={handleChange}
-                    className={`ps-select ${errors.budgetRange ? "ps-invalid" : ""}`}
-                  >
-                    <option value="">{formCopy.selectBudget}</option>
-                    {budgetOptions.map((opt) => (
-                      <option key={opt.id} value={opt.id} style={{ color: "#0f172a" }}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
-                  {errors.budgetRange ? (
-                    <p className="ps-field-error">{errors.budgetRange}</p>
-                  ) : null}
-                </div>
-                <div className="ps-field">
-                  <label className="ps-label" htmlFor="ps-timeline">
-                    {formCopy.timeline}
-                  </label>
-                  <select
-                    id="ps-timeline"
-                    name="timeline"
-                    value={form.timeline}
-                    onChange={handleChange}
-                    className={`ps-select ${errors.timeline ? "ps-invalid" : ""}`}
-                  >
-                    <option value="">{formCopy.selectTimeline}</option>
+              <div className="ps-field">
+                <label className="ps-label" htmlFor="ps-timeline">
+                  {formCopy.timeline}
+                </label>
+                <select
+                  id="ps-timeline"
+                  name="timeline"
+                  value={form.timeline}
+                  onChange={handleChange}
+                  className={`ps-select ${errors.timeline ? "ps-invalid" : ""}`}
+                >
+                  <option value="">{formCopy.selectTimeline}</option>
                     {timelineOptions.map((opt) => (
                       <option key={opt.id} value={opt.id} style={{ color: "#0f172a" }}>
                         {opt.label}
                       </option>
                     ))}
                   </select>
-                  {errors.timeline ? (
-                    <p className="ps-field-error">{errors.timeline}</p>
-                  ) : null}
-                </div>
+                {errors.timeline ? (
+                  <p className="ps-field-error">{errors.timeline}</p>
+                ) : null}
               </div>
             </>
           ) : null}
@@ -967,6 +944,12 @@ export default function PremiumLeadForm({
               {packageDisclaimer ? (
                 <p className="ps-lead-sub" style={{ marginBottom: 12 }}>
                   {packageDisclaimer}
+                </p>
+              ) : null}
+              {!packages ? (
+                <p className="ps-lead-sub" style={{ marginBottom: 16 }}>
+                  {stepsCopy.packageFallback ||
+                    "We'll review your details and follow up with a custom quote — no payment required now."}
                 </p>
               ) : null}
               <div

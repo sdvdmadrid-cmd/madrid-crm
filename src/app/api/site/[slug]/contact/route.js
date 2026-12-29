@@ -4,6 +4,7 @@ import { getCompanyProfileByTenant } from "@/lib/company-profile-store";
 import { logEmailAttempt, normalizeRecipients, sendEmail } from "@/lib/email";
 import { INNGEST_EVENTS, isInngestEnabled, sendInngestEvent } from "@/lib/inngest";
 import { publicWebsiteJson } from "@/lib/api-zone-guard";
+import { buildContractorLeadNotificationHtml } from "@/lib/html-text";
 import { resolveWebsiteForLeadSubmission } from "@/lib/public-website-lead";
 import { sendTextMessage } from "@/lib/sms";
 import { sendWebsiteLeadClientConfirmation } from "@/lib/website-lead-confirm";
@@ -97,23 +98,19 @@ async function notifyContractorOfWebsiteLead({
     `Message: ${description || "N/A"}`,
     `Open lead inbox: ${leadInboxUrl}`,
   ].join("\n\n");
-  const emailHtml = `
-    <div style="font-family:sans-serif;max-width:560px;margin:0 auto;padding:24px">
-      <h2 style="color:#0f172a;margin-bottom:12px">New website lead</h2>
-      <p style="color:#475569">A new lead was submitted from your public website.</p>
-      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:16px;margin:20px 0;color:#0f172a">
-        <p><strong>Name:</strong> ${leadName}</p>
-        <p><strong>Email:</strong> ${leadEmail || "N/A"}</p>
-        <p><strong>Phone:</strong> ${leadPhone || "N/A"}</p>
-        <p><strong>Service:</strong> ${serviceNeeded || "N/A"}</p>
-        <p><strong>Budget:</strong> ${budgetRange || "N/A"}</p>
-        <p><strong>Timeline:</strong> ${timeline || "N/A"}</p>
-        <p><strong>Contact via:</strong> ${contactPreference || "N/A"}</p>
-        <p><strong>Address:</strong> ${address || "N/A"}</p>
-        <p><strong>Message:</strong><br/>${description || "N/A"}</p>
-      </div>
-      <a href="${leadInboxUrl}" style="display:inline-block;background:#0f172a;color:#fff;font-weight:700;padding:12px 18px;border-radius:10px;text-decoration:none">Open Lead Inbox</a>
-    </div>`;
+  const emailHtml = buildContractorLeadNotificationHtml({
+    leadName,
+    leadEmail,
+    leadPhone,
+    serviceNeeded,
+    description,
+    budgetRange,
+    timeline,
+    contactPreference,
+    address,
+    slug,
+    leadInboxUrl,
+  });
 
   await Promise.all([
     emails.length > 0

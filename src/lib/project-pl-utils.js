@@ -5,6 +5,83 @@ function parseMoney(value) {
   return Number.isFinite(n) ? n : 0;
 }
 
+function snapshotLines(snap) {
+  if (Array.isArray(snap?.lineItems) && snap.lineItems.length) return snap.lineItems;
+  if (Array.isArray(snap?.items) && snap.items.length) return snap.items;
+  return [];
+}
+
+function lineLabel(row = {}) {
+  return String(row.label || row.name || row.description || "");
+}
+
+/** Line total: stored `price`/`amount`, otherwise unit price × qty. */
+function lineMoney(row = {}) {
+  const qtyRaw = Number(row.qty ?? row.quantity ?? 1);
+  const qty = Number.isFinite(qtyRaw) && qtyRaw !== 0 ? qtyRaw : 1;
+  if (row.price !== undefined && row.price !== null && row.price !== "") {
+    const price = parseMoney(row.price);
+    if (price !== 0 || String(row.price).trim() === "0") return price;
+  }
+  if (row.amount !== undefined && row.amount !== null && row.amount !== "") {
+    const amount = parseMoney(row.amount);
+    if (amount !== 0 || String(row.amount).trim() === "0") return amount;
+  }
+  const unit = Number(row.unitPrice);
+  if (Number.isFinite(unit)) return roundMoney(unit * qty);
+  return 0;
+}
+
+export function isCancelledInvoiceStatus(status) {
+  const value = String(status || "").trim().toLowerCase();
+  return (
+    value === "cancelled" ||
+    value === "canceled" ||
+    value === "void" ||
+    value === "voided"
+  );
+}
+
+export function isChangeOrderInvoice(inv = {}) {
+  const notes = String(inv.internal_notes || inv.internalNotes || "");
+  const title = String(
+    inv.invoice_title || inv.invoiceTitle || inv.title || "",
+  );
+  return /change[_ ]order/i.test(`${notes}\n${title}`);
+}
+
+/**
+ * Amount to bill for a job invoice.
+ * Progress, final, and full bills are capped to the unpaid contract.
+ * Change orders are extra and do not consume contract remainder.
+ */
+export function computeJobInvoiceAmount({
+  billingType = "full",
+  percent = 100,
+  changeOrderAmount = 0,
+  contractValue = 0,
+  alreadyInvoiced = 0,
+} = {}) {
+  const contract = roundMoney(Math.max(0, Number(contractValue) || 0));
+  const invoiced = roundMoney(Math.max(0, Number(alreadyInvoiced) || 0));
+  const remaining = roundMoney(Math.max(0, contract - invoiced));
+
+  if (billingType === "change_order") {
+    return roundMoney(Number(changeOrderAmount) || 0);
+  }
+
+  const parsedPercent = Number(percent);
+  const pct =
+    Math.min(100, Math.max(0, Number.isFinite(parsedPercent) ? parsedPercent : 100)) /
+    100;
+
+  if (billingType === "progress") {
+    return roundMoney(Math.min(contract * pct, remaining));
+  }
+
+  return remaining;
+}
+
 /** Extract estimated labor/materials/revenue from AI estimate snapshot or job price. */
 export function extractJobEstimateBreakdown(job = {}) {
   const snap = job.estimate_snapshot || job.estimateSnapshot || null;
@@ -20,21 +97,28 @@ export function extractJobEstimateBreakdown(job = {}) {
     };
   }
 
-  const laborLine = (snap.lineItems || []).find((row) =>
-    /labor|mano|obra|work/i.test(String(row?.label || "")),
+  const lines = snapshotLines(snap);
+  const laborLine = lines.find((row) =>
+    /labor|mano|obra|work/i.test(lineLabel(row)),
   );
-  const materialsLine = (snap.lineItems || []).find((row) =>
-    /material|materiales|supplies/i.test(String(row?.label || "")),
+  const materialsLine = lines.find((row) =>
+    /material|materiales|supplies/i.test(lineLabel(row)),
   );
 
   const estimatedHours = Number(snap.estimatedHours || 0);
   const laborRate = Number(snap.laborRate || 0);
   const estimatedLaborCost =
-    Number(laborLine?.amount ?? 0) ||
-    roundMoney(estimatedHours * laborRate);
-  const estimatedMaterialsCost = Number(materialsLine?.amount ?? 0);
+    lineMoney(laborLine) || roundMoney(estimatedHours * laborRate);
+  const estimatedMaterialsCost = lineMoney(materialsLine);
+  const snapshotTotal = Number(snap.total);
+  const combined =
+    (Number.isFinite(Number(snap.subtotal)) ? Number(snap.subtotal) : 0) +
+    (Number.isFinite(Number(snap.tax)) ? Number(snap.tax) : 0);
   const estimatedRevenue =
-    Number(snap.recommendedPrice || 0) || quotedPrice;
+    Number(snap.recommendedPrice || 0) ||
+    (Number.isFinite(snapshotTotal) && snapshotTotal > 0 ? snapshotTotal : 0) ||
+    (combined > 0 ? roundMoney(combined) : 0) ||
+    quotedPrice;
 
   return {
     estimatedHours,
@@ -76,6 +160,7 @@ export function summarizeInvoices(invoices = []) {
   let openTotal = 0;
 
   for (const inv of invoices) {
+    if (isCancelledInvoiceStatus(inv.status)) continue;
     const total = invoiceAmount(inv);
     invoicedTotal += total;
     if (isInvoicePaid(inv)) {
@@ -90,7 +175,19 @@ export function summarizeInvoices(invoices = []) {
     invoicedTotal: roundMoney(invoicedTotal),
     paidTotal: roundMoney(paidTotal),
     openTotal: roundMoney(openTotal),
+    contractInvoicedTotal: sumContractInvoices(invoices),
   };
+}
+
+/** Contract dollars already billed, excluding cancelled and change-order invoices. */
+export function sumContractInvoices(invoices = []) {
+  let total = 0;
+  for (const inv of invoices) {
+    if (isCancelledInvoiceStatus(inv.status)) continue;
+    if (isChangeOrderInvoice(inv)) continue;
+    total += invoiceAmount(inv);
+  }
+  return roundMoney(total);
 }
 
 export function computeProjectProfit({

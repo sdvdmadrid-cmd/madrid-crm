@@ -13,7 +13,7 @@ test("quote public page defines financials and changesForm", () => {
   assert.match(src, /const \[changesForm, setChangesForm\] = useState\(/);
   assert.match(src, /const financials = useMemo\(/);
   assert.match(src, /computeEstimateFinancials\(\{/);
-  assert.match(src, /baseAmount:\s*job\.price/);
+  assert.match(src, /baseAmount:\s*acceptedBase/);
 });
 
 test("middleware disables legacy bill-pay for public and private paths", () => {

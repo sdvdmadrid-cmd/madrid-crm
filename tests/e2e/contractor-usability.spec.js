@@ -131,8 +131,9 @@ test.describe("Contractor usability — core CRM workflows", () => {
     const patchDone = page.waitForResponse(
       (resp) =>
         resp.request().method() === "PATCH" &&
-        /\/api\/estimates\/\d+/.test(resp.url()) &&
+        /\/api\/estimates\/[^/?]+/.test(resp.url()) &&
         resp.ok(),
+      { timeout: 30_000 },
     );
     await page.getByRole("button", { name: /Save as draft/i }).click();
     await patchDone;
@@ -147,8 +148,9 @@ test.describe("Contractor usability — core CRM workflows", () => {
     const detailFetch = page.waitForResponse(
       (resp) =>
         resp.request().method() === "GET" &&
-        /\/api\/estimates\/\d+/.test(resp.url()) &&
+        /\/api\/estimates\/[^/?]+/.test(resp.url()) &&
         resp.ok(),
+      { timeout: 30_000 },
     );
     await page.getByRole("button", { name: new RegExp(clientName) }).click();
     await detailFetch;

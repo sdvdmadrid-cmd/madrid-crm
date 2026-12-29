@@ -1,7 +1,12 @@
 import { upcomingPayPeriods, PAYROLL_SCHEDULES } from "@/lib/payroll-calendar.js";
 import { getPayrollSettingsForTenant } from "@/lib/payroll-settings-service.js";
-import { getAuthenticatedTenantContext,
-  getSubscriptionBlockedResponse, unauthenticatedResponse } from "@/lib/tenant";
+import {
+  canRead,
+  forbiddenResponse,
+  getAuthenticatedTenantContext,
+  getSubscriptionBlockedResponse,
+  unauthenticatedResponse,
+} from "@/lib/tenant";
 
 export const dynamic = "force-dynamic";
 
@@ -12,6 +17,7 @@ export async function GET(request) {
     if (subscriptionBlocked) return subscriptionBlocked;
     const { authenticated, tenantDbId, role  } = context;
         if (!authenticated) return unauthenticatedResponse();
+    if (!canRead(role)) return forbiddenResponse();
 
     const settings = await getPayrollSettingsForTenant({ tenantDbId, role });
     const url = new URL(request.url);

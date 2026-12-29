@@ -246,3 +246,21 @@ export const JOBBER_VISITS_QUERY = `
     }
   }
 `;
+
+/** Optional — some Jobber plans expose products for catalog import. */
+export const JOBBER_PRODUCTS_QUERY = `
+  query JobberProducts($cursor: String, $first: Int!) {
+    products(first: $first, after: $cursor) {
+      nodes {
+        id
+        name
+        description
+        defaultUnitCost
+      }
+      pageInfo {
+        hasNextPage
+        endCursor
+      }
+    }
+  }
+`;

@@ -1,7 +1,7 @@
 import { buildAchExportForRun } from "@/lib/payroll-job-costing";
 import { applyMutationCsrfGuard } from "@/lib/mutation-guard";
 import {
-  canWrite,
+  canManageSensitive,
   forbiddenResponse,
   getAuthenticatedTenantContext,
   getSubscriptionBlockedResponse,
@@ -20,7 +20,7 @@ export async function POST(request) {
     if (subscriptionBlocked) return subscriptionBlocked;
     const { authenticated, tenantDbId, role, userId  } = context;
         if (!authenticated) return unauthenticatedResponse();
-    if (!canWrite(role)) return forbiddenResponse();
+    if (!canManageSensitive(role)) return forbiddenResponse();
 
     const body = await request.json();
     const runId = String(body.runId || "").trim();

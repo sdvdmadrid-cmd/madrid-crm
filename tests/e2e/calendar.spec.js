@@ -93,13 +93,16 @@ test.describe('calendar date safety and weather forecast', () => {
 
   test('keeps selected date unchanged after save and edit', async ({ page }) => {
     test.setTimeout(60_000);
-    const uniqueTitle = `PW Date Integrity ${Date.now()}`;
+    const stamp = Date.now();
+    const uniqueTitle = `PW Date Integrity ${stamp}`;
     const now = new Date();
-    const today = addDaysYmd(now, 0);
-    const future = addDaysYmd(now, 2);
-    const futureUpdated = addDaysYmd(now, 3);
+    const offset = 40 + (stamp % 50);
+    const future = addDaysYmd(now, offset);
+    const futureUpdated = addDaysYmd(now, offset + 1);
 
-    await openNewAppointmentModal(page, today);
+    await page.goto(`/calendar?date=${future}`, { waitUntil: 'domcontentloaded' });
+    await expectCalendarLoaded(page);
+    await openNewAppointmentModal(page, future);
     await expect(page.getByTestId('appointment-save-button')).toBeVisible({
       timeout: 15_000,
     });
@@ -121,8 +124,8 @@ test.describe('calendar date safety and weather forecast', () => {
     const createRes = await createResponse;
     expect(createRes.ok()).toBeTruthy();
 
-    await expect(page.getByText(uniqueTitle).first()).toBeVisible({ timeout: 20_000 });
-    await page.getByText(uniqueTitle).first().click();
+    await expectAppointmentOnDay(page, future, uniqueTitle);
+    await page.getByTestId(`calendar-day-${future}`).getByText(uniqueTitle).click();
     await page.getByTestId('appointment-edit-button').click();
 
     const dateInput = page.getByTestId('appointment-date-input');

@@ -12,6 +12,10 @@
     {
       "path": "/api/bill-payments/platform-fee/process",
       "schedule": "0 7 1 * *"
+    },
+    {
+      "path": "/api/payments/webhooks/stripe/recover",
+      "schedule": "*/5 * * * *"
     }
   ],
   "functions": {
@@ -22,6 +26,9 @@
       "maxDuration": 60
     },
     "src/app/api/bill-payments/platform-fee/process/route.js": {
+      "maxDuration": 60
+    },
+    "src/app/api/payments/webhooks/stripe/recover/route.js": {
       "maxDuration": 60
     }
   }

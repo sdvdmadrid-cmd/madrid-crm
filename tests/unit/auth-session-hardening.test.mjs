@@ -54,7 +54,11 @@ test("middleware does not decode or re-sign an unverified session", () => {
   const src = read("middleware.js");
   assert.doesNotMatch(src, /decodeSessionPayloadUnsafe/);
   assert.match(src, /sessionVerified = Boolean\(edgeSession\)/);
-  assert.match(src, /sessionVerified && liveStatusGranted && stripeSubscriptionStatus/);
+  assert.match(
+    src,
+    /if \(!sessionVerified \|\| !subscriptionAccess\.cookieWritable\) return response/,
+  );
+  assert.match(src, /sessionVerified && subscriptionAccess\.cookieWritable/);
 });
 
 test("public signup cannot create a platform operator or skip verification", () => {

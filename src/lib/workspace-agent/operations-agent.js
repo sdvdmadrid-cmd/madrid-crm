@@ -1,6 +1,6 @@
 import "server-only";
 
-import { getOpenAiClient } from "@/lib/openai-client";
+import { resolveOpenAiClient } from "@/lib/openai-client";
 import { resolveLocalAi } from "@/lib/local-ai";
 import { ensureOllamaReady } from "@/lib/ollama-supervisor";
 import { externalAiFallbackAllowed } from "@/lib/ollama-policy";
@@ -12,10 +12,15 @@ import {
   buildLocalOperationsPrompt,
   buildOperationsAgentSystemPrompt,
 } from "./operations-prompt.js";
+import {
+  buildHighImpactConfirmation,
+  isHighImpactOperationsRequest,
+  shouldRunOperationsAgent,
+} from "./operations-intent.js";
 
 export { shouldRunOperationsAgent } from "./operations-intent.js";
 
-const MAX_TOOL_TURNS = 8;
+const MAX_TOOL_TURNS = 5;
 const MINI_MODEL = process.env.OPENAI_MODEL_DEFAULT || "gpt-4.1-mini";
 const STRONG_MODEL = process.env.OPENAI_MODEL_STRONG || "gpt-4.1";
 
@@ -50,21 +55,28 @@ export async function runOperationsAgent({
   history = [],
   context,
   language = "en",
+  confirmPlan = null,
 }) {
+  const spokenNow = replyLanguage(message, language);
+  // Deterministic gate: high-impact create/send/pay/payroll asks always need
+  // Apply plan first, even when local/OpenAI tools are unavailable.
+  if (!confirmPlan && isHighImpactOperationsRequest(message)) {
+    return buildHighImpactConfirmation(message, spokenNow);
+  }
+
   const local = await resolveLocalAi();
   let client = local?.client || null;
-  let model = local?.model || STRONG_MODEL;
+  let model = local?.model || MINI_MODEL;
   let brain = local ? "local" : "openai";
   let localRecoveryUsed = false;
   if (!client && externalAiFallbackAllowed()) {
     try {
-      client = getOpenAiClient();
+      client = await resolveOpenAiClient({ tenantId });
     } catch {
       client = null;
     }
   }
   if (!client) {
-    const spokenNow = replyLanguage(message, language);
     return {
       handled: true,
       answer:
@@ -85,10 +97,10 @@ export async function runOperationsAgent({
       : buildOperationsAgentSystemPrompt({ context, language: spoken });
   const historyMessages = (Array.isArray(history) ? history : [])
     .filter((m) => m && (m.role === "user" || m.role === "assistant") && m.content)
-    .slice(-12)
+    .slice(-6)
     .map((m) => ({
       role: m.role,
-      content: String(m.content).slice(0, 3000),
+      content: String(m.content).slice(0, 1500),
     }));
 
   const messages = [
@@ -106,8 +118,11 @@ export async function runOperationsAgent({
     let completion;
     const timeoutMs =
       brain === "local"
-        ? 120000
-        : Math.max(Number(process.env.AI_REQUEST_TIMEOUT_MS || 0), 45000);
+        ? 90000
+        : Math.min(
+            Math.max(Number(process.env.AI_REQUEST_TIMEOUT_MS || 18000), 12000),
+            28000,
+          );
     try {
       completion = await client.chat.completions.create(
         {
@@ -133,7 +148,7 @@ export async function runOperationsAgent({
               : WORKSPACE_OPERATIONS_TOOLS,
           tool_choice: "auto",
           temperature: 0.2,
-          max_tokens: brain === "local" ? 900 : 1800,
+          max_tokens: brain === "local" ? 700 : 900,
         },
         { timeout: timeoutMs },
       );
@@ -153,7 +168,7 @@ export async function runOperationsAgent({
         }
         if (externalAiFallbackAllowed()) {
           try {
-            client = getOpenAiClient();
+            client = await resolveOpenAiClient({ tenantId });
             model = STRONG_MODEL;
             brain = "openai";
             turn -= 1;

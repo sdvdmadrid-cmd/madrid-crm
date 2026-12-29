@@ -14,6 +14,37 @@ import {
 import { supabaseAdmin } from "./supabase-admin.js";
 import { scopeByTenant } from "./tenant-scope.js";
 import { isWorkerRole } from "./access-control.js";
+import {
+  evaluatePunchGeofence,
+  normalizePunchGps,
+} from "./payroll-geofence-core.js";
+
+function enrichTimeEntryResponse(entry, geofenceEval = null) {
+  if (!geofenceEval) return entry;
+  return {
+    ...entry,
+    geofenceStatus: geofenceEval.status,
+    geofenceWarning: geofenceEval.warning || null,
+    geofenceDistanceMeters: geofenceEval.distanceMeters,
+  };
+}
+
+async function evaluatePunchForTenant({ tenantDbId, role, metadata = {} }) {
+  const settings = await getPayrollSettingsForTenant({ tenantDbId, role });
+  const gps = normalizePunchGps(metadata?.gps || metadata);
+  const geofenceEval = evaluatePunchGeofence(settings, gps);
+  if (!geofenceEval.allowed) {
+    const err = new Error(geofenceEval.error || "Punch location is outside the work area.");
+    err.code = "GEOFENCE_OUTSIDE";
+    throw err;
+  }
+  const mergedMetadata = {
+    ...(metadata && typeof metadata === "object" ? metadata : {}),
+    lastPunchGps: gps || null,
+    lastGeofenceStatus: geofenceEval.status,
+  };
+  return { settings, gps, geofenceEval, metadata: mergedMetadata };
+}
 
 export {
   aggregateTimeForPayRun,
@@ -36,6 +67,20 @@ export function serializeTimeEntry(row = {}) {
     payRunItemId: row.pay_run_item_id || null,
     notes: row.notes || "",
     metadata: row.metadata || {},
+    clockInLatitude:
+      row.clock_in_latitude != null ? Number(row.clock_in_latitude) : null,
+    clockInLongitude:
+      row.clock_in_longitude != null ? Number(row.clock_in_longitude) : null,
+    clockInGpsAccuracy:
+      row.clock_in_gps_accuracy != null ? Number(row.clock_in_gps_accuracy) : null,
+    clockOutLatitude:
+      row.clock_out_latitude != null ? Number(row.clock_out_latitude) : null,
+    clockOutLongitude:
+      row.clock_out_longitude != null ? Number(row.clock_out_longitude) : null,
+    clockOutGpsAccuracy:
+      row.clock_out_gps_accuracy != null ? Number(row.clock_out_gps_accuracy) : null,
+    clockInGeofenceStatus: row.clock_in_geofence_status || "not_checked",
+    clockOutGeofenceStatus: row.clock_out_geofence_status || "not_checked",
     createdAt: row.created_at || null,
     updatedAt: row.updated_at || null,
   };
@@ -76,6 +121,8 @@ export async function clockIn({
     throw new Error("Employee already clocked in.");
   }
 
+  const punch = await evaluatePunchForTenant({ tenantDbId, role, metadata });
+
   const row = {
     tenant_id: tenantDbId,
     employee_id: resolvedEmployeeId,
@@ -86,7 +133,12 @@ export async function clockIn({
     clock_out: null,
     hours: 0,
     hourly_rate: stampedRate,
-    metadata,
+    metadata: punch.metadata,
+    clock_in_latitude: punch.gps?.lat ?? null,
+    clock_in_longitude: punch.gps?.lng ?? null,
+    clock_in_gps_accuracy: punch.gps?.accuracy ?? null,
+    clock_in_geofence_status: punch.geofenceEval.status,
+    clock_out_geofence_status: "not_checked",
     created_by: userId || null,
     created_at: now,
     updated_at: now,
@@ -110,7 +162,7 @@ export async function clockIn({
     notes: isWorkerRole(role) ? "worker_self_clock_in" : "admin_clock_in",
   });
 
-  return serializeTimeEntry(data);
+  return enrichTimeEntryResponse(serializeTimeEntry(data), punch.geofenceEval);
 }
 
 export async function clockOut({
@@ -119,6 +171,7 @@ export async function clockOut({
   notes = "",
   userId,
   role,
+  metadata = {},
 }) {
   const employee = await resolvePayrollEmployeeForTimeAction({
     tenantDbId,
@@ -146,6 +199,8 @@ export async function clockOut({
       ? Number(openEntry.hourly_rate)
       : Number(employee.hourly_rate || 0);
 
+  const punch = await evaluatePunchForTenant({ tenantDbId, role, metadata });
+
   const { data, error } = await supabaseAdmin
     .from(PAYROLL_TABLES.TIME_ENTRIES)
     .update({
@@ -154,6 +209,14 @@ export async function clockOut({
       hourly_rate: stampedRate,
       status: "submitted",
       notes: notes || openEntry.notes || "",
+      metadata: {
+        ...(openEntry.metadata || {}),
+        ...punch.metadata,
+      },
+      clock_out_latitude: punch.gps?.lat ?? null,
+      clock_out_longitude: punch.gps?.lng ?? null,
+      clock_out_gps_accuracy: punch.gps?.accuracy ?? null,
+      clock_out_geofence_status: punch.geofenceEval.status,
       updated_at: now,
     })
     .eq("id", openEntry.id)
@@ -173,7 +236,7 @@ export async function clockOut({
     notes: isWorkerRole(role) ? "worker_self_clock_out" : "admin_clock_out",
   });
 
-  return serializeTimeEntry(data);
+  return enrichTimeEntryResponse(serializeTimeEntry(data), punch.geofenceEval);
 }
 
 export async function createManualTimeEntry({
@@ -284,6 +347,7 @@ export async function importTimeEntriesForRun({
     tenantDbId,
     periodStart,
     periodEnd,
+    timeZone: settings.businessTimeZone,
     unlinkedOnly: true,
   });
 

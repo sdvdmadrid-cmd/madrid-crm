@@ -89,6 +89,7 @@ export function serializeEstimateBase(row) {
     notes: parsedNotes.noteText,
     serviceTitle: parsedNotes.serviceTitle || "",
     audit: parsedNotes.audit,
+    visualProposal: parsedNotes.visualProposal || null,
     estimateNumber: row?.estimate_number || "",
     scheduledVisitDate: row?.scheduled_visit_date
       ? String(row.scheduled_visit_date).slice(0, 10)

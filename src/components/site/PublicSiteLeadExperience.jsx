@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import "@/styles/public-site-premium.css";
+import PublicSiteThemeStyles from "@/components/site/PublicSiteThemeStyles";
 import LeadRequestModal from "@/components/site/LeadRequestModal";
 import {
   PUBLIC_SITE_SECTIONS,
@@ -52,6 +53,7 @@ export default function PublicSiteLeadExperience({
 
   return (
     <>
+      <PublicSiteThemeStyles />
       {children}
       <LeadRequestModal
         open={modalOpen}

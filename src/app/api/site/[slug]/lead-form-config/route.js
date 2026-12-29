@@ -1,6 +1,7 @@
 import { publicWebsiteJson } from "@/lib/api-zone-guard";
 import { resolveWebsiteForLeadSubmission } from "@/lib/public-website-lead";
 import { getTurnstileSiteKey, getTurnstileStatus } from "@/lib/turnstile";
+import { resolvePublicSiteLocale } from "@/lib/public-site-copy";
 import {
   LEAD_BUDGET_OPTIONS,
   LEAD_CONTACT_PREFERENCES,
@@ -43,7 +44,7 @@ export async function GET(_request, { params }) {
       budgetOptions: LEAD_BUDGET_OPTIONS,
       timelineOptions: LEAD_TIMELINE_OPTIONS,
       contactPreferences: LEAD_CONTACT_PREFERENCES,
-      locale: data.companyProfile?.documentLanguage === "es" ? "es" : "en",
+      locale: resolvePublicSiteLocale(data.companyProfile?.documentLanguage),
       phone: data.companyProfile?.phone || "",
       turnstile: {
         required: turnstile.verificationRequired,

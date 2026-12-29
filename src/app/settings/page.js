@@ -16,6 +16,14 @@ const SETTINGS_LINKS = [
     testId: "settings-hub-company",
   },
   {
+    href: "/settings/ai",
+    titleKey: "settingsHub.yourAi.title",
+    descKey: "settingsHub.yourAi.desc",
+    ctaKey: "settingsHub.yourAi.cta",
+    accent: "blue",
+    testId: "settings-hub-ai",
+  },
+  {
     href: "/settings/payments",
     titleKey: "settingsHub.clientPayments.title",
     descKey: "settingsHub.clientPayments.desc",

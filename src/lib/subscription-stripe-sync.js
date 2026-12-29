@@ -4,7 +4,9 @@ import { getStripeServerClient } from "@/lib/stripe-payments";
 import { upsertContractorSubscriptionFromStripe } from "@/lib/stripe-webhook-processing";
 import {
   fetchStripeSubscriptionStatus,
+  fetchTenantAccessRevocation,
   resolveTenantSubscriptionAccess,
+  shouldReconcileSubscription,
   syncUserSubscriptionMetadata,
 } from "@/lib/subscription-access";
 
@@ -25,8 +27,11 @@ export async function reconcileTenantSubscriptionFromStripe({
     throw new Error("tenantDbId is required");
   }
 
-  const existingStatus = await fetchStripeSubscriptionStatus(tenantId, resolvedUserId);
-  if (existingStatus && ACTIVE_STATUSES.has(existingStatus)) {
+  const existingLookup = await fetchStripeSubscriptionStatus(tenantId, resolvedUserId);
+  const revocationLookup = await fetchTenantAccessRevocation(tenantId);
+  const existingStatus = existingLookup.status || "";
+
+  if (existingLookup.outcome === "found" && ACTIVE_STATUSES.has(existingStatus) && revocationLookup.outcome !== "revoke") {
     if (resolvedUserId) {
       await syncUserSubscriptionMetadata({
         userId: resolvedUserId,
@@ -37,6 +42,25 @@ export async function reconcileTenantSubscriptionFromStripe({
     return {
       activated: true,
       source: "database",
+      stripeSubscriptionStatus: existingStatus,
+    };
+  }
+
+  if (!shouldReconcileSubscription({
+    subscriptionOutcome: existingLookup.outcome,
+    revocationOutcome: revocationLookup.outcome,
+  })) {
+    const reason =
+      existingLookup.outcome === "error" ||
+      existingLookup.outcome === "unconfigured" ||
+      revocationLookup.outcome === "error" ||
+      revocationLookup.outcome === "unconfigured"
+        ? "lookup_unavailable"
+        : "database_denial";
+    return {
+      activated: false,
+      source: "database",
+      reason,
       stripeSubscriptionStatus: existingStatus,
     };
   }
@@ -96,23 +120,41 @@ export async function reconcileTenantSubscriptionFromStripe({
     return { activated: false, source: "stripe", reason: "no_active_subscription" };
   }
 
+  const beforeWrite = await fetchStripeSubscriptionStatus(tenantId, resolvedUserId);
+  if (beforeWrite.outcome === "found") {
+    return {
+      activated: ACTIVE_STATUSES.has(String(beforeWrite.status || "")),
+      source: "database",
+      reason: ACTIVE_STATUSES.has(String(beforeWrite.status || "")) ? null : "database_denial",
+      stripeSubscriptionStatus: beforeWrite.status || "",
+    };
+  }
+  if (beforeWrite.outcome !== "none") {
+    return {
+      activated: false,
+      source: "database",
+      reason: "lookup_unavailable",
+      stripeSubscriptionStatus: "",
+    };
+  }
+
   let lastResult = null;
   for (const subscription of candidates) {
     lastResult = await upsertContractorSubscriptionFromStripe(subscription);
   }
 
-  const stripeSubscriptionStatus = await fetchStripeSubscriptionStatus(tenantId, resolvedUserId);
+  const afterWrite = await fetchStripeSubscriptionStatus(tenantId, resolvedUserId);
   const access = await resolveTenantSubscriptionAccess({
     tenantDbId: tenantId,
     userId: resolvedUserId,
     role: "owner",
-    isSubscribed: ACTIVE_STATUSES.has(String(stripeSubscriptionStatus || "")),
+    isSubscribed: ACTIVE_STATUSES.has(String(afterWrite.status || "")),
   });
 
   return {
     activated: access.hasBusinessAccess,
     source: "stripe",
-    stripeSubscriptionStatus: stripeSubscriptionStatus || "",
+    stripeSubscriptionStatus: afterWrite.status || "",
     hasBusinessAccess: access.hasBusinessAccess,
     subscriptionState: access.state,
     internalId: lastResult?.internalId || null,

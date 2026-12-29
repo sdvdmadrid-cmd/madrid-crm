@@ -1,6 +1,5 @@
 import "server-only";
 
-import { supabaseAdmin } from "@/lib/supabase-admin";
 import {
   canWrite,
   forbiddenResponse,
@@ -12,6 +11,7 @@ import {
   isComplimentaryTenant,
 } from "@/lib/complimentary-access";
 import { getStripeServerClient } from "@/lib/stripe-payments";
+import { findPortalSubscription } from "@/lib/contractor-subscription-queries";
 
 export async function POST(request) {
   try {
@@ -50,14 +50,10 @@ export async function POST(request) {
       );
     }
 
-    const { data: subscription, error: queryError } = await supabaseAdmin
-      .from("contractor_subscriptions")
-      .select("stripe_customer_id, status")
-      .eq("tenant_id", context.tenantDbId)
-      .in("status", ["trialing", "active", "past_due", "paused"])
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
+    const { data: subscription, error: queryError } = await findPortalSubscription(
+      context.tenantDbId,
+      "stripe_customer_id, status",
+    );
 
     if (queryError) {
       throw new Error(`Error finding subscription: ${queryError.message}`);

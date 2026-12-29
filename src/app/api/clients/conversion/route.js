@@ -5,6 +5,8 @@ import {
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { cookieHeaderHasSession } from "@/lib/session-cookie";
 import {
+  canRead,
+  forbiddenResponse,
   getAuthenticatedTenantContext,
   getSubscriptionBlockedResponse,
   unauthenticatedResponse,
@@ -77,6 +79,7 @@ const { tenantDbId, role, authenticated  } = context;
     if (!authenticated) {
       return unauthenticatedResponse();
     }
+    if (!canRead(role)) return forbiddenResponse();
 
     const { searchParams } = new URL(request.url);
     const period = searchParams.get("period") || "all";

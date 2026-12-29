@@ -14,6 +14,13 @@ function isoDate(offsetDays = 0) {
   return d.toISOString().slice(0, 10);
 }
 
+function formatUsd(amount) {
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+  }).format(Number(amount || 0));
+}
+
 async function createPayrollEmployee(api, stamp) {
   const res = await api.post(`${ORIGIN}/api/payroll/employees`, {
     headers: { ...ORIGIN_HEADERS, "Content-Type": "application/json" },
@@ -113,9 +120,21 @@ test.describe("Payroll module audit", () => {
     await expect(page.getByLabel(/ZIP code/i)).toBeVisible();
     await expect(page.getByRole("group", { name: /Pay type/i })).toBeVisible();
 
-    await page.getByLabel(/Hourly rate/i).fill("25");
-    await expect(page.getByTestId("payroll-pay-preview")).toContainText("$41,600.00");
-    await expect(page.getByTestId("payroll-pay-preview")).toContainText("$800.00");
+    const settingsRes = await page.request.get(`${ORIGIN}/api/payroll/settings`);
+    expect(settingsRes.ok()).toBeTruthy();
+    const settingsJson = await settingsRes.json();
+    const weeklyHours =
+      Number(settingsJson?.data?.standardWeeklyHours) > 0
+        ? Number(settingsJson.data.standardWeeklyHours)
+        : 40;
+    const hourlyRate = 25;
+    const grossAnnual = hourlyRate * weeklyHours * 52;
+    const grossWeekly = hourlyRate * weeklyHours;
+
+    await page.getByLabel(/Hourly rate/i).fill(String(hourlyRate));
+    const preview = page.getByTestId("payroll-pay-preview");
+    await expect(preview).toContainText(formatUsd(grossAnnual));
+    await expect(preview).toContainText(formatUsd(grossWeekly));
 
     await expect(page.getByLabel(/Routing number/i)).toHaveCount(0);
     await page.getByText(/Pay by direct deposit/i).click();

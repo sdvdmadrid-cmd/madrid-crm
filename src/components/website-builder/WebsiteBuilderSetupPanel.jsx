@@ -3,6 +3,10 @@
 import Link from "next/link";
 import styles from "./website-builder.module.css";
 import CompanyLogoPanel from "./CompanyLogoPanel";
+import {
+  getCompanyCityLine,
+  getCompanyDisplayName,
+} from "@/lib/website-builder-company";
 
 export default function WebsiteBuilderSetupPanel({
   t,
@@ -19,9 +23,9 @@ export default function WebsiteBuilderSetupPanel({
     String(companyProfile?.logoDataUrl || "").trim();
   const logoPlacement = String(companyProfile?.logoPlacement || "top-left");
   const companyName =
-    companyProfile?.publicDisplayName || companyProfile?.companyName || t.launchCompanyFallback;
+    getCompanyDisplayName(companyProfile) || t.launchCompanyFallback;
   const phone = companyProfile?.phone || "—";
-  const city = companyProfile?.businessCity || companyProfile?.city || t.launchCityFallback;
+  const city = getCompanyCityLine(companyProfile) || t.launchCityFallback;
 
   return (
     <div className={styles.setupPanel}>

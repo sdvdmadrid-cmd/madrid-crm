@@ -1,4 +1,4 @@
-import { getAuthenticatedTenantContext,
+import { canRead, forbiddenResponse, getAuthenticatedTenantContext,
   getSubscriptionBlockedResponse, unauthenticatedResponse } from "@/lib/tenant";
 import { WEBSITE_MEDIA_BUCKET } from "@/lib/website-media-storage";
 import { supabaseAdmin } from "@/lib/supabase-admin";
@@ -6,6 +6,7 @@ import { supabaseAdmin } from "@/lib/supabase-admin";
 export async function GET(request) {
   const access = await getAuthenticatedTenantContext(request);
   if (!access.authenticated) return unauthenticatedResponse();
+  if (!canRead(access.role)) return forbiddenResponse();
 
   const openai = Boolean(String(process.env.OPENAI_API_KEY || "").trim());
   const supabaseUrl = Boolean(String(process.env.NEXT_PUBLIC_SUPABASE_URL || "").trim());
@@ -25,6 +26,7 @@ export async function GET(request) {
     }
   }
 
+  const imageModel = String(process.env.OPENAI_IMAGE_MODEL || "gpt-image-1").trim();
   const ready = openai && storageReady;
 
   return Response.json({
@@ -33,6 +35,9 @@ export async function GET(request) {
       ready,
       openai,
       storageReady,
+      imageModel,
+      /** Copy/chat AI can work even when the configured image model is unavailable on the API key. */
+      imagesReady: ready,
       bucket: WEBSITE_MEDIA_BUCKET,
     },
   });

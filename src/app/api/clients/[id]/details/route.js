@@ -2,6 +2,8 @@ import { loadClientDetailsBundle } from "@/lib/client-details-data";
 import { createClientErrorResponse } from "@/lib/client-records";
 import { cookieHeaderHasSession } from "@/lib/session-cookie";
 import {
+  canRead,
+  forbiddenResponse,
   getAuthenticatedTenantContext,
   getSubscriptionBlockedResponse,
   unauthenticatedResponse,
@@ -47,6 +49,7 @@ export async function GET(request, { params }) {
     if (subscriptionBlocked) return subscriptionBlocked;
     const { tenantDbId, role, authenticated  } = context;
         if (!authenticated) return unauthenticatedResponse();
+    if (!canRead(role)) return forbiddenResponse();
 
     const { id } = await params;
     if (!id) return badId();

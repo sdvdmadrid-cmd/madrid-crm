@@ -589,3 +589,94 @@
     min-height: 280px;
   }
 }
+
+.tradeScopeList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.hintText {
+  font-size: 12px;
+  color: var(--fb-text-muted, #64748b);
+  margin: 0 0 10px;
+  line-height: 1.45;
+}
+
+.visualActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.visualPreviewWrap {
+  margin-top: 12px;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--fb-border, #e5e7eb);
+  background: #f8fafc;
+}
+
+.visualPreview {
+  display: block;
+  width: 100%;
+  max-height: 280px;
+  object-fit: contain;
+}
+
+.tradeScopeModule {
+  border: 1px solid var(--fb-border, #e5e7eb);
+  border-radius: 10px;
+  background: #fafafa;
+  overflow: hidden;
+}
+
+.tradeScopeHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 8px 10px;
+}
+
+.tradeScopeInclude {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fb-text-muted, #64748b);
+}
+
+.tradeScopeToggle {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border: none;
+  background: transparent;
+  padding: 4px 2px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--fb-text-heading, #0f172a);
+  cursor: pointer;
+  text-align: left;
+}
+
+.tradeScopeToggle:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.tradeScopeChevron {
+  color: var(--fb-text-muted, #64748b);
+  font-size: 12px;
+}
+
+.tradeScopeBody {
+  padding: 0 10px 10px;
+  border-top: 1px solid var(--fb-border, #e5e7eb);
+}

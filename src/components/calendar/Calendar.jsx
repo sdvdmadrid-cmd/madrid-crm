@@ -5,6 +5,7 @@ import { useSearchParams, useRouter } from "next/navigation";
 import { useTranslation } from "react-i18next";
 import "@/i18n";
 import WeatherLocationAutocomplete from "@/components/calendar/WeatherLocationAutocomplete";
+import RouteOptimizerPanel from "@/components/calendar/RouteOptimizerPanel";
 import CalendarHeader from "./CalendarHeader";
 import DayCell from "./DayCell";
 import AppointmentModal from "./AppointmentModal";
@@ -775,6 +776,7 @@ export default function Calendar() {
                 ))}
               </ul>
             )}
+            <RouteOptimizerPanel dateKey={todayKey} appointments={appointments} />
           </div>
         </div>
       ) : null}

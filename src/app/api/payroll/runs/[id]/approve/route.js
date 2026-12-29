@@ -4,7 +4,7 @@ import {
 } from "@/lib/payroll-service";
 import { applyMutationCsrfGuard } from "@/lib/mutation-guard";
 import {
-  canWrite,
+  canManageSensitive,
   forbiddenResponse,
   getAuthenticatedTenantContext,
   getSubscriptionBlockedResponse,
@@ -23,7 +23,7 @@ export async function POST(request, { params }) {
     if (subscriptionBlocked) return subscriptionBlocked;
     const { authenticated, tenantDbId, role, userId  } = context;
         if (!authenticated) return unauthenticatedResponse();
-    if (!canWrite(role)) return forbiddenResponse();
+    if (!canManageSensitive(role)) return forbiddenResponse();
 
     const { id } = await params;
     const body = await request.json().catch(() => ({}));

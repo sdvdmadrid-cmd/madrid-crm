@@ -11,7 +11,7 @@ import {
 } from "@/lib/company-profile-store";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { uploadCompanyLogoFromDataUrl } from "@/lib/website-media-storage";
-import { getOpenAiClient } from "@/lib/openai-client";
+import { resolveOpenAiClient } from "@/lib/openai-client";
 import { assertSafeText } from "@/lib/input-sanitizer";
 import { buildAiErrorPayload, normalizeAiErrorCode } from "@/lib/ai-errors";
 import { getRequestLanguage } from "@/lib/ai-service";
@@ -123,7 +123,7 @@ export async function POST(request) {
     .join(" ");
 
   try {
-    const client = getOpenAiClient();
+    const client = await resolveOpenAiClient({ tenantId: access.tenantDbId });
     const response = await client.images.generate(
       {
         model: IMAGE_MODEL,

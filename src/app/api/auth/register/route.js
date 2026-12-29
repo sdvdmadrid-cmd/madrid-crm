@@ -10,6 +10,7 @@ import {
   generateUniqueTenantId,
   getRequestOrigin,
 } from "@/lib/supabase-auth";
+import { provisionTradeEstimateTemplatesForTenant } from "@/lib/trade-estimate-provision.js";
 
 const ALLOWED_ROLES = new Set(["admin", "owner", "worker", "contractor", "viewer"]);
 
@@ -64,8 +65,14 @@ export async function POST(request) {
     const name = (body.name || "").trim();
     const companyName = (body.companyName || "").trim().slice(0, 120);
     const requestedTenantId = sanitizeTenantSlug(body.tenantId);
-    const requestedRole = (body.role || "contractor").toString().toLowerCase();
-    const role = ALLOWED_ROLES.has(requestedRole) ? requestedRole : "worker";
+    const requestedRole = (body.role || "contractor").toString().trim().toLowerCase();
+    if (!ALLOWED_ROLES.has(requestedRole)) {
+      return new Response(
+        JSON.stringify({ success: false, error: "Role is not allowed" }),
+        { status: 400, headers: { "Content-Type": "application/json" } },
+      );
+    }
+    const role = requestedRole;
     const businessType = sanitizeBusinessType(
       body.businessType || body.industry,
     );
@@ -295,6 +302,12 @@ export async function POST(request) {
       isSelfSignup || usersInTenant === 0 ? "owner" : normalizeAppRole(role);
     const normalizedRole = normalizeAppRole(finalRole);
     const assignedRole = normalizedRole === "super_admin" ? "owner" : normalizedRole;
+    if (assignedRole === "denied") {
+      return new Response(
+        JSON.stringify({ success: false, error: "Role is not allowed" }),
+        { status: 400, headers: { "Content-Type": "application/json" } },
+      );
+    }
     const authPayload = {
       email,
       password,
@@ -351,6 +364,18 @@ export async function POST(request) {
           profile: { companyName, businessType },
           userId: createdUser.id,
         });
+        try {
+          await provisionTradeEstimateTemplatesForTenant({
+            tenantId: profileTenantId,
+            userId: createdUser.id,
+            tradeRaw: businessType,
+          });
+        } catch (provisionError) {
+          console.error(
+            "[api/auth/register] trade template provision failed (signup continues)",
+            provisionError?.message || provisionError,
+          );
+        }
       } catch (profileError) {
         console.error(
           "[api/auth/register] company profile upsert failed (signup continues)",

@@ -9,6 +9,8 @@ import {
   submitAchBatchForReview,
 } from "@/lib/payroll-ach-service.js";
 import {
+  canManageSensitive,
+  canRead,
   canWrite,
   forbiddenResponse,
   getAuthenticatedTenantContext,
@@ -23,8 +25,9 @@ export async function GET(request) {
     const context = await getAuthenticatedTenantContext(request);
     const subscriptionBlocked = getSubscriptionBlockedResponse(context);
     if (subscriptionBlocked) return subscriptionBlocked;
-    const { authenticated, tenantDbId  } = context;
+    const { authenticated, tenantDbId, role  } = context;
         if (!authenticated) return unauthenticatedResponse();
+    if (!canRead(role)) return forbiddenResponse();
 
     const url = new URL(request.url);
     const runId = url.searchParams.get("runId");
@@ -55,6 +58,10 @@ export async function POST(request) {
     const action = String(body.action || "").toLowerCase();
     const runId = body.runId;
     const batchId = body.batchId;
+    const sensitiveActions = new Set(["approve", "export", "transmit"]);
+    if (sensitiveActions.has(action) && !canManageSensitive(role)) {
+      return forbiddenResponse();
+    }
 
     if (action === "create_draft") {
       const result = await createAchBatchDraft({ tenantDbId, runId, userId });

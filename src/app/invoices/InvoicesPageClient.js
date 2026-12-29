@@ -32,6 +32,11 @@ import {
   normalizeMoney,
   resolveInvoiceStatus,
 } from "@/lib/invoice-payments";
+import {
+  computeManualInvoiceTotals,
+  normalizeTaxRate,
+  taxRateFromState,
+} from "@/lib/invoice-tax";
 import { buildFieldBasePoweredByHtml } from "@/lib/fieldbase-document-branding";
 import { buildInvoicePartyHtmlBlock } from "@/lib/invoice-party";
 import { buildInvoicePaymentInstructions } from "@/lib/invoice-client-payment-instructions";
@@ -46,9 +51,11 @@ const initialInvoice = {
   invoiceNumber: "",
   clientId: "",
   clientName: "",
+  clientEmail: "",
   invoiceTitle: "",
   quoteNumber: "",
   amount: "",
+  taxRate: "6.25",
   invoiceDate: todayIso(),
   dueDate: "",
   status: "Draft",
@@ -57,6 +64,34 @@ const initialInvoice = {
   notes: "",
   internalNotes: "",
 };
+
+function invoiceRecordToForm(invoice = {}, { preserveInvoiceDate = false } = {}) {
+  const createdDay = invoice.createdAt
+    ? String(invoice.createdAt).slice(0, 10)
+    : "";
+  return {
+    invoiceNumber: invoice.invoiceNumber || "",
+    clientId: invoice.clientId || "",
+    clientName: invoice.clientName || "",
+    clientEmail: invoice.clientEmail || "",
+    invoiceTitle: invoice.invoiceTitle || "",
+    quoteNumber: invoice.quoteNumber || "",
+    amount: invoice.amount != null && invoice.amount !== ""
+      ? String(invoice.amount)
+      : "",
+    taxRate:
+      invoice.taxRate != null && invoice.taxRate !== ""
+        ? String(invoice.taxRate)
+        : "6.25",
+    invoiceDate: preserveInvoiceDate && createdDay ? createdDay : (createdDay || todayIso()),
+    dueDate: invoice.dueDate || "",
+    status: invoice.status || "Draft",
+    preferredPaymentMethod: invoice.preferredPaymentMethod || "cash",
+    lineItems: normalizeInvoiceLineItemsForForm(invoice.lineItems),
+    notes: invoice.notes || "",
+    internalNotes: invoice.internalNotes || "",
+  };
+}
 
 const PAYMENT_METHOD_VALUES = [
   "cash",
@@ -170,6 +205,10 @@ export default function InvoicesPageClient({ initialList = null }) {
     [form],
   );
 
+  useEffect(() => {
+    if (isDirty && autoSaveLabel) setAutoSaveLabel("");
+  }, [isDirty, autoSaveLabel]);
+
   const selectedInvoice = useMemo(
     () => invoices.find((invoice) => invoice._id === selectedId) || null,
     [invoices, selectedId],
@@ -177,18 +216,22 @@ export default function InvoicesPageClient({ initialList = null }) {
 
   const formTotals = useMemo(() => {
     const lineSubtotal = sumInvoiceLineItemsTotals(form.lineItems);
-    const total = normalizeMoney(form.amount) || lineSubtotal;
-    const tax = 0;
+    const live = computeManualInvoiceTotals({
+      lineSubtotal,
+      amount: form.amount,
+      taxRate: form.taxRate,
+    });
     const paid = Number(selectedInvoice?.paidAmount || 0);
-    const balance = Math.max(0, Number((total - paid).toFixed(2)));
+    const balance = Math.max(0, Number((live.total - paid).toFixed(2)));
     return {
-      subtotal: lineSubtotal > 0 ? lineSubtotal : total,
-      tax,
-      total,
+      subtotal: live.subtotal,
+      tax: live.tax,
+      taxRate: live.taxRate,
+      total: live.total,
       paid,
       balance,
     };
-  }, [form.amount, form.lineItems, selectedInvoice]);
+  }, [form.amount, form.lineItems, form.taxRate, selectedInvoice]);
 
   const effectiveStatus = useMemo(
     () =>
@@ -236,13 +279,72 @@ export default function InvoicesPageClient({ initialList = null }) {
   };
 
   const handleLineItemsChange = (lineItems) => {
-    const total = sumInvoiceLineItemsTotals(lineItems);
-    setForm((prev) => ({
-      ...prev,
-      lineItems,
-      amount: total > 0 ? String(total) : prev.amount,
-    }));
+    const lineSubtotal = sumInvoiceLineItemsTotals(lineItems);
+    setForm((prev) => {
+      const live = computeManualInvoiceTotals({
+        lineSubtotal,
+        amount: lineSubtotal > 0 ? lineSubtotal : prev.amount,
+        taxRate: prev.taxRate,
+      });
+      return {
+        ...prev,
+        lineItems,
+        amount: live.total > 0 ? String(live.total) : prev.amount,
+      };
+    });
   };
+
+  const handleTaxRateChange = (nextRate) => {
+    setForm((prev) => {
+      const lineSubtotal = sumInvoiceLineItemsTotals(prev.lineItems);
+      const live = computeManualInvoiceTotals({
+        lineSubtotal,
+        amount: lineSubtotal > 0 ? lineSubtotal : prev.amount,
+        taxRate: nextRate,
+      });
+      return {
+        ...prev,
+        taxRate: String(normalizeTaxRate(nextRate)),
+        amount: live.total > 0 ? String(live.total) : prev.amount,
+      };
+    });
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const profileRes = await apiFetch("/api/company-profile");
+        if (!profileRes.ok || cancelled) return;
+        const profileJson = await profileRes.json();
+        const state =
+          profileJson?.data?.defaultTaxState ||
+          profileJson?.data?.state ||
+          "TX";
+        const rate = taxRateFromState(state, "TX");
+        if (cancelled || !(rate >= 0)) return;
+        setForm((prev) => {
+          if (selectedId) return prev;
+          const lineSubtotal = sumInvoiceLineItemsTotals(prev.lineItems);
+          const live = computeManualInvoiceTotals({
+            lineSubtotal,
+            amount: lineSubtotal > 0 ? lineSubtotal : prev.amount,
+            taxRate: rate,
+          });
+          return {
+            ...prev,
+            taxRate: String(rate),
+            amount: live.total > 0 ? String(live.total) : prev.amount,
+          };
+        });
+      } catch {
+        /* keep default tax rate */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedId]);
 
   const openPrintableInvoice = async (invoice) => {
     let printableInvoice = invoice;
@@ -500,9 +602,17 @@ export default function InvoicesPageClient({ initialList = null }) {
       return null;
     }
 
+    const liveTotals = computeManualInvoiceTotals({
+      lineSubtotal: lineTotal,
+      amount: form.amount || lineTotal,
+      taxRate: form.taxRate,
+    });
     const payload = {
       ...form,
-      amount: form.amount || String(lineTotal),
+      amount: String(liveTotals.total || form.amount || lineTotal),
+      taxRate: liveTotals.taxRate,
+      tax: liveTotals.tax,
+      subtotal: liveTotals.subtotal,
       lineItems: normalizeInvoiceLineItemsForSave(form.lineItems),
       status: asDraft
         ? "Draft"
@@ -523,6 +633,7 @@ export default function InvoicesPageClient({ initialList = null }) {
   };
 
   const applySavedInvoice = (saved) => {
+    const nextForm = invoiceRecordToForm(saved, { preserveInvoiceDate: true });
     setInvoices(
       selectedId
         ? invoices.map((invoice) =>
@@ -530,8 +641,9 @@ export default function InvoicesPageClient({ initialList = null }) {
           )
         : [saved, ...invoices.filter((item) => item._id !== saved._id)],
     );
-    setSelectedId(saved._id);
-    savedSnapshotRef.current = JSON.stringify(form);
+    setSelectedId(saved._id || saved.id);
+    setForm(nextForm);
+    savedSnapshotRef.current = JSON.stringify(nextForm);
   };
 
   const saveDraft = async ({ silent = false } = {}) => {
@@ -641,24 +753,9 @@ export default function InvoicesPageClient({ initialList = null }) {
       fullInvoice = invoice;
     }
 
-    const nextForm = {
-      invoiceNumber: fullInvoice.invoiceNumber || "",
-      clientId: fullInvoice.clientId || "",
-      clientName: fullInvoice.clientName || "",
-      clientEmail: fullInvoice.clientEmail || "",
-      invoiceTitle: fullInvoice.invoiceTitle || "",
-      quoteNumber: fullInvoice.quoteNumber || "",
-      amount: fullInvoice.amount || "",
-      invoiceDate: fullInvoice.createdAt
-        ? String(fullInvoice.createdAt).slice(0, 10)
-        : todayIso(),
-      dueDate: fullInvoice.dueDate || "",
-      status: fullInvoice.status || "Sent",
-      preferredPaymentMethod: fullInvoice.preferredPaymentMethod || "bank_transfer",
-      lineItems: normalizeInvoiceLineItemsForForm(fullInvoice.lineItems),
-      notes: fullInvoice.notes || "",
-      internalNotes: fullInvoice.internalNotes || "",
-    };
+    const nextForm = invoiceRecordToForm(fullInvoice, {
+      preserveInvoiceDate: true,
+    });
     setForm(nextForm);
     setSelectedId(fullInvoice._id || fullInvoice.id);
     setQuoteLookup(null);
@@ -994,6 +1091,7 @@ export default function InvoicesPageClient({ initialList = null }) {
           )}
           paymentMethodOptions={paymentMethodOptions(t)}
           onLineItemsChange={handleLineItemsChange}
+          onTaxRateChange={handleTaxRateChange}
           onSaveDraft={() => saveDraft()}
           onPreview={() => void previewInvoice()}
           onSendInvoice={() => void sendInvoiceFromForm()}

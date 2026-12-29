@@ -11,6 +11,7 @@ import {
   mergeAiServicesWithContractorCatalog,
   normalizeContractorServices,
 } from "@/lib/website-lead-form";
+import { suggestVisualThemeForIndustry } from "@/lib/public-site-visual-themes";
 
 export const WEBSITE_SECTIONS = [
   "hero",
@@ -155,6 +156,7 @@ export function buildInstantSiteFromIndustry(pack, profile, existingForm = {}) {
       serviceAreas,
       aiGeneratedAt: new Date().toISOString(),
       generationSource: "instant",
+      visualTheme: suggestVisualThemeForIndustry(pack.key),
     },
     galleryImagePrompts: galleryPrompts,
   };
@@ -236,7 +238,14 @@ Rules:
 `.trim();
 }
 
-export function buildFullSiteFromAi(parsed, pack, profile, existingForm = {}) {
+export function buildFullSiteFromAi(
+  parsed,
+  pack,
+  profile,
+  existingForm = {},
+  options = {},
+) {
+  const fullRebuild = options.fullRebuild === true;
   const defaults = buildIndustryWebsiteDefaults(pack, profile);
   const personalized = personalizeGeneratedContent(
     {
@@ -252,10 +261,12 @@ export function buildFullSiteFromAi(parsed, pack, profile, existingForm = {}) {
   );
 
   const content = sanitizeIndustryWebsiteContent(personalized, pack, profile);
-  content.services = mergeAiServicesWithContractorCatalog(
-    content.services,
-    existingForm.services,
-  );
+  if (!fullRebuild) {
+    content.services = mergeAiServicesWithContractorCatalog(
+      content.services,
+      existingForm.services,
+    );
+  }
 
   const presetSlots = createDefaultHeroPhotoSlots(pack);
   const aiHeroPrompts = Array.isArray(parsed.heroImagePrompts)

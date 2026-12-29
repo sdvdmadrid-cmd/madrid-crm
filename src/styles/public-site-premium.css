@@ -798,68 +798,89 @@ html.ps-public-scroll body {
 }
 
 .ps-lead-card {
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  position: relative;
+  overflow: hidden;
+  background: #ffffff;
+  border: 1px solid #dbe3ee;
   border-radius: 24px;
-  padding: clamp(24px, 4vw, 36px);
-  backdrop-filter: blur(20px);
+  padding: clamp(26px, 4vw, 38px);
   box-shadow:
-    0 32px 80px rgba(0, 0, 0, 0.35),
-    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    0 4px 0 color-mix(in srgb, var(--theme) 35%, transparent),
+    0 28px 64px rgba(15, 23, 42, 0.18),
+    0 0 0 1px rgba(255, 255, 255, 0.9) inset;
+}
+
+.ps-lead-card::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 5px;
+  background: linear-gradient(
+    90deg,
+    var(--theme),
+    color-mix(in srgb, var(--theme) 55%, #2563eb)
+  );
 }
 
 .ps-lead-trust {
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
-  margin-bottom: 24px;
+  margin-bottom: 20px;
 }
 
 .ps-lead-trust-pill {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 14px;
+  padding: 9px 15px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  color: #e2e8f0;
-  font-size: 12px;
-  font-weight: 700;
+  background: color-mix(in srgb, var(--theme) 11%, #f8fafc);
+  border: 1px solid color-mix(in srgb, var(--theme) 38%, #e2e8f0);
+  color: #0f172a;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
 }
 
 .ps-lead-steps {
   display: flex;
   gap: 8px;
-  margin-bottom: 28px;
+  margin-bottom: 10px;
 }
 
 .ps-lead-step-dot {
   flex: 1;
-  height: 4px;
+  height: 6px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.15);
-  transition: background 0.35s ease;
+  background: #e2e8f0;
+  transition:
+    background 0.35s ease,
+  box-shadow 0.35s ease;
 }
 
 .ps-lead-step-dot.ps-active {
   background: var(--theme);
-  box-shadow: 0 0 12px color-mix(in srgb, var(--theme) 60%, transparent);
+  box-shadow: 0 0 14px color-mix(in srgb, var(--theme) 55%, transparent);
 }
 
 .ps-lead-title {
-  font-size: clamp(1.35rem, 3vw, 1.75rem);
+  font-size: clamp(1.4rem, 3.2vw, 1.85rem);
   font-weight: 900;
-  color: #fff;
+  color: #0f172a;
   letter-spacing: -0.03em;
   margin-bottom: 8px;
+  line-height: 1.15;
 }
 
 .ps-lead-sub {
-  color: #94a3b8;
-  font-size: 15px;
+  color: #475569;
+  font-size: 16px;
   line-height: 1.6;
   margin-bottom: 24px;
+  font-weight: 500;
 }
 
 .ps-field {
@@ -870,10 +891,11 @@ html.ps-public-scroll body {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 13px;
-  font-weight: 700;
-  color: rgba(255, 255, 255, 0.92);
+  font-size: 14px;
+  font-weight: 800;
+  color: #1e293b;
   margin-bottom: 8px;
+  letter-spacing: -0.01em;
 }
 
 .ps-input,
@@ -882,9 +904,9 @@ html.ps-public-scroll body {
   width: 100%;
   padding: 14px 16px;
   border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  border: 1.5px solid #cbd5e1;
   background: #f8fafc;
-  color: #fff;
+  color: #0f172a;
   font-size: 15px;
   transition:
     border-color 0.2s,
@@ -899,7 +921,19 @@ html.ps-public-scroll body {
   outline: none;
   border-color: color-mix(in srgb, var(--theme) 70%, white);
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--theme) 25%, transparent);
-  background: #f8fafc;
+  background: #ffffff;
+  color: #0f172a;
+}
+
+.ps-textarea {
+  min-height: 120px;
+  resize: vertical;
+  line-height: 1.5;
+}
+
+.ps-select option {
+  color: #0f172a;
+  background: #ffffff;
 }
 
 .ps-input.ps-invalid {
@@ -910,8 +944,8 @@ html.ps-public-scroll body {
 .ps-field-error {
   margin-top: 6px;
   font-size: 12px;
-  font-weight: 600;
-  color: #fecaca;
+  font-weight: 700;
+  color: #b91c1c;
 }
 
 .ps-field-row {
@@ -931,18 +965,18 @@ html.ps-public-scroll body {
 }
 
 .ps-lead-progress {
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.07em;
   text-transform: uppercase;
-  color: rgba(226, 232, 240, 0.75);
-  margin: 0 0 8px;
+  color: color-mix(in srgb, var(--theme) 70%, #334155);
+  margin: 0 0 12px;
 }
 
 .ps-lead-alert {
-  background: rgba(239, 68, 68, 0.15);
-  border: 1px solid rgba(239, 68, 68, 0.4);
-  color: #fecaca;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #991b1b;
   padding: 12px 14px;
   border-radius: 12px;
   margin-bottom: 16px;
@@ -969,12 +1003,12 @@ html.ps-public-scroll body {
   gap: 8px;
   padding: 12px 14px;
   border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  background: #f1f5f9;
+  border: 1.5px solid #cbd5e1;
+  background: #f8fafc;
   cursor: pointer;
   font-size: 14px;
-  font-weight: 600;
-  color: #e2e8f0;
+  font-weight: 700;
+  color: #1e293b;
 }
 
 .ps-contact-pref:has(input:checked) {
@@ -983,11 +1017,11 @@ html.ps-public-scroll body {
 }
 
 .ps-review {
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1.5px solid #e2e8f0;
   border-radius: 14px;
   padding: 14px 16px;
   margin-bottom: 16px;
-  background: #f1f5f9;
+  background: #f8fafc;
 }
 
 .ps-review-row {
@@ -995,7 +1029,7 @@ html.ps-public-scroll body {
   justify-content: space-between;
   gap: 12px;
   padding: 8px 0;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  border-bottom: 1px solid #e2e8f0;
   font-size: 14px;
 }
 
@@ -1004,13 +1038,13 @@ html.ps-public-scroll body {
 }
 
 .ps-review-label {
-  color: #94a3b8;
-  font-weight: 600;
+  color: #64748b;
+  font-weight: 700;
 }
 
 .ps-review-value {
-  color: #f8fafc;
-  font-weight: 700;
+  color: #0f172a;
+  font-weight: 800;
   text-align: right;
 }
 
@@ -1323,15 +1357,22 @@ html.ps-public-scroll body {
 .ps-btn-next {
   flex: 1;
   min-width: 140px;
-  padding: 16px 24px;
+  padding: 17px 26px;
   border: none;
   border-radius: 14px;
-  background: var(--theme);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--theme) 92%, white),
+    var(--theme)
+  );
   color: #fff;
-  font-size: 16px;
-  font-weight: 800;
+  font-size: 17px;
+  font-weight: 900;
+  letter-spacing: -0.02em;
   cursor: pointer;
-  box-shadow: 0 12px 36px color-mix(in srgb, var(--theme) 50%, transparent);
+  box-shadow:
+    0 14px 40px color-mix(in srgb, var(--theme) 45%, transparent),
+    0 2px 0 color-mix(in srgb, var(--theme) 80%, #000);
   transition:
     transform 0.2s,
     filter 0.2s;
@@ -1350,10 +1391,10 @@ html.ps-public-scroll body {
 .ps-btn-back {
   padding: 16px 20px;
   border-radius: 14px;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  background: transparent;
-  color: #cbd5e1;
-  font-weight: 700;
+  border: 1.5px solid #cbd5e1;
+  background: #ffffff;
+  color: #475569;
+  font-weight: 800;
   cursor: pointer;
 }
 
@@ -1368,8 +1409,8 @@ html.ps-public-scroll body {
   height: 72px;
   margin: 0 auto 20px;
   border-radius: 50%;
-  background: rgba(16, 185, 129, 0.2);
-  color: #34d399;
+  background: #d1fae5;
+  color: #059669;
   display: flex;
   align-items: center;
   justify-content: center;

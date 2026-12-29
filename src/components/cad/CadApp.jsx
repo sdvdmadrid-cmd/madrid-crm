@@ -65,6 +65,7 @@ import {
   updatePropertySetbacks,
 } from "@/lib/cad-site-constraints";
 import { applyCadActions } from "@/lib/cad-assist-apply";
+import { quoteDesign } from "@/lib/cad-design-quote";
 import {
   addOpening as addBuildingOpening,
   findOpening,
@@ -201,6 +202,7 @@ export default function CadApp() {
   const [siteOpen, setSiteOpen] = useState(false);
   const [streetOpen, setStreetOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [designQuote, setDesignQuote] = useState(null);
   const [applyingEstimate, setApplyingEstimate] = useState(false);
   const [histVersion, setHistVersion] = useState(0);
   const mapRef = useRef(null);
@@ -904,14 +906,21 @@ export default function CadApp() {
 
   // ───────── site import / reference ─────────
   const loadSite = useCallback(
-    (site) => {
-      if (geometryRef.current.site?.imageUrl?.startsWith("blob:")) {
+    (site, options = {}) => {
+      if (geometryRef.current.site?.imageUrl?.startsWith("blob:") && geometryRef.current.site.imageUrl !== site?.imageUrl) {
         URL.revokeObjectURL(geometryRef.current.site.imageUrl);
       }
-      commit((prev) => ({ ...prev, site }));
+      commit((prev) => {
+        const base = options.replace
+          ? { ...createEmptyGeometry(), unitSystem: prev.unitSystem || "imperial" }
+          : prev;
+        const next = { ...base, site };
+        geometryRef.current = next;
+        return next;
+      });
       if (site?.widthIn) applyFit(site, unitSystem, 12);
       // Street View opens with the aerial so the facade is visible without hunting for the button.
-      if (Number.isFinite(Number(site?.lat)) && Number.isFinite(Number(site?.lng))) {
+      if (!options.skipStreet && Number.isFinite(Number(site?.lat)) && Number.isFinite(Number(site?.lng))) {
         setStreetOpen(true);
       }
       setStatus(`Sitio importado: ${site.address || "referencia aérea"} · dibuja encima de la imagen`);
@@ -1002,27 +1011,13 @@ export default function CadApp() {
         try {
           const payload = await getJsonOrThrow(
             await apiFetch(`/api/cad/site/footprint?lat=${encodeURIComponent(site.lat)}&lng=${encodeURIComponent(site.lng)}`, {
-              timeoutMs: 20000,
+              timeoutMs: 4000,
             }),
             "OpenStreetMap no respondió",
           );
           const list = Array.isArray(payload?.data?.candidates) ? payload.data.candidates : [];
           candidate = list[0] || null;
-          // Crude OSM rectangles are often off the real roof — prefer IA vision instead.
-          if (candidate?.ring?.length) {
-            const ring = candidate.ring;
-            const xs = ring.map((p) => Number(p[0] ?? p.lng ?? p.lon));
-            const ys = ring.map((p) => Number(p[1] ?? p.lat));
-            const looksBox =
-              ring.length <= 5 &&
-              Math.max(...xs) - Math.min(...xs) > 0 &&
-              Math.max(...ys) - Math.min(...ys) > 0;
-            if (looksBox && !opts.osmOnly) {
-              candidate = null;
-            } else {
-              sourceLabel = "OpenStreetMap";
-            }
-          }
+          if (candidate?.ring?.length || candidate?.points?.length) sourceLabel = "OpenStreetMap";
         } catch {
           candidate = null;
         }
@@ -1035,7 +1030,7 @@ export default function CadApp() {
             await apiFetch("/api/cad/site/trace-house", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              timeoutMs: 90000,
+              timeoutMs: 8000,
               body: JSON.stringify({
                 lat: site.lat,
                 lng: site.lng,
@@ -1088,32 +1083,29 @@ export default function CadApp() {
           : {}),
       };
       const pack = { ...made, building, siteShapes: [building] };
-      commit((prev) => {
-        // Replace prior auto-traced houses; keep manually drawn buildings.
-        const scrubbed = {
-          ...prev,
-          layers: (prev.layers || []).map((layer) => ({
-            ...layer,
-            shapes: (layer.shapes || []).filter(
-              (shape) =>
-                !(
-                  shape.kind === "building" &&
-                  (shape.traceSource || shape.osmId === "ai-vision" || String(shape.osmId || "").startsWith("way/"))
-                ),
-            ),
-          })),
-        };
-        return mergePackInto(scrubbed, pack);
-      });
+      const scrubbed = {
+        ...geometryRef.current,
+        layers: (geometryRef.current.layers || []).map((layer) => ({
+          ...layer,
+          shapes: (layer.shapes || []).filter(
+            (shape) =>
+              !(
+                shape.kind === "building" &&
+                (shape.traceSource || shape.osmId === "ai-vision" || String(shape.osmId || "").startsWith("way/"))
+              ),
+          ),
+        })),
+      };
+      const traced = mergePackInto(scrubbed, pack);
+      geometryRef.current = traced;
+      commit(() => traced);
       setSelectedId(building.id);
       setSelectedOpeningId("");
-      setViewMode("plan");
-      setStreetOpen(true);
       setSiteOpen(false);
       fitToHousePoints(points);
       const sq = Math.round(candidate.areaSqFt || 0);
       setStatus(
-        `Casa trazada (${sourceLabel || "auto"}) · ${sq ? `${sq} sq ft · ` : ""}contorno listo en 2D · Street View abierto · 3D Google = referencia real`,
+        `Casa trazada (${sourceLabel || "auto"}) · ${sq ? `${sq} sq ft · ` : ""}lista en 3D sobre la foto`,
       );
       return building;
     },
@@ -1197,12 +1189,16 @@ export default function CadApp() {
   // ───────── AI commands ─────────
   const runAssist = useCallback(
     async (actions = []) => {
-      if (!Array.isArray(actions) || !actions.length) return [];
+      if (!Array.isArray(actions) || !actions.length) return { done: [], quote: null };
       const done = [];
       const load = actions.find((action) => action.type === "load_site" && action.query);
-      let rest = actions;
+      const rest = actions.filter((action) => action.type !== "load_site");
+      const wantsTrace = rest.some((action) => action.type === "trace_house");
+      const wants3d = rest.some((action) => action.type === "show_3d" || action.type === "front_modern");
+      const wantsQuote = rest.some((action) => action.type === "quote" || action.type === "front_modern" || action.type === "set_surface");
+      const drawActions = rest.filter((action) => !["trace_house", "show_3d", "quote"].includes(action.type));
+
       if (load) {
-        rest = actions.filter((action) => action.type !== "load_site");
         try {
           const payload = await getJsonOrThrow(
             await apiFetch(`/api/cad/site?q=${encodeURIComponent(load.query)}`, { timeoutMs: 25000 }),
@@ -1223,38 +1219,68 @@ export default function CadApp() {
           } catch {
             imageUrl = "";
           }
-          loadSite({ ...site, imageUrl: imageUrl || makeFakeAerialDataUrl(), fakeHouse: !imageUrl });
+          const loaded = { ...site, imageUrl: imageUrl || makeFakeAerialDataUrl(), fakeHouse: !imageUrl };
+          const fresh = { ...createEmptyGeometry(), unitSystem: geometryRef.current.unitSystem || "imperial", site: loaded };
+          geometryRef.current = fresh;
+          loadSite(loaded, { replace: true, skipStreet: true });
+          if (wants3d || wantsTrace) {
+            setViewMode("iso");
+            setStatus("Foto del terreno lista. Trazando la casa…");
+          }
           done.push(describeAction(load));
         } catch (error) {
           done.push(`No se pudo importar el sitio (${error.message})`);
         }
       }
 
-      if (rest.length) {
-        const applied = applyCadActions(geometryRef.current, rest, {
+      if (wantsTrace) {
+        const traced = await traceHouseEasy();
+        done.push(traced ? "Casa trazada sobre la foto" : "No pude trazar la casa en esa foto");
+      }
+
+      let changed = false;
+      if (drawActions.length) {
+        const applied = applyCadActions(geometryRef.current, drawActions, {
           fieldProductId:
             activeProduct?.kind === "area" && FIELD_CATEGORIES.has(activeProduct.category) ? activeProduct.id : undefined,
         });
+        changed = applied.changed;
         if (applied.changed) {
+          geometryRef.current = applied.geometry;
           commit(() => applied.geometry);
           setTool("select");
           setDraft(null);
-          setViewMode("plan");
-          requestAnimationFrame(() => fitView(applied.geometry));
+          if (!wants3d) setViewMode("plan");
+          if (!wants3d) requestAnimationFrame(() => fitView(applied.geometry));
           setStatus("El asistente dibujó en el plano");
         }
+        if (applied.notes?.includes("need_house")) done.push("Falta la casa para poner el hardscape");
         for (const effect of applied.effects) {
           if (effect.type === "undo") undo();
           if (effect.type === "fit") fitView();
           if (effect.type === "zoom_in") zoomBy(1.25);
           if (effect.type === "zoom_out") zoomBy(0.8);
-          if (effect.type === "trace_house") {
-            await traceHouseEasy({ aiOnly: true });
-          }
         }
-        for (const action of rest) done.push(describeAction(action));
+        for (const action of drawActions) done.push(describeAction(action));
       }
-      return done;
+
+      if (wants3d) {
+        setViewMode("iso");
+        setStatus(
+          geometryRef.current.site?.lat
+            ? "3D de la casa real. Empieza suave y se afina sola, sin recargar el barrio."
+            : "3D del diseño. Importa la dirección para ver la casa real.",
+        );
+        done.push("Vista 3D");
+      }
+
+      let quote = null;
+      if (wantsQuote || changed) {
+        quote = quoteDesign(geometryRef.current);
+        if (quote.lines.length || wantsQuote) setDesignQuote(quote);
+        if (quote.lines.length) done.push(`Total $${quote.total.toFixed(2)}`);
+      }
+      return { done, quote };
     },
     [activeProduct, commit, fitView, loadSite, traceHouseEasy, undo, zoomBy],
   );
@@ -2047,7 +2073,7 @@ export default function CadApp() {
           setViewMode(mode);
           setStatus(
             mode === "iso"
-              ? "Vista 3D: rueda acerca, doble clic acerca al punto, Street View en la barra"
+              ? "Casa real en 3D. Rueda para acercar, doble clic para ir a un punto."
               : "Vista 2D",
           );
         }}
@@ -2230,7 +2256,7 @@ export default function CadApp() {
             dirty={dirty}
           />
         ) : null}
-        <AiDock onRun={runAssist} getSnapshot={() => window.__fieldbaseCadSnapshot?.() || {}} />
+        <AiDock quote={designQuote} onRun={runAssist} getSnapshot={() => window.__fieldbaseCadSnapshot?.() || {}} />
       </RightPanel>
 
       <StatusBar

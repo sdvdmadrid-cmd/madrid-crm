@@ -1,6 +1,5 @@
 import "server-only";
 
-import { supabaseAdmin } from "@/lib/supabase-admin";
 import {
   canWrite,
   forbiddenResponse,
@@ -12,6 +11,7 @@ import {
   isComplimentaryTenant,
 } from "@/lib/complimentary-access";
 import { cancelContractorSubscription } from "@/lib/stripe-payments";
+import { findCancelableSubscription } from "@/lib/contractor-subscription-queries";
 
 /**
  * POST /api/subscriptions/cancel
@@ -38,13 +38,10 @@ export async function POST(request) {
       });
     }
 
-    // Get current subscription
-    const { data: subscription, error: queryError } = await supabaseAdmin
-      .from("contractor_subscriptions")
-      .select("id, status")
-      .eq("tenant_id", context.tenantDbId)
-      .in("status", ["trialing", "active", "paused"])
-      .maybeSingle();
+    const { data: subscription, error: queryError } = await findCancelableSubscription(
+      context.tenantDbId,
+      "id, status",
+    );
 
     if (queryError) {
       throw new Error(`Error finding subscription: ${queryError.message}`);

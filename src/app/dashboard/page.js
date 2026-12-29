@@ -309,8 +309,8 @@ export default function RevenueDashboardPage() {
           <Link href="/clients?action=new" className={styles.coPrimaryAction}>
             {t("dashboardControl.actions.addClient")}
           </Link>
-          <Link href="/dashboard/financial" className={styles.secondaryAction}>
-            Business P&L
+          <Link href="/reports" className={styles.secondaryAction}>
+            {t("sidebar.reports")}
           </Link>
           <Link
             href="/settings/payments"

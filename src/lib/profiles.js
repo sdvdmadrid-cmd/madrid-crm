@@ -1,6 +1,6 @@
 import "server-only";
 
-import { normalizeAppRole } from "@/lib/access-control";
+import { DENIED_ROLE, normalizeAppRole } from "@/lib/access-control";
 
 let supabaseAdminPromise = null;
 
@@ -18,9 +18,13 @@ const PROFILES = "profiles";
 
 function toPersistedProfileRole(role) {
   const normalized = normalizeAppRole(role);
-  if (normalized === "super_admin") return "admin";
-  if (normalized === "admin") return "admin";
-  return "worker";
+  if (normalized === "super_admin" || normalized === "admin") return "admin";
+  if (normalized === "owner") return "owner";
+  if (normalized === "worker") return "worker";
+  if (normalized === "viewer") return "viewer";
+  throw new Error(
+    `Refusing to persist role "${normalized || DENIED_ROLE}" as a worker`,
+  );
 }
 
 function mapProfile(row) {

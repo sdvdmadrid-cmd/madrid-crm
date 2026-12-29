@@ -42,6 +42,12 @@ const PAGE_DEFS = [
     capabilities: ["crm.summary", "crm.leads", "crm.navigate"],
   },
   {
+    match: (path) => path.startsWith("/maps"),
+    id: "maps_earth",
+    label: "Maps & Earth",
+    capabilities: ["maps.site_photo", "maps.visual_mockup", "maps.navigate"],
+  },
+  {
     match: (path) => path.startsWith("/calendar") || path.startsWith("/appointments"),
     id: "scheduling",
     label: "Calendar",

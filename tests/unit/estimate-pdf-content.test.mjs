@@ -5,6 +5,7 @@ import {
   displayServiceLineName,
   parseScopeOfWorkBlocks,
   buildPaymentSchedule,
+  estimateServiceLineAmounts,
 } from "../../src/lib/estimate-pdf-content.js";
 
 describe("estimate-pdf-content", () => {
@@ -29,6 +30,18 @@ describe("estimate-pdf-content", () => {
     );
     assert.equal(paragraphs[0], "Overview paragraph");
     assert.deepEqual(bullets, ["First task", "Second task"]);
+  });
+
+  it("derives unit price when only a line total is stored", () => {
+    const amounts = estimateServiceLineAmounts({ qty: 4, price: 200 });
+    assert.equal(amounts.unit, 50);
+    assert.equal(amounts.lineTotal, 200);
+  });
+
+  it("multiplies unit price when the line total is absent", () => {
+    const amounts = estimateServiceLineAmounts({ qty: 3, unitPrice: 40 });
+    assert.equal(amounts.unit, 40);
+    assert.equal(amounts.lineTotal, 120);
   });
 
   it("builds payment schedule from total", () => {

@@ -173,6 +173,30 @@ function sendWithMock() {
 }
 
 export async function sendEmail({ to, subject, html, text, metadata, attachments }) {
+  const emailDisabled =
+    String(process.env.EMAIL_DISABLED || "").trim() === "1";
+  const forceE2eMock =
+    process.env.NODE_ENV !== "production" &&
+    (String(process.env.E2E_FORCE_EMAIL_MOCK || "").trim() === "1" ||
+      String(process.env.E2E_BYPASS_RATE_LIMIT || "").trim() === "1");
+
+  // Isolation / local QA: never hit Resend. Mock success keeps workflows
+  // (invoice send, estimate send) testable without real delivery.
+  if (emailDisabled) {
+    if (process.env.NODE_ENV === "production") {
+      return {
+        success: false,
+        provider: "disabled",
+        error: "Email is disabled in this environment",
+      };
+    }
+    return sendWithMock();
+  }
+
+  if (forceE2eMock) {
+    return sendWithMock();
+  }
+
   if (EMAIL_PROVIDER === "resend") {
     return sendWithResend({ to, subject, html, text, metadata, attachments });
   }

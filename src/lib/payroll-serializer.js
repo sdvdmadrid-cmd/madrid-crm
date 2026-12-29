@@ -1,3 +1,6 @@
+import { resolveBusinessTimeZone } from "./payroll-business-timezone.js";
+import { parseWorkGeofence } from "./payroll-geofence-core.js";
+
 function toText(value) {
   return String(value ?? "").trim();
 }
@@ -107,6 +110,10 @@ export function serializePayrollRunItem(row = {}, employee = null) {
 
 export function serializePayrollSettings(row = {}) {
   const metadata = row.metadata && typeof row.metadata === "object" ? row.metadata : {};
+  const defaults = {
+    defaultWorkState: row.default_work_state || "",
+    metadata,
+  };
   return {
     tenantId: row.tenant_id || "",
     employerLegalName: row.employer_legal_name || "",
@@ -114,7 +121,9 @@ export function serializePayrollSettings(row = {}) {
     defaultPaySchedule: row.default_pay_schedule || "biweekly",
     standardWeeklyHours: Number(row.standard_weekly_hours ?? 40),
     payWeekStartDay: Number(row.pay_week_start_day ?? 1),
-    defaultWorkState: row.default_work_state || "",
+    defaultWorkState: defaults.defaultWorkState,
+    businessTimeZone: resolveBusinessTimeZone(defaults),
+    workGeofence: parseWorkGeofence({ metadata, defaultWorkState: defaults.defaultWorkState }),
     futaRate: Number(row.futa_rate ?? 0.006),
     sutaRate: Number(row.suta_rate ?? 0.027),
     autoSplitOvertime: metadata.autoSplitOvertime !== false,

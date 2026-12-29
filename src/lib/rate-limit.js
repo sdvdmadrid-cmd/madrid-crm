@@ -6,6 +6,11 @@ import { supabaseAdmin } from "@/lib/supabase-admin";
 // dragging server-only / supabase into the test harness. See that
 // file's header for the full bucketing strategy.
 import { publicQuoteCapsForAction } from "@/lib/public-quote-rate-limit-buckets";
+import {
+  resolveRouteOptimizeDailyLimit,
+  routeOptimizeQuotaKey,
+  utcDateYmd,
+} from "@/lib/google-maps-usage-core";
 
 const RATE_LIMIT_TABLE = "auth_rate_limits";
 const WINDOW_MS = 10 * 60 * 1000;
@@ -394,6 +399,63 @@ export async function checkBillPaymentsRateLimit({
     { key: buildKey(`${prefix}:tenant`, tenantId) },
     { key: buildKey(`${prefix}:user`, userId) },
   ]);
+}
+
+function bypassMapsUsageQuota() {
+  return (
+    process.env.NODE_ENV !== "production" ||
+    process.env.E2E_BYPASS_RATE_LIMIT === "1"
+  );
+}
+
+function quotaDayKey(state) {
+  if (!state?.firstAttemptAt) return "";
+  return state.firstAttemptAt.toISOString().slice(0, 10);
+}
+
+function endOfUtcDay(date = new Date()) {
+  const end = new Date(date);
+  end.setUTCHours(23, 59, 59, 999);
+  return end;
+}
+
+export async function getRouteOptimizeDailyQuota(tenantId) {
+  const limit = resolveRouteOptimizeDailyLimit();
+  if (bypassMapsUsageQuota()) {
+    return { allowed: true, limit, used: 0, remaining: limit };
+  }
+
+  const day = utcDateYmd();
+  const key = routeOptimizeQuotaKey(tenantId, day);
+  const state = await readState(key);
+  const used = quotaDayKey(state) === day ? Number(state.count || 0) : 0;
+  const remaining = Math.max(0, limit - used);
+  return {
+    allowed: used < limit,
+    limit,
+    used,
+    remaining,
+  };
+}
+
+export async function recordRouteOptimizeDailyQuota(tenantId) {
+  if (bypassMapsUsageQuota()) return;
+
+  const day = utcDateYmd();
+  const key = routeOptimizeQuotaKey(tenantId, day);
+  const state = await readState(key);
+  const sameDay = quotaDayKey(state) === day;
+  const nextCount = sameDay ? Number(state.count || 0) + 1 : 1;
+  const now = nowDate();
+
+  await writeState({
+    key,
+    count: nextCount,
+    firstAttemptAt: sameDay ? state.firstAttemptAt : now,
+    blockedUntil: null,
+    expiresAt: endOfUtcDay(now),
+    updatedAt: now,
+  });
 }
 
 export async function recordBillPaymentsRateLimit({

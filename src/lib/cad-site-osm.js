@@ -18,7 +18,7 @@ export const OVERPASS_ENDPOINTS = [
 ].filter(Boolean);
 
 export function overpassQuery(lat, lng, radiusM = 45) {
-  return `[out:json][timeout:20];way(around:${Math.round(radiusM)},${Number(lat).toFixed(7)},${Number(lng).toFixed(7)})["building"];out geom tags;`;
+  return `[out:json][timeout:3];way(around:${Math.round(radiusM)},${Number(lat).toFixed(7)},${Number(lng).toFixed(7)})["building"];out geom tags;`;
 }
 
 /**
@@ -57,7 +57,7 @@ export async function nominatimFootprint(lat, lng, { fetchImpl = fetch } = {}) {
   }
 }
 
-export async function fetchFootprints(lat, lng, { radiusM = 45, timeoutMs = 9000, endpoints = OVERPASS_ENDPOINTS, fetchImpl = fetch } = {}) {
+export async function fetchFootprints(lat, lng, { radiusM = 45, timeoutMs = 3200, endpoints = OVERPASS_ENDPOINTS, fetchImpl = fetch } = {}) {
   const tried = [];
   // Public mirrors are flaky: query them in parallel and take the first valid answer.
   const attempt = async (endpoint) => {
@@ -85,13 +85,11 @@ export async function fetchFootprints(lat, lng, { radiusM = 45, timeoutMs = 9000
       throw error;
     }
   };
-  for (let round = 0; round < 2; round += 1) {
-    try {
-      const won = await Promise.any(endpoints.map(attempt));
-      return { ok: true, candidates: won.candidates, endpoint: won.endpoint };
-    } catch {
-      if (round === 0) await new Promise((resolve) => setTimeout(resolve, 1200));
-    }
+  try {
+    const won = await Promise.any(endpoints.map(attempt));
+    return { ok: true, candidates: won.candidates, endpoint: won.endpoint };
+  } catch {
+    /* every mirror failed or timed out */
   }
   {
     return {

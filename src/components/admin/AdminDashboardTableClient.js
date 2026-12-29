@@ -54,6 +54,7 @@ export default function AdminDashboardTableClient({ rows }) {
   const [actionError, setActionError] = useState("");
   const [lastResetUrl, setLastResetUrl] = useState("");
   const [trialDays, setTrialDays] = useState(30);
+  const [accessReason, setAccessReason] = useState("");
 
   const tenantOptions = useMemo(() => {
     return tableRows.map((row) => ({
@@ -522,6 +523,16 @@ export default function AdminDashboardTableClient({ rows }) {
                     </button>
                   </div>
 
+                  <label className="block text-xs text-slate-600">
+                    Reason for application access lock or restore
+                    <textarea
+                      value={accessReason}
+                      onChange={(event) => setAccessReason(event.target.value)}
+                      maxLength={500}
+                      rows={2}
+                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                    />
+                  </label>
                   <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-1">
                     <button
                       type="button"
@@ -537,23 +548,31 @@ export default function AdminDashboardTableClient({ rows }) {
                     </button>
                     <button
                       type="button"
-                      disabled={actionLoading !== ""}
+                      disabled={actionLoading !== "" || accessReason.trim() === ""}
                       onClick={() =>
-                        runTenantAction("set_subscription", { subscribed: true }, "set_subscription_on")
+                        runTenantAction(
+                          "set_subscription",
+                          { subscribed: true, reason: accessReason.trim() },
+                          "set_subscription_on",
+                        )
                       }
                       className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-800 hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-60"
                     >
-                      {actionLoading === "set_subscription_on" ? "Updating..." : "Set subscribed"}
+                      {actionLoading === "set_subscription_on" ? "Updating..." : "Restore access"}
                     </button>
                     <button
                       type="button"
-                      disabled={actionLoading !== ""}
+                      disabled={actionLoading !== "" || accessReason.trim() === ""}
                       onClick={() =>
-                        runTenantAction("set_subscription", { subscribed: false }, "set_subscription_off")
+                        runTenantAction(
+                          "set_subscription",
+                          { subscribed: false, reason: accessReason.trim() },
+                          "set_subscription_off",
+                        )
                       }
                       className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800 hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-60"
                     >
-                      {actionLoading === "set_subscription_off" ? "Updating..." : "Remove subscription"}
+                      {actionLoading === "set_subscription_off" ? "Updating..." : "Revoke access"}
                     </button>
                   </div>
 

@@ -48,4 +48,72 @@ test.describe("Public lead API", () => {
     expect(configJson.data.slug).toBe(slug);
     expect(Array.isArray(configJson.data.services)).toBe(true);
   });
+
+  test("published site accepts a website lead and surfaces it for owner inbox", async ({
+    request,
+  }) => {
+    const loginRes = await request.get(
+      "/api/auth/dev-login?profile=admin&redirect=/website",
+    );
+    expect(loginRes.ok()).toBeTruthy();
+
+    const builderRes = await request.get("/api/website-builder");
+    if (!builderRes.ok()) {
+      test.skip();
+      return;
+    }
+    const builderJson = await builderRes.json();
+    const slug = String(builderJson?.data?.slug || "").trim();
+    const published = builderJson?.data?.published === true;
+    if (!slug || !published) {
+      test.skip();
+      return;
+    }
+
+    const configRes = await request.get(`/api/site/${slug}/lead-form-config`);
+    expect(configRes.ok()).toBeTruthy();
+    const configJson = await configRes.json();
+    const service =
+      configJson.data?.services?.[0] ||
+      builderJson?.data?.services?.[0]?.name ||
+      "General";
+
+    const unique = `e2e-lead-${Date.now()}`;
+    const payload = {
+      name: `Lead ${unique}`,
+      email: `${unique}@example.com`,
+      phone: "5558675309",
+      addressLine1: "123 Main St",
+      city: "Austin",
+      state: "TX",
+      zipCode: "78701",
+      serviceNeeded: service,
+      description: "Playwright lead flow test",
+      timeline: "asap",
+      contactPreference: "phone",
+      packageTier: "better",
+      formStartedAt: String(Date.now() - 5000),
+      submissionId: unique,
+    };
+
+    const turnstile = configJson.data?.turnstile;
+    if (turnstile?.required) {
+      payload.turnstileToken = "XXXX.DUMMY.TOKEN.XXXX";
+    }
+
+    const submitRes = await request.post(`/api/site/${slug}/contact`, {
+      data: payload,
+    });
+    expect(submitRes.ok()).toBeTruthy();
+    const submitJson = await submitRes.json();
+    expect(submitJson.success).toBe(true);
+    expect(submitJson.leadId).toBeTruthy();
+
+    const inboxRes = await request.get("/api/lead-inbox");
+    expect(inboxRes.ok()).toBeTruthy();
+    const inboxJson = await inboxRes.json();
+    const match = (inboxJson.data || []).find((row) => row.id === submitJson.leadId);
+    expect(match).toBeTruthy();
+    expect(match.name).toContain("Lead e2e-lead");
+  });
 });

@@ -1,8 +1,18 @@
 import { getAuthenticatedTenantContext } from "@/lib/tenant";
 import { supabaseAdmin } from "@/lib/supabase-admin";
-import { getRequestOrigin, generatePasswordRecoveryLink } from "@/lib/supabase-auth";
+import {
+  getRequestOrigin,
+  generatePasswordRecoveryLink,
+  getSupabaseUserFromRequest,
+  normalizeAuthUser,
+} from "@/lib/supabase-auth";
 import { reconcileTenantSubscriptionFromStripe } from "@/lib/subscription-stripe-sync";
 import { tenantDbIdFromUser } from "@/lib/platform-tenant-accounts";
+import { getProfileByUserId } from "@/lib/profiles";
+import {
+  recordTenantAccessEvent,
+  resolveTargetTenantMapping,
+} from "@/lib/tenant-access-events";
 
 function deriveStatus(userMetadata) {
   if (userMetadata?.complimentaryAccess === true) return "Active";
@@ -223,7 +233,79 @@ export async function POST(request, { params }) {
     }
 
     if (action === "set_subscription") {
+      const actorResult = await getSupabaseUserFromRequest(request);
+      const actorUser = actorResult?.user;
+      const actorRole = actorUser ? normalizeAuthUser(actorUser).role : "";
+      if (!actorUser?.id || actorRole !== "super_admin") {
+        return new Response(JSON.stringify({ success: false, error: "Forbidden" }), {
+          status: 403,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+
       const subscribed = body?.subscribed === true;
+      const reason = String(body?.reason || "").trim();
+      if (!reason || reason.length > 500) {
+        return new Response(
+          JSON.stringify({ success: false, error: "A reason is required." }),
+          { status: 400, headers: { "Content-Type": "application/json" } },
+        );
+      }
+
+      let profile = null;
+      try {
+        profile = await getProfileByUserId(targetUserId);
+      } catch (profileError) {
+        console.warn(
+          "[admin/users/actions] profile lookup failed",
+          profileError instanceof Error ? profileError.message : profileError,
+        );
+        return new Response(
+          JSON.stringify({ success: false, error: "Unable to verify the target tenant." }),
+          { status: 503, headers: { "Content-Type": "application/json" } },
+        );
+      }
+
+      const mapping = resolveTargetTenantMapping({
+        profileTenantId: profile?.tenantId || null,
+        metadataTenantId:
+          currentUser.app_metadata?.tenant_db_id ||
+          currentUser.app_metadata?.tenantDbId ||
+          null,
+      });
+      if (!mapping.ok) {
+        const status = mapping.code === "tenant_mismatch" ? 409 : 422;
+        const error =
+          mapping.code === "tenant_mismatch"
+            ? "Target profile tenant and auth tenant do not match."
+            : "Target user has no valid tenant.";
+        return new Response(JSON.stringify({ success: false, error }), {
+          status,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+
+      const recorded = await recordTenantAccessEvent({
+        tenantId: mapping.tenantId,
+        action: subscribed ? "restore" : "revoke",
+        actorUserId: actorUser.id,
+        targetUserId,
+        reason,
+      });
+      if (!recorded.ok) {
+        const status = recorded.code === "unavailable" ? 503 : 500;
+        return new Response(
+          JSON.stringify({
+            success: false,
+            error:
+              recorded.code === "unavailable"
+                ? "Access revocation storage is not available."
+                : "Unable to record the access event.",
+          }),
+          { status, headers: { "Content-Type": "application/json" } },
+        );
+      }
+
       const now = Date.now();
       const trialEndMs = currentMeta?.trialEndDate
         ? new Date(currentMeta.trialEndDate).getTime()
@@ -257,8 +339,12 @@ export async function POST(request, { params }) {
             isSubscribed: subscribed,
             complimentaryAccess: nextMeta.complimentaryAccess === true,
             message: subscribed
-              ? "Subscription marked as active."
-              : "Subscription removed.",
+              ? "Administrative access lock removed. Stripe billing was not changed."
+              : "Application access revoked. Stripe billing was not changed.",
+            tenantId: mapping.tenantId,
+            actorUserId: actorUser.id,
+            targetUserId,
+            sequence: recorded.event?.sequence ?? null,
           },
         }),
         { status: 200, headers: { "Content-Type": "application/json" } },

@@ -1,6 +1,8 @@
 import { enforceSameOriginForMutation } from "@/lib/request-security";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import {
+  canRead,
+  forbiddenResponse,
   getAuthenticatedTenantContext,
   getSubscriptionBlockedResponse,
   unauthenticatedResponse,
@@ -69,6 +71,10 @@ export async function GET(request) {
     if (subscriptionBlocked) return subscriptionBlocked;
 const { tenantDbId, role, authenticated  } = context;
     if (!authenticated) return unauthenticatedResponse();
+    if (!canRead(role)) return forbiddenResponse();
+    if (String(role || "").toLowerCase() !== "super_admin" && !tenantDbId) {
+      return forbiddenResponse();
+    }
 
     let query = supabaseAdmin
       .from(TABLE)
@@ -106,6 +112,10 @@ export async function PATCH(request) {
     if (subscriptionBlocked) return subscriptionBlocked;
 const { tenantDbId, role, authenticated  } = context;
     if (!authenticated) return unauthenticatedResponse();
+    if (!canRead(role)) return forbiddenResponse();
+    if (String(role || "").toLowerCase() !== "super_admin" && !tenantDbId) {
+      return forbiddenResponse();
+    }
 
     const body = await request.json().catch(() => ({}));
     const id = String(body.id || "").trim();

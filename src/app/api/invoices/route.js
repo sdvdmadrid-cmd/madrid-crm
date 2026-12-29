@@ -10,6 +10,12 @@ import {
   normalizePaymentMethod,
   resolveInvoiceStatus,
 } from "@/lib/invoice-payments";
+import {
+  computeManualInvoiceTotals,
+  invoiceMoneyToCents,
+  normalizeTaxRate,
+} from "@/lib/invoice-tax";
+import { sumInvoiceLineItemsTotals } from "@/lib/invoice-line-items";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import {
   logSupabaseError,
@@ -184,8 +190,19 @@ export async function POST(request) {
     const body = await request.json();
     const nowIso = new Date().toISOString();
     const lineItems = normalizeInvoiceLineItemsForSave(body.lineItems);
-    const amount = normalizeMoney(body.amount);
-    const amountCents = Math.round(amount * 100);
+    const lineSubtotal = sumInvoiceLineItemsTotals(lineItems);
+    const taxRate = normalizeTaxRate(
+      body.taxRate ?? body.tax_rate ?? 0,
+    );
+    const money = computeManualInvoiceTotals({
+      lineSubtotal,
+      amount: body.amount,
+      taxRate,
+    });
+    const amount = money.total > 0 ? money.total : normalizeMoney(body.amount);
+    const amountCents = invoiceMoneyToCents(amount);
+    const subtotalCents = invoiceMoneyToCents(money.subtotal);
+    const taxCents = invoiceMoneyToCents(money.tax);
     const submittedQuoteId = normalizeUuid(body.quoteId);
     const submittedQuoteNumber = normalizeBaseNumber(body.quoteNumber);
 
@@ -296,8 +313,8 @@ export async function POST(request) {
       amount,
       due_date: normalizeTimestamp(body.dueDate),
       items: lineItems,
-      subtotal_cents: amountCents,
-      tax_cents: 0,
+      subtotal_cents: subtotalCents,
+      tax_cents: taxCents,
       total_cents: amountCents,
       notes: String(body.notes || "").trim(),
       internal_notes: String(body.internalNotes || "").trim(),

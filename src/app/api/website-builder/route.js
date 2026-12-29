@@ -31,6 +31,11 @@ import {
   normalizeWebsiteSlug,
   revalidatePublicWebsitePaths,
 } from "@/lib/public-website-routing";
+import { PUBLIC_VISUAL_THEME_KEYS } from "@/lib/public-site-visual-themes";
+import {
+  HERO_BACKDROP_HERO_PHOTO,
+  HERO_BACKDROP_SOLID_BLACK,
+} from "@/lib/public-site-hero-backdrop";
 import { revalidatePath, revalidateTag } from "next/cache";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { normalizeSiteAnalytics } from "@/lib/site-analytics";
@@ -227,6 +232,8 @@ function serializeWebsiteRow(row, profile, request, options = {}) {
         : [],
       aiGeneratedAt: siteMetaRow.aiGeneratedAt || null,
       portfolio: normalizePortfolio(siteMetaRow.portfolio),
+      visualTheme: String(siteMetaRow.visualTheme || "").trim(),
+      heroBackdrop: String(siteMetaRow.heroBackdrop || "").trim(),
     },
   };
 }
@@ -543,6 +550,24 @@ export async function POST(request) {
         .filter(Boolean)
         .slice(0, 8);
       metaChanged = true;
+    }
+    if (typeof sm.visualTheme === "string") {
+      const vt = sm.visualTheme.trim();
+      if (PUBLIC_VISUAL_THEME_KEYS.includes(vt) || vt === "") {
+        nextMeta.visualTheme = vt;
+        metaChanged = true;
+      }
+    }
+    if (typeof sm.heroBackdrop === "string") {
+      const hb = sm.heroBackdrop.trim();
+      if (
+        hb === "" ||
+        hb === HERO_BACKDROP_SOLID_BLACK ||
+        hb === HERO_BACKDROP_HERO_PHOTO
+      ) {
+        nextMeta.heroBackdrop = hb;
+        metaChanged = true;
+      }
     }
     if (sm.portfolio && typeof sm.portfolio === "object") {
       nextMeta.portfolio = normalizePortfolio(sm.portfolio);

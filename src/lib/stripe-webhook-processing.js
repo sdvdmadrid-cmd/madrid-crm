@@ -1,10 +1,20 @@
-import { computeBillStatus, createNotification, maybeCreateNextRecurringBill } from "@/lib/bill-payments";
+import {
+  enqueueBillPaymentSideEffects,
+  processBillPaymentSideEffectsForTransaction,
+} from "@/lib/bill-payment-side-effects";
+import { computeBillStatus } from "@/lib/bill-payments";
+import {
+  applyBillPaymentStatusFromStripe,
+  applyPaymentStatusFromStripe,
+  applySubscriptionStatusFromStripe,
+} from "@/lib/stripe-financial-integrity";
 import { updateConnectProfileByAccountId } from "@/lib/stripe-connect-storage";
 import {
   getStripeServerClient,
   requireWebhookPaymentResources,
   syncInvoicePaymentSummary,
 } from "@/lib/stripe-payments";
+import { normalizeSubscriptionDbStatus } from "@/lib/subscription-access-core";
 import { syncUserSubscriptionMetadata } from "@/lib/subscription-access";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { logSupabaseError } from "@/lib/supabase-db";
@@ -22,16 +32,6 @@ function jsonResponse(payload, status = 200) {
     status,
     headers: { "Content-Type": "application/json" },
   });
-}
-
-function normalizeSubscriptionDbStatus(stripeStatus) {
-  const status = String(stripeStatus || "").toLowerCase();
-  if (status === "canceled") return "cancelled";
-  if (status === "incomplete" || status === "incomplete_expired") return "past_due";
-  if (["trialing", "active", "paused", "past_due", "cancelled"].includes(status)) {
-    return status;
-  }
-  return "active";
 }
 
 function isActiveSubscriptionStatus(status) {
@@ -104,7 +104,7 @@ async function syncSubscriptionUserAccess({
   return { userId: resolvedUserId, active };
 }
 
-export async function upsertContractorSubscriptionFromStripe(subscription) {
+export async function upsertContractorSubscriptionFromStripe(subscription, options = {}) {
   const metadata = subscription?.metadata || {};
   const tenantId = String(metadata.tenant_id || "");
   const planId = String(metadata.plan_id || "");
@@ -113,126 +113,69 @@ export async function upsertContractorSubscriptionFromStripe(subscription) {
   const customerId = String(subscription?.customer || "");
   const stripeStatus = String(subscription?.status || "").toLowerCase();
   const dbStatus = normalizeSubscriptionDbStatus(stripeStatus);
+  const eventId = String(options.eventId || "").trim();
+  const eventCreated = Number(options.eventCreated);
 
   if (!tenantId) {
     throw new Error(
       `[stripe-webhook-processing] missing tenant_id in subscription metadata (${subscription?.id || "unknown"})`,
     );
   }
+  if (!eventId || !Number.isFinite(eventCreated)) {
+    throw new Error(
+      `[stripe-webhook-processing] missing Stripe event fence for subscription ${subscription?.id || "unknown"}`,
+    );
+  }
 
-  const row = {
-    tenant_id: tenantId,
-    plan_id: planId || null,
-    stripe_subscription_id: subscription.id,
-    stripe_customer_id: customerId,
-    status: dbStatus,
+  const applied = await applySubscriptionStatusFromStripe({
+    stripeSubscriptionId: subscription.id,
+    tenantId,
+    planId: planId || null,
+    stripeCustomerId: customerId || null,
+    nextStatus: dbStatus,
+    eventId,
+    eventCreated,
+    currentPeriodStart: subscription.current_period_start
+      ? new Date(subscription.current_period_start * 1000).toISOString()
+      : null,
+    currentPeriodEnd: subscription.current_period_end
+      ? new Date(subscription.current_period_end * 1000).toISOString()
+      : null,
     metadata: {
       user_id: userId || null,
       source: source || null,
       plan_id: planId || null,
     },
-    current_period_start: subscription.current_period_start
-      ? new Date(subscription.current_period_start * 1000).toISOString()
-      : null,
-    current_period_end: subscription.current_period_end
-      ? new Date(subscription.current_period_end * 1000).toISOString()
-      : null,
-    updated_at: new Date().toISOString(),
-  };
-
-  let internalId = null;
-
-  const { data: existingByStripe, error: existingByStripeError } = await supabaseAdmin
-    .from(CONTRACTOR_SUBSCRIPTIONS)
-    .select("id")
-    .eq("stripe_subscription_id", subscription.id)
-    .maybeSingle();
-
-  if (existingByStripeError) {
-    logSupabaseError(
-      "[stripe-webhook-processing][subscription.lookup]",
-      existingByStripeError,
-      { subscriptionId: subscription.id, tenantId },
-    );
-    throw new Error(existingByStripeError.message);
-  }
-
-  if (existingByStripe?.id) {
-    internalId = existingByStripe.id;
-    const { error: updateError } = await supabaseAdmin
-      .from(CONTRACTOR_SUBSCRIPTIONS)
-      .update(row)
-      .eq("id", internalId);
-    if (updateError) {
-      logSupabaseError(
-        "[stripe-webhook-processing][subscription.update]",
-        updateError,
-        { subscriptionId: subscription.id, tenantId, internalId },
-      );
-      throw new Error(updateError.message);
-    }
-  } else if (planId) {
-    const { data: existingByTenantPlan } = await supabaseAdmin
-      .from(CONTRACTOR_SUBSCRIPTIONS)
-      .select("id")
-      .eq("tenant_id", tenantId)
-      .eq("plan_id", planId)
-      .maybeSingle();
-
-    if (existingByTenantPlan?.id) {
-      internalId = existingByTenantPlan.id;
-      const { error: updateError } = await supabaseAdmin
-        .from(CONTRACTOR_SUBSCRIPTIONS)
-        .update(row)
-        .eq("id", internalId);
-      if (updateError) {
-        logSupabaseError(
-          "[stripe-webhook-processing][subscription.update-by-tenant-plan]",
-          updateError,
-          { subscriptionId: subscription.id, tenantId, internalId },
-        );
-        throw new Error(updateError.message);
-      }
-    } else {
-      const { data: inserted, error: insertError } = await supabaseAdmin
-        .from(CONTRACTOR_SUBSCRIPTIONS)
-        .insert(row)
-        .select("id")
-        .single();
-      if (insertError) {
-        logSupabaseError(
-          "[stripe-webhook-processing][subscription.insert]",
-          insertError,
-          { subscriptionId: subscription.id, tenantId },
-        );
-        throw new Error(insertError.message);
-      }
-      internalId = inserted?.id || null;
-    }
-  } else {
-    const { data: inserted, error: insertError } = await supabaseAdmin
-      .from(CONTRACTOR_SUBSCRIPTIONS)
-      .insert(row)
-      .select("id")
-      .single();
-    if (insertError) {
-      logSupabaseError(
-        "[stripe-webhook-processing][subscription.insert-fallback]",
-        insertError,
-        { subscriptionId: subscription.id, tenantId },
-      );
-      throw new Error(insertError.message);
-    }
-    internalId = inserted?.id || null;
-  }
-
-  await syncSubscriptionUserAccess({
-    userId,
-    tenantId,
-    customerId,
-    subscriptionStatus: stripeStatus,
-    source,
   });
+
+  if (applied.status === "error") {
+    throw new Error(applied.reason || "Subscription apply failed");
+  }
+
+  const internalId = applied.internalId || applied.raw?.internal_id || null;
+
+  // Only refresh Auth metadata when the DB status actually changed.
+  if (applied.status === "applied") {
+    await syncSubscriptionUserAccess({
+      userId,
+      tenantId,
+      customerId,
+      subscriptionStatus: stripeStatus,
+      source,
+    });
+
+    if (dbStatus === "active" || dbStatus === "trialing") {
+      await supabaseAdmin
+        .from("subscription_provision_locks")
+        .update({
+          status: "completed",
+          expires_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        })
+        .eq("tenant_id", tenantId)
+        .eq("status", "reserved");
+    }
+  }
 
   return {
     internalId,
@@ -242,10 +185,12 @@ export async function upsertContractorSubscriptionFromStripe(subscription) {
     dbStatus,
     stripeStatus,
     source,
+    applyStatus: applied.status,
+    applyReason: applied.raw?.reason || applied.reason || null,
   };
 }
 
-async function handlePaidSubscriptionInvoice(invoice) {
+async function handlePaidSubscriptionInvoice(invoice, eventFence = {}) {
   const stripeSubscriptionId = String(invoice?.subscription || "");
   if (!stripeSubscriptionId) {
     return null;
@@ -276,7 +221,7 @@ async function handlePaidSubscriptionInvoice(invoice) {
       throw new Error("Stripe is not configured");
     }
     const subscription = await stripe.subscriptions.retrieve(stripeSubscriptionId);
-    await upsertContractorSubscriptionFromStripe(subscription);
+    await upsertContractorSubscriptionFromStripe(subscription, eventFence);
     const refetch = await supabaseAdmin
       .from(CONTRACTOR_SUBSCRIPTIONS)
       .select("id, tenant_id, status, stripe_customer_id, metadata")
@@ -301,31 +246,39 @@ async function handlePaidSubscriptionInvoice(invoice) {
   const customerId = String(subscriptionRow.stripe_customer_id || invoice.customer || "");
 
   if (subscriptionRow.status !== "active" && subscriptionRow.status !== "trialing") {
-    const { error: statusUpdateError } = await supabaseAdmin
-      .from(CONTRACTOR_SUBSCRIPTIONS)
-      .update({
-        status: "active",
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", subscriptionRow.id);
-
-    if (statusUpdateError) {
-      logSupabaseError(
-        "[stripe-webhook-processing][invoice.activate-subscription]",
-        statusUpdateError,
-        { subscriptionId: subscriptionRow.id, tenantId },
-      );
-      throw new Error(statusUpdateError.message);
+    const activated = await applySubscriptionStatusFromStripe({
+      subscriptionId: subscriptionRow.id,
+      stripeSubscriptionId,
+      tenantId,
+      planId: metadata.plan_id || null,
+      stripeCustomerId: customerId || null,
+      nextStatus: "active",
+      eventId: eventFence.eventId,
+      eventCreated: eventFence.eventCreated,
+      metadata,
+    });
+    if (activated.status === "error") {
+      throw new Error(activated.reason || "Subscription activate failed");
     }
+    if (activated.status === "applied") {
+      subscriptionRow = { ...subscriptionRow, status: "active" };
+      await syncSubscriptionUserAccess({
+        userId,
+        tenantId,
+        customerId,
+        subscriptionStatus: "active",
+        source,
+      });
+    }
+  } else {
+    await syncSubscriptionUserAccess({
+      userId,
+      tenantId,
+      customerId,
+      subscriptionStatus: "active",
+      source,
+    });
   }
-
-  await syncSubscriptionUserAccess({
-    userId,
-    tenantId,
-    customerId,
-    subscriptionStatus: "active",
-    source,
-  });
 
   const paidAtTimestamp = invoice.paid_at
     ? new Date(invoice.paid_at * 1000).toISOString()
@@ -365,7 +318,7 @@ async function handlePaidSubscriptionInvoice(invoice) {
   return { tenantId, userId, subscriptionId: subscriptionRow.id };
 }
 
-async function handleSubscriptionCheckoutCompleted(session) {
+async function handleSubscriptionCheckoutCompleted(session, eventFence = {}) {
   const subscriptionId =
     typeof session?.subscription === "string"
       ? session.subscription
@@ -384,7 +337,7 @@ async function handleSubscriptionCheckoutCompleted(session) {
   }
 
   const subscription = await stripe.subscriptions.retrieve(String(subscriptionId));
-  return upsertContractorSubscriptionFromStripe(subscription);
+  return upsertContractorSubscriptionFromStripe(subscription, eventFence);
 }
 
 function getBillPaymentStatusFromEvent(eventType) {
@@ -399,49 +352,235 @@ function getBillPaymentStatusFromEvent(eventType) {
   return "processing";
 }
 
-async function isDuplicateStripeWebhookEvent(eventId) {
-  const id = String(eventId || "").trim();
-  if (!id) return false;
-
-  const { data, error } = await supabaseAdmin
-    .from(STRIPE_WEBHOOK_EVENTS)
-    .select("id")
-    .eq("id", id)
-    .maybeSingle();
-
-  if (error) {
-    const missingTable =
-      error.code === "42P01" ||
-      String(error.message || "").includes("stripe_webhook_events");
-    if (missingTable) return false;
-    console.warn(
-      "[stripe-webhook-processing] duplicate check failed",
-      error.message,
-    );
-    return false;
-  }
-
-  return Boolean(data?.id);
+function newWebhookHolderKey() {
+  return `wh_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
 }
 
-async function recordStripeWebhookEvent(event) {
-  const eventId = String(event?.id || "").trim();
-  if (!eventId) return;
+function claimResultStatus(data) {
+  if (!data) return "error";
+  if (typeof data === "object" && !Array.isArray(data) && data.status) {
+    return String(data.status);
+  }
+  if (Array.isArray(data) && data[0]?.status) {
+    return String(data[0].status);
+  }
+  return "error";
+}
 
-  const { error } = await supabaseAdmin.from(STRIPE_WEBHOOK_EVENTS).insert({
-    id: eventId,
-    event_type: String(event?.type || ""),
-    metadata: { livemode: Boolean(event?.livemode), processed_at: new Date().toISOString() },
+/**
+ * Durable claim. Persists the Stripe event payload before acknowledgment.
+ * Fail-closed: lookup/RPC errors do not look like "new event".
+ * Returns { status: claimed|already_completed|busy|error|unavailable, holderKey }
+ */
+export async function claimStripeWebhookEvent(event, holderKey = "", options = {}) {
+  const eventId = String(event?.id || "").trim();
+  const holder = String(holderKey || newWebhookHolderKey()).trim();
+  const leaseSeconds = Math.max(Number(options.leaseSeconds) || 120, 30);
+  if (!eventId) {
+    return { status: "error", holderKey: holder, reason: "missing_event_id" };
+  }
+
+  const payload =
+    options.payload === undefined
+      ? event && typeof event === "object"
+        ? event
+        : null
+      : options.payload;
+
+  const { data, error } = await supabaseAdmin.rpc("claim_stripe_webhook_event", {
+    p_event_id: eventId,
+    p_event_type: String(event?.type || ""),
+    p_holder_key: holder,
+    p_lease_seconds: leaseSeconds,
+    p_payload: payload,
   });
 
-  if (error && error.code !== "23505") {
-    const missingTable =
+  if (error) {
+    const missing =
+      error.code === "PGRST202" ||
+      error.code === "42883" ||
       error.code === "42P01" ||
-      String(error.message || "").includes("stripe_webhook_events");
-    if (!missingTable) {
-      console.warn("[stripe-webhook-processing] record event failed", error.message);
+      /could not find the (table|function)/i.test(String(error.message || ""));
+    console.warn(
+      "[stripe-webhook-processing] claim failed",
+      error.message,
+      { eventId, missing },
+    );
+    return {
+      status: missing ? "unavailable" : "error",
+      holderKey: holder,
+      reason: error.message,
+    };
+  }
+
+  return { status: claimResultStatus(data), holderKey: holder, raw: data };
+}
+
+export async function listRecoverableStripeWebhookEvents(limit = 25, maxAttempts = 25) {
+  const { data, error } = await supabaseAdmin.rpc("list_recoverable_stripe_webhook_events", {
+    p_limit: Math.min(Math.max(Number(limit) || 25, 1), 100),
+    p_max_attempts: Math.min(Math.max(Number(maxAttempts) || 25, 1), 100),
+  });
+
+  if (error) {
+    const missing =
+      error.code === "PGRST202" ||
+      error.code === "42883" ||
+      error.code === "42P01" ||
+      /could not find the (table|function)/i.test(String(error.message || ""));
+    console.warn(
+      "[stripe-webhook-processing] list recoverable failed",
+      error.message,
+      { missing },
+    );
+    return {
+      status: missing ? "unavailable" : "error",
+      items: [],
+      reason: error.message,
+    };
+  }
+
+  const payload = data && typeof data === "object" && !Array.isArray(data) ? data : {};
+  const items = Array.isArray(payload.items) ? payload.items : [];
+  return {
+    status: String(payload.status || "ok"),
+    count: Number(payload.count || items.length || 0),
+    items,
+    raw: data,
+  };
+}
+
+/**
+ * Reclaim and process unfinished webhook rows without waiting for Stripe retries.
+ * Concurrent dispatchers serialize on claim_stripe_webhook_event (FOR UPDATE).
+ */
+export async function recoverPendingStripeWebhookEvents(options = {}) {
+  const limit = Math.min(Math.max(Number(options.limit) || 10, 1), 100);
+  const maxAttempts = Math.min(Math.max(Number(options.maxAttempts) || 25, 1), 100);
+  const processEvent =
+    typeof options.processEvent === "function"
+      ? options.processEvent
+      : processStripeWebhookEvent;
+
+  const listed = await listRecoverableStripeWebhookEvents(limit, maxAttempts);
+  if (listed.status !== "ok") {
+    return {
+      success: false,
+      status: listed.status,
+      reason: listed.reason || "list_failed",
+      results: [],
+    };
+  }
+
+  const results = [];
+  for (const row of listed.items) {
+    const eventId = String(row?.id || "").trim();
+    const payload = row?.payload && typeof row.payload === "object" ? row.payload : null;
+    if (!eventId) {
+      results.push({ eventId: "", status: "error", reason: "missing_event_id" });
+      continue;
+    }
+    if (!payload || !payload.id) {
+      results.push({
+        eventId,
+        status: "missing_payload",
+        reason: "stored_payload_required_for_recovery",
+      });
+      continue;
+    }
+
+    const holderKey = newWebhookHolderKey();
+    const claim = await claimStripeWebhookEvent(payload, holderKey, {
+      leaseSeconds: Number(options.leaseSeconds) || 120,
+      payload,
+    });
+
+    if (claim.status === "already_completed") {
+      results.push({ eventId, status: "already_completed" });
+      continue;
+    }
+    if (claim.status === "busy") {
+      results.push({ eventId, status: "busy" });
+      continue;
+    }
+    if (claim.status !== "claimed") {
+      results.push({
+        eventId,
+        status: claim.status,
+        reason: claim.reason || "claim_failed",
+      });
+      continue;
+    }
+
+    try {
+      const response = await processEvent(payload, { holderKey: claim.holderKey });
+      const ok = Boolean(response && response.status >= 200 && response.status < 300);
+      let body = null;
+      try {
+        body = response ? await response.clone().json() : null;
+      } catch {
+        body = null;
+      }
+      results.push({
+        eventId,
+        status: ok && body?.success !== false ? "recovered" : "failed",
+        httpStatus: response?.status || 0,
+        skipped: Boolean(body?.skipped),
+      });
+    } catch (error) {
+      await failStripeWebhookEvent(
+        eventId,
+        claim.holderKey,
+        error instanceof Error ? error.message : "recovery_process_failed",
+      );
+      results.push({
+        eventId,
+        status: "failed",
+        reason: error instanceof Error ? error.message : "recovery_process_failed",
+      });
     }
   }
+
+  return {
+    success: true,
+    status: "ok",
+    scanned: listed.items.length,
+    results,
+  };
+}
+
+export async function completeStripeWebhookEvent(eventId, holderKey, dbApplied = true) {
+  const id = String(eventId || "").trim();
+  const holder = String(holderKey || "").trim();
+  if (!id || !holder) return { status: "error" };
+
+  const { data, error } = await supabaseAdmin.rpc("complete_stripe_webhook_event", {
+    p_event_id: id,
+    p_holder_key: holder,
+    p_db_applied: dbApplied === true,
+  });
+  if (error) {
+    console.warn("[stripe-webhook-processing] complete failed", error.message);
+    return { status: "error", reason: error.message };
+  }
+  return { status: claimResultStatus(data), raw: data };
+}
+
+export async function failStripeWebhookEvent(eventId, holderKey, errorMessage = "") {
+  const id = String(eventId || "").trim();
+  const holder = String(holderKey || "").trim();
+  if (!id || !holder) return { status: "error" };
+
+  const { data, error } = await supabaseAdmin.rpc("fail_stripe_webhook_event", {
+    p_event_id: id,
+    p_holder_key: holder,
+    p_error: String(errorMessage || "").slice(0, 500),
+  });
+  if (error) {
+    console.warn("[stripe-webhook-processing] fail mark failed", error.message);
+    return { status: "error", reason: error.message };
+  }
+  return { status: claimResultStatus(data), raw: data };
 }
 
 async function handleConnectAccountUpdated(account) {
@@ -472,7 +611,16 @@ async function handleConnectAccountUpdated(account) {
   return null;
 }
 
+function stripeEventFence(event) {
+  return {
+    eventId: String(event?.id || "").trim(),
+    eventCreated: Number(event?.created),
+  };
+}
+
 async function handleSubscriptionEvent(event) {
+  const fence = stripeEventFence(event);
+
   if (
     event.type === "customer.subscription.updated" ||
     event.type === "customer.subscription.created"
@@ -483,7 +631,7 @@ async function handleSubscriptionEvent(event) {
       subscriptionId: subscription?.id || null,
       status: subscription?.status || null,
     });
-    await upsertContractorSubscriptionFromStripe(subscription);
+    await upsertContractorSubscriptionFromStripe(subscription, fence);
     return null;
   }
 
@@ -493,26 +641,44 @@ async function handleSubscriptionEvent(event) {
       const tenantId = String(metadata.tenant_id || "");
       const userId = String(metadata.user_id || "");
       const source = String(metadata.source || "");
+      const planId = String(metadata.plan_id || "");
+      const customerId = String(subscription?.customer || "");
 
       if (!tenantId) {
         return null;
       }
 
-      const { error: updateError } = await supabaseAdmin
-        .from(CONTRACTOR_SUBSCRIPTIONS)
-        .update({
-          status: "cancelled",
-          cancelled_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
-        })
-        .eq("stripe_subscription_id", subscription.id);
+      const cancelled = await applySubscriptionStatusFromStripe({
+        stripeSubscriptionId: subscription.id,
+        tenantId,
+        planId: planId || null,
+        stripeCustomerId: customerId || null,
+        nextStatus: "cancelled",
+        eventId: fence.eventId,
+        eventCreated: fence.eventCreated,
+        currentPeriodStart: subscription.current_period_start
+          ? new Date(subscription.current_period_start * 1000).toISOString()
+          : null,
+        currentPeriodEnd: subscription.current_period_end
+          ? new Date(subscription.current_period_end * 1000).toISOString()
+          : null,
+        metadata: {
+          user_id: userId || null,
+          source: source || null,
+          plan_id: planId || null,
+        },
+      });
 
-      if (updateError) {
+      if (cancelled.status === "error") {
         logSupabaseError(
           "[stripe-webhook-processing][customer.subscription.deleted]",
-          updateError,
+          { message: cancelled.reason || "apply failed" },
           { subscriptionId: subscription.id, tenantId },
         );
+      }
+
+      if (cancelled.status !== "applied") {
+        return null;
       }
 
       // If this was a Bill Payments subscription, clear billPaymentsSubscribed from user metadata
@@ -568,7 +734,7 @@ async function handleSubscriptionEvent(event) {
       invoiceId: invoice?.id || null,
       subscriptionId: invoice?.subscription || null,
     });
-    await handlePaidSubscriptionInvoice(invoice);
+    await handlePaidSubscriptionInvoice(invoice, fence);
     return null;
   }
 
@@ -635,7 +801,7 @@ async function handleSubscriptionEvent(event) {
   return null;
 }
 
-async function handleBillPaymentIntentEvent(intent, eventType) {
+async function handleBillPaymentIntentEvent(intent, eventType, eventFence = {}) {
   const metadata = intent.metadata || {};
   if (String(metadata.source || "") !== "bill_payment") {
     return null;
@@ -695,47 +861,44 @@ async function handleBillPaymentIntentEvent(intent, eventType) {
         ? "blocked"
         : "pending_funding";
   const nowIso = new Date().toISOString();
-  const existingMeta =
-    transaction.metadata && typeof transaction.metadata === "object"
-      ? transaction.metadata
-      : {};
   const failureReason =
     intent.last_payment_error?.message ||
     intent.cancellation_reason ||
     transaction.failure_reason ||
     "";
 
-  const { error: transactionUpdateError } = await supabaseAdmin
-    .from(BILL_PAYMENT_TRANSACTIONS)
-    .update({
-      stripe_payment_intent_id: intent.id,
-      stripe_payment_method_id:
-        typeof intent.payment_method === "string"
-          ? intent.payment_method
-          : transaction.stripe_payment_method_id,
-      status: nextStatus,
-      processed_at: nextStatus === "paid" ? nowIso : transaction.processed_at,
-      failed_at: nextStatus === "failed" ? nowIso : null,
-      failure_reason: nextStatus === "failed" ? failureReason : "",
-      metadata: {
-        ...existingMeta,
-        funding_status: fundingStatus,
-        remittance_status: remittanceStatus,
-        remittance_channel: "manual_portal",
-        remittance_reference: "",
-      },
-      updated_at: nowIso,
-    })
-    .eq("id", transaction.id)
-    .eq("tenant_id", tenantId);
+  const applied = await applyBillPaymentStatusFromStripe({
+    transactionId: transaction.id,
+    tenantId,
+    nextStatus,
+    eventId: eventFence.eventId,
+    eventCreated: eventFence.eventCreated,
+    stripePaymentIntentId: intent.id,
+    stripePaymentMethodId:
+      typeof intent.payment_method === "string"
+        ? intent.payment_method
+        : transaction.stripe_payment_method_id,
+    failureReason,
+    fundingStatus,
+    remittanceStatus,
+  });
 
-  if (transactionUpdateError) {
-    logSupabaseError(
-      "[stripe-webhook-processing] bill transaction update error",
-      transactionUpdateError,
-      { transactionId: transaction.id, billId, tenantId, stripePaymentIntentId: intent.id },
-    );
-    throw new Error(transactionUpdateError.message);
+  if (applied.status === "error") {
+    throw new Error(applied.reason || "Bill payment apply failed");
+  }
+  if (
+    applied.status === "stale" ||
+    applied.status === "rejected" ||
+    applied.status === "idempotent"
+  ) {
+    return jsonResponse({
+      success: true,
+      skipped: true,
+      reason: applied.raw?.reason || applied.status,
+      billId: bill.id,
+      transactionId: transaction.id,
+      paymentStatus: applied.raw?.current_status || transaction.status,
+    });
   }
 
   const nextBillStatus =
@@ -764,50 +927,45 @@ async function handleBillPaymentIntentEvent(intent, eventType) {
     );
   }
 
-  await createNotification({
+  // Enqueue durable side effects outside the financial apply RPC. Notifications /
+  // recurring inserts run afterward and are recoverable without Stripe redelivery.
+  const notificationTitle =
+    nextStatus === "paid"
+      ? "Funding captured, remittance pending"
+      : nextStatus === "failed"
+        ? "Bill payment failed"
+        : "Bill payment processing";
+  const notificationMessage =
+    nextStatus === "paid"
+      ? `${bill.provider_name} funding captured. Remittance status: pending submission.`
+      : nextStatus === "failed"
+        ? `${bill.provider_name} payment failed. ${failureReason}`.trim()
+        : `${bill.provider_name} payment is still processing.`;
+
+  await enqueueBillPaymentSideEffects({
+    transactionId: transaction.id,
     tenantId,
-    userId,
-    type:
-      nextStatus === "paid"
-        ? "bill_payment_success"
-        : nextStatus === "failed"
-          ? "bill_payment_failed"
-          : "bill_payment_processing",
-    title:
-      nextStatus === "paid"
-        ? "Funding captured, remittance pending"
-        : nextStatus === "failed"
-          ? "Bill payment failed"
-          : "Bill payment processing",
-    message:
-      nextStatus === "paid"
-        ? `${bill.provider_name} funding captured. Remittance status: pending submission.`
-        : nextStatus === "failed"
-          ? `${bill.provider_name} payment failed. ${failureReason}`.trim()
-          : `${bill.provider_name} payment is still processing.`,
-    metadata: {
+    nextStatus,
+    payload: {
+      tenantId,
+      userId: userId || bill.user_id || null,
       billId: bill.id,
       transactionId: transaction.id,
       stripePaymentIntentId: intent.id,
       fundingStatus,
       remittanceStatus,
-    },
-  });
-
-  if (nextStatus === "paid") {
-    await maybeCreateNextRecurringBill({
-      context: {
-        tenantDbId: tenantId,
-        userId: userId || bill.user_id || null,
-      },
+      title: notificationTitle,
+      message: notificationMessage,
       bill: {
         ...bill,
-        status: "processing",
+        status: nextBillStatus,
         last_paid_at: bill.last_paid_at,
         last_payment_id: transaction.id,
       },
-    });
-  }
+    },
+  });
+
+  await processBillPaymentSideEffectsForTransaction(transaction.id);
 
   return jsonResponse({
     success: true,
@@ -817,14 +975,45 @@ async function handleBillPaymentIntentEvent(intent, eventType) {
   });
 }
 
-export async function processStripeWebhookEvent(event) {
-  if (await isDuplicateStripeWebhookEvent(event?.id)) {
-    return jsonResponse({
-      success: true,
-      skipped: true,
-      reason: "Duplicate Stripe event",
-      eventId: event.id,
-    });
+export async function processStripeWebhookEvent(event, options = {}) {
+  const existingHolder = String(options.holderKey || "").trim();
+  let holderKey = existingHolder;
+  let claimedHere = false;
+
+  if (!existingHolder) {
+    const claim = await claimStripeWebhookEvent(event);
+    holderKey = claim.holderKey;
+    if (claim.status === "already_completed") {
+      return jsonResponse({
+        success: true,
+        skipped: true,
+        reason: "Duplicate Stripe event",
+        eventId: event?.id,
+      });
+    }
+    if (claim.status === "busy") {
+      return jsonResponse(
+        {
+          success: false,
+          error: "Webhook event is already being processed",
+          eventId: event?.id,
+          code: "WEBHOOK_BUSY",
+        },
+        500,
+      );
+    }
+    if (claim.status !== "claimed") {
+      return jsonResponse(
+        {
+          success: false,
+          error: "Unable to claim Stripe webhook event",
+          eventId: event?.id,
+          code: claim.status === "unavailable" ? "WEBHOOK_CLAIM_UNAVAILABLE" : "WEBHOOK_CLAIM_FAILED",
+        },
+        500,
+      );
+    }
+    claimedHere = true;
   }
 
   let response;
@@ -832,6 +1021,13 @@ export async function processStripeWebhookEvent(event) {
     response = await dispatchStripeWebhookEvent(event);
   } catch (error) {
     console.error("[stripe-webhook-processing] handler failed", error);
+    if (claimedHere || existingHolder) {
+      await failStripeWebhookEvent(
+        event?.id,
+        holderKey,
+        error instanceof Error ? error.message : "Webhook handler failed",
+      );
+    }
     return jsonResponse(
       {
         success: false,
@@ -846,14 +1042,33 @@ export async function processStripeWebhookEvent(event) {
     try {
       const body = await response.clone().json();
       if (body?.success === true) {
-        await recordStripeWebhookEvent(event);
+        await completeStripeWebhookEvent(event?.id, holderKey, true);
+      } else if (claimedHere || existingHolder) {
+        await failStripeWebhookEvent(
+          event?.id,
+          holderKey,
+          body?.error || `handler_status_${response.status}`,
+        );
       }
     } catch (parseError) {
       console.warn(
         "[stripe-webhook-processing] could not parse webhook response",
         parseError instanceof Error ? parseError.message : parseError,
       );
+      if (claimedHere || existingHolder) {
+        await failStripeWebhookEvent(
+          event?.id,
+          holderKey,
+          parseError instanceof Error ? parseError.message : "parse_error",
+        );
+      }
     }
+  } else if (claimedHere || existingHolder) {
+    await failStripeWebhookEvent(
+      event?.id,
+      holderKey,
+      `handler_status_${response?.status || 0}`,
+    );
   }
   return response;
 }
@@ -896,7 +1111,7 @@ async function dispatchStripeWebhookEvent(event) {
           subscriptionId: session?.subscription || null,
         });
         try {
-          await handleSubscriptionCheckoutCompleted(session);
+          await handleSubscriptionCheckoutCompleted(session, stripeEventFence(event));
           return jsonResponse({
             success: true,
             eventType: event.type,
@@ -927,6 +1142,7 @@ async function dispatchStripeWebhookEvent(event) {
     const billResponse = await handleBillPaymentIntentEvent(
       event.data.object,
       event.type,
+      stripeEventFence(event),
     );
     if (billResponse) {
       return billResponse;
@@ -935,6 +1151,7 @@ async function dispatchStripeWebhookEvent(event) {
   }
 
   const session = event.data.object;
+  const paymentFence = stripeEventFence(event);
   const paymentId = String(
     session.metadata?.paymentId || session.client_reference_id || "",
   );
@@ -1042,52 +1259,53 @@ async function dispatchStripeWebhookEvent(event) {
     return jsonResponse({ success: true, ignored: true, reason: "Session not paid" });
   }
 
-  const { error: updateError } = await supabaseAdmin
-    .schema("public")
-    .from(PAYMENTS)
-    .update({
-      stripe_session_id: session.id,
-      stripe_payment_intent_id:
-        typeof session.payment_intent === "string"
-          ? session.payment_intent
-          : payment.stripe_payment_intent_id,
-      contractor_id: contractorId,
-      checkout_url: payment.checkout_url || session.url || "",
-      status: nextStatus,
-      completed_at: nextStatus === "paid" ? new Date().toISOString() : null,
-      failed_at:
-        nextStatus === "failed" || nextStatus === "expired"
-          ? new Date().toISOString()
-          : null,
-      updated_at: new Date().toISOString(),
-    })
-    .eq("id", payment.id)
-    .eq("contractor_id", contractorId);
+  const applied = await applyPaymentStatusFromStripe({
+    paymentId: payment.id,
+    contractorId,
+    nextStatus,
+    eventId: paymentFence.eventId,
+    eventCreated: paymentFence.eventCreated,
+    stripeSessionId: session.id,
+    stripePaymentIntentId:
+      typeof session.payment_intent === "string"
+        ? session.payment_intent
+        : payment.stripe_payment_intent_id,
+    checkoutUrl: payment.checkout_url || session.url || "",
+  });
 
-  if (updateError) {
-    logSupabaseError(
-      "[stripe-webhook-processing] payment update error",
-      updateError,
-      { paymentId: payment.id, invoiceId, tenantId, sessionId: session.id },
-    );
-    throw new Error(updateError.message);
+  if (applied.status === "error") {
+    throw new Error(applied.reason || "Payment apply failed");
+  }
+  if (
+    applied.status === "stale" ||
+    applied.status === "rejected" ||
+    applied.status === "idempotent"
+  ) {
+    return jsonResponse({
+      success: true,
+      skipped: true,
+      reason: applied.raw?.reason || applied.status,
+      paymentId: payment.id,
+      paymentStatus: applied.raw?.current_status || payment.status,
+    });
   }
 
-  if (invoiceId && nextStatus === "paid") {
-    const { error: invoiceUpdateError } = await supabaseAdmin
+  // Invoice status comes only from syncInvoicePaymentSummary after the payment row is paid.
+  // Do not write invoices.status = Paid here — partial payments and summary failures must not lie.
+  if (invoiceId && nextStatus === "paid" && session.id) {
+    const { error: sessionLinkError } = await supabaseAdmin
       .from("invoices")
       .update({
-        status: "Paid",
         stripe_session_id: session.id,
         updated_at: new Date().toISOString(),
       })
       .eq("id", invoiceId)
       .eq("tenant_id", tenantId);
 
-    if (invoiceUpdateError) {
+    if (sessionLinkError) {
       logSupabaseError(
-        "[stripe-webhook-processing] invoice update error",
-        invoiceUpdateError,
+        "[stripe-webhook-processing] invoice session link error",
+        sessionLinkError,
         { invoiceId, tenantId, sessionId: session.id },
       );
     }

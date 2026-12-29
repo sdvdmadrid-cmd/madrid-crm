@@ -17,6 +17,7 @@ export default function InvoiceBuilder({
   invoiceStatusOptions,
   paymentMethodOptions,
   onLineItemsChange,
+  onTaxRateChange,
   onSaveDraft,
   onPreview,
   onSendInvoice,
@@ -348,6 +349,29 @@ export default function InvoiceBuilder({
                 <span>{t("invoices.summary.tax", { defaultValue: "Tax" })}</span>
                 <span>${Number(formTotals.tax || 0).toFixed(2)}</span>
               </div>
+              <label className={styles.builderSummaryRow} htmlFor="invoice-tax-rate">
+                <span>
+                  {t("invoices.summary.taxRate", { defaultValue: "Tax rate %" })}
+                </span>
+                <input
+                  id="invoice-tax-rate"
+                  data-testid="invoice-tax-rate"
+                  type="number"
+                  min="0"
+                  max="100"
+                  step="0.001"
+                  value={form.taxRate ?? ""}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    if (typeof onTaxRateChange === "function") {
+                      onTaxRateChange(value);
+                    } else {
+                      setForm((prev) => ({ ...prev, taxRate: value }));
+                    }
+                  }}
+                  style={{ width: "5.5rem", textAlign: "right" }}
+                />
+              </label>
               {hasDiscount ? (
                 <div className={styles.builderSummaryRow}>
                   <span>
@@ -387,15 +411,14 @@ export default function InvoiceBuilder({
                 type="button"
                 className={styles.builderBtnSecondary}
                 disabled={saving || sending}
+                data-testid="invoice-save-draft"
                 onClick={onSaveDraft}
               >
                 {saving
                   ? t("invoices.buttons.saving", { defaultValue: "Saving…" })
-                  : isEdit
-                    ? t("invoices.buttons.update")
-                    : t("invoices.composer.saveDraft", {
-                        defaultValue: "Save draft",
-                      })}
+                  : t("invoices.composer.saveDraft", {
+                      defaultValue: "Save draft",
+                    })}
               </button>
 
               <button
@@ -424,6 +447,7 @@ export default function InvoiceBuilder({
           type="button"
           className={styles.builderBtnSecondary}
           disabled={saving || sending}
+          data-testid="invoice-save-draft"
           onClick={onSaveDraft}
         >
           {saving

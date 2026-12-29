@@ -4,6 +4,7 @@ import { getPayrollSettingsForTenant } from "@/lib/payroll-settings-service.js";
 import { serializePayrollSettings } from "@/lib/payroll-serializer";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import {
+  canRead,
   canWrite,
   forbiddenResponse,
   getAuthenticatedTenantContext,
@@ -24,6 +25,7 @@ export async function GET(request) {
     if (subscriptionBlocked) return subscriptionBlocked;
     const { authenticated, tenantDbId, role  } = context;
         if (!authenticated) return unauthenticatedResponse();
+    if (!canRead(role)) return forbiddenResponse();
 
     const data = await getPayrollSettingsForTenant({ tenantDbId, role });
 
@@ -59,6 +61,15 @@ export async function PUT(request) {
     }
     if (body.metadata && typeof body.metadata === "object") {
       Object.assign(metadata, body.metadata);
+    }
+    if (body.workGeofence && typeof body.workGeofence === "object") {
+      metadata.workGeofence = {
+        enabled: Boolean(body.workGeofence.enabled),
+        latitude: Number(body.workGeofence.latitude),
+        longitude: Number(body.workGeofence.longitude),
+        radiusMeters: Number(body.workGeofence.radiusMeters),
+        label: String(body.workGeofence.label || "").trim(),
+      };
     }
 
     const row = {

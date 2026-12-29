@@ -61,6 +61,33 @@ function normalizeSignatureMethod(value) {
 // tripped back out through redactAuditForPublic. SignaturePad emits
 // "image/png" today so legitimate flows are unaffected.
 const SIGNATURE_DATA_URL_PATTERN = /^data:image\/(png|jpe?g);base64,/i;
+const VISUAL_IMAGE_DATA_URL_PATTERN = /^data:image\/(png|jpe?g|webp);base64,/i;
+const MAX_VISUAL_IMAGE_DATA_URL_CHARS = 520_000;
+
+function normalizeVisualImageDataUrl(value) {
+  const raw = String(value || "").trim();
+  if (!VISUAL_IMAGE_DATA_URL_PATTERN.test(raw)) return "";
+  if (raw.length > MAX_VISUAL_IMAGE_DATA_URL_CHARS) return "";
+  return raw;
+}
+
+export function normalizeVisualProposal(visualProposal) {
+  if (!visualProposal || typeof visualProposal !== "object") return null;
+  const resultImageDataUrl = normalizeVisualImageDataUrl(
+    visualProposal.resultImageDataUrl,
+  );
+  const sourceImageDataUrl = normalizeVisualImageDataUrl(
+    visualProposal.sourceImageDataUrl,
+  );
+  if (!resultImageDataUrl && !sourceImageDataUrl) return null;
+  return {
+    prompt: String(visualProposal.prompt || "").trim().slice(0, 500),
+    sourceLabel: String(visualProposal.sourceLabel || "street_view").slice(0, 40),
+    sourceImageDataUrl,
+    resultImageDataUrl,
+    createdAt: String(visualProposal.createdAt || "").trim() || new Date().toISOString(),
+  };
+}
 
 function normalizeSignatureDataUrl(value) {
   const raw = String(value || "").trim();
@@ -96,6 +123,7 @@ export function parseEstimateNotes(notes) {
       clientEmail: "",
       clientPhone: "",
       requestedItems: null,
+      visualProposal: null,
       audit: createEmptyAudit(),
     };
   }
@@ -117,6 +145,7 @@ export function parseEstimateNotes(notes) {
         clientEmail: String(parsed.clientEmail || ""),
         clientPhone: String(parsed.clientPhone || ""),
         requestedItems,
+        visualProposal: normalizeVisualProposal(parsed.visualProposal),
         audit: {
           sentAt: String(parsed.audit?.sentAt || ""),
           approvedAt: String(parsed.audit?.approvedAt || ""),
@@ -140,6 +169,7 @@ export function parseEstimateNotes(notes) {
     clientEmail: "",
     clientPhone: "",
     requestedItems: null,
+    visualProposal: null,
     audit: createEmptyAudit(),
   };
 }
@@ -162,9 +192,11 @@ export function stringifyEstimateNotes({
   clientEmail = "",
   clientPhone = "",
   requestedItems = null,
+  visualProposal = null,
   audit = {},
 } = {}) {
   const signature = normalizeSignature(audit.signature);
+  const normalizedVisual = normalizeVisualProposal(visualProposal);
   return JSON.stringify({
     kind: ESTIMATE_NOTES_KIND,
     address: String(address || ""),
@@ -178,6 +210,7 @@ export function stringifyEstimateNotes({
     clientEmail: String(clientEmail || ""),
     clientPhone: String(clientPhone || ""),
     ...(Array.isArray(requestedItems) ? { requestedItems } : {}),
+    ...(normalizedVisual ? { visualProposal: normalizedVisual } : {}),
     audit: {
       sentAt: String(audit.sentAt || ""),
       approvedAt: String(audit.approvedAt || ""),

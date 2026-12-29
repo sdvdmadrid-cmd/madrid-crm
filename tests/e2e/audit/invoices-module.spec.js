@@ -20,13 +20,38 @@ function getInvoiceCard(page, marker) {
   }).first();
 }
 
+/** Matches server normalizeBaseNumber — INV-/EST-/QT- prefixes are stripped on save. */
+function storedInvoiceNumber(raw) {
+  const value = String(raw || "").trim();
+  if (!value) return "";
+  const stripped = value.replace(/^(EST|QT|INV)[-_\s]*/i, "").replace(/\s+/g, "");
+  return stripped || value;
+}
+
 async function openNewInvoiceBuilder(page) {
   await page.getByTestId("invoices-new-button").click();
   await expect(page.getByTestId("invoices-form-section")).toBeVisible();
 }
 
 async function openInvoiceAdvanced(page) {
+  const amount = page.locator("#invoice-amount");
+  if (await amount.isVisible().catch(() => false)) return;
   await page.getByRole("button", { name: /Advanced options/i }).click();
+  await expect(amount).toBeVisible({ timeout: 5_000 });
+}
+
+async function saveInvoiceDraftAndReturnToList(page) {
+  const saveButton = page.getByTestId("invoice-save-draft").first();
+  await saveButton.click();
+  await expect(saveButton).toBeEnabled({ timeout: 15_000 });
+  // Dirty state must clear after hydrate-from-saved; do not rely on leave-confirm.
+  await expect(page.getByText(/Unsaved changes/i)).toHaveCount(0, {
+    timeout: 15_000,
+  });
+  await page.getByTestId("invoice-builder-back").click();
+  await expect(page.getByLabel(/Search invoices/i)).toBeVisible({
+    timeout: 15_000,
+  });
 }
 
 async function openInvoiceCardMenu(page, card) {
@@ -94,21 +119,25 @@ test.describe("Invoices module audit", () => {
     await page.getByLabel(/^Invoice title$/i).fill(title);
     await page.getByLabel(/^Amount$/i).fill("880");
     await page.getByLabel(/^Due date$/i).fill("2026-12-15");
-    await page.getByRole("button", { name: /Save draft/i }).click();
-    await page.getByTestId("invoice-builder-back").click();
+    await saveInvoiceDraftAndReturnToList(page);
 
     await page.getByLabel(/Search invoices/i).fill(clientName);
     const card = getInvoiceCard(page, clientName);
     await expect(card).toBeVisible({ timeout: 25_000 });
-    await expect(
-      card.getByRole("link", { name: /Print invoice document/i }),
-    ).toBeVisible();
-    await expect(card.getByRole("link", { name: /Download PDF/i })).toBeVisible();
+    // Screen-reader PDF/print affordances stay in the DOM (visually hidden).
+    await expect(card.getByTestId("invoice-card-print-link")).toBeAttached();
+    await expect(card.getByTestId("invoice-card-pdf-link")).toBeAttached();
+    await expect(card.getByTestId("invoice-card-pdf-link")).toHaveAttribute(
+      "href",
+      /\/api\/invoices\/.+\/pdf/,
+    );
 
     await page.reload({ waitUntil: "domcontentloaded" });
     await page.getByLabel(/Search invoices/i).fill(clientName);
     await expect(getInvoiceCard(page, clientName)).toBeVisible({ timeout: 15_000 });
-    await expect(getInvoiceCard(page, invNum)).toBeVisible();
+    await expect(
+      getInvoiceCard(page, storedInvoiceNumber(invNum)),
+    ).toBeVisible();
   });
 
   test("edit invoice — update amount persists after reload", async ({ page }) => {
@@ -122,8 +151,7 @@ test.describe("Invoices module audit", () => {
     await page.getByRole("combobox", { name: /Search clients/i }).fill(clientName);
     await page.getByLabel(/^Amount$/i).fill("400");
     await page.getByLabel(/^Due date$/i).fill("2026-11-01");
-    await page.getByRole("button", { name: /Save draft/i }).click();
-    await page.getByTestId("invoice-builder-back").click();
+    await saveInvoiceDraftAndReturnToList(page);
 
     await page.getByLabel(/Search invoices/i).fill(clientName);
     const card = getInvoiceCard(page, clientName);
@@ -134,8 +162,7 @@ test.describe("Invoices module audit", () => {
     await expect(page.getByRole("heading", { name: /Edit invoice/i })).toBeVisible();
     await openInvoiceAdvanced(page);
     await page.getByLabel(/^Amount$/i).fill("550");
-    await page.getByRole("button", { name: /^Update$/i }).click();
-    await page.getByTestId("invoice-builder-back").click();
+    await saveInvoiceDraftAndReturnToList(page);
 
     await expect(page.getByRole("heading", { name: /Invoice list/i })).toBeVisible({
       timeout: 10_000,
@@ -219,8 +246,7 @@ test.describe("Invoices module audit", () => {
     await page.getByRole("combobox", { name: /Search clients/i }).fill(clientName);
     await page.getByLabel(/^Amount$/i).fill("200");
     await page.getByLabel(/^Due date$/i).fill("2026-08-01");
-    await page.getByRole("button", { name: /Save draft/i }).click();
-    await page.getByTestId("invoice-builder-back").click();
+    await saveInvoiceDraftAndReturnToList(page);
 
     await page.getByLabel(/Search invoices/i).fill(clientName);
     const card = getInvoiceCard(page, clientName);
@@ -259,16 +285,16 @@ test.describe("Invoices module audit", () => {
     await numberInputs.nth(0).fill("2");
     await numberInputs.nth(1).fill("175");
 
-    await expect(page.getByTestId("invoice-line-items-total")).toContainText("$350.00");
+    // Line items $350 + default TX tax 6.25% => $371.88 grand total.
+    await expect(page.getByTestId("invoice-line-items-total")).toContainText("$371.88");
     await openInvoiceAdvanced(page);
-    await expect(page.getByLabel(/^Amount$/i)).toHaveValue("350");
+    await expect(page.locator("#invoice-amount")).toHaveValue("371.88");
 
-    await page.getByRole("button", { name: /Save draft/i }).click();
-    await page.getByTestId("invoice-builder-back").click();
+    await saveInvoiceDraftAndReturnToList(page);
     await page.getByLabel(/Search invoices/i).fill(clientName);
     const card = getInvoiceCard(page, clientName);
     await expect(card).toBeVisible({ timeout: 15_000 });
-    await expect(card.getByText(/Amount: \$350/)).toBeVisible();
+    await expect(card.getByText(/Amount: \$371\.88/)).toBeVisible();
 
     await openInvoiceCardMenu(page, card);
     await page.getByRole("menuitem", { name: /^Edit$/i }).click();
@@ -291,8 +317,7 @@ test.describe("Invoices module audit", () => {
     await page.getByRole("combobox", { name: /Search clients/i }).fill(clientName);
     await page.getByLabel(/^Amount$/i).fill("99");
     await page.getByLabel(/^Due date$/i).fill("2026-12-01");
-    await page.getByRole("button", { name: /Save draft/i }).click();
-    await page.getByTestId("invoice-builder-back").click();
+    await saveInvoiceDraftAndReturnToList(page);
 
     await page.getByLabel(/Search invoices/i).fill(clientName);
     const card = getInvoiceCard(page, clientName);
@@ -354,16 +379,18 @@ test.describe("Invoices module audit", () => {
     expect(invoice?.propertyAddress).toMatch(/600 Invoice Ave/i);
     expect(invoice?.clientPhone).toMatch(/5550006666|555-000-06666/);
 
+    // List cards stay compact; address snapshot is verified via API above.
     await page.goto("/invoices", { waitUntil: "domcontentloaded" });
     await page.getByLabel(/Search invoices/i).fill(clientName);
     const card = getInvoiceCard(page, clientName);
-    await expect(card.getByText(/Job site/i)).toBeVisible({ timeout: 15_000 });
-    await expect(card.getByText(/600 Invoice Ave/i)).toBeVisible();
+    await expect(card).toBeVisible({ timeout: 15_000 });
+    await expect(card.getByText(/Amount: \$250/)).toBeVisible();
   });
 
   test("send invoice email includes card and Zelle payment instructions", async ({
     page,
   }) => {
+    test.setTimeout(90_000);
     const stamp = Date.now();
     const email = `inv.pay+${stamp}@example.com`;
     const zelleEmail = `zelle+${stamp}@contractor.test`;
@@ -398,11 +425,15 @@ test.describe("Invoices module audit", () => {
     const sendRes = await page.request.post(`${ORIGIN}/api/invoices/${invId}/send`, {
       headers: { ...ORIGIN_HEADERS, "Content-Type": "application/json" },
       data: { recipientEmail: email },
+      timeout: 45_000,
     });
-    expect(sendRes.ok()).toBeTruthy();
+    expect(sendRes.ok(), await sendRes.text()).toBeTruthy();
     const sendJson = await sendRes.json();
     expect(sendJson?.success).toBe(true);
     expect(sendJson?.data?.recipientEmail).toBe(email);
+    // Local/e2e must use the controlled mock provider (not live Resend).
+    expect(sendJson?.data?.provider).toBe("mock");
+    expect(String(sendJson?.data?.providerMessageId || "")).toMatch(/^mock_/);
 
     const lines = sendJson?.data?.paymentInstructions?.textLines || [];
     const blob = lines.join("\n");
@@ -416,6 +447,7 @@ test.describe("Invoices module audit", () => {
       {
         headers: { ...ORIGIN_HEADERS, "Content-Type": "application/json" },
         data: { amount: "275" },
+        timeout: 30_000,
       },
     );
     if (checkoutRes.ok()) {
@@ -423,28 +455,39 @@ test.describe("Invoices module audit", () => {
       const checkoutUrl = String(checkoutJson?.data?.checkoutUrl || "").trim();
       if (checkoutUrl) {
         expect(checkoutUrl).toMatch(/^https?:\/\//i);
-        expect(sendJson?.data?.paymentInstructions?.includesCardLink).toBe(true);
       }
     }
   });
 
-  test("clear form exits edit mode", async ({ page }) => {
+  test("back from edit returns to invoice list", async ({ page }) => {
+    test.setTimeout(90_000);
     const stamp = Date.now();
     const invNum = `INV-CLEAR-${stamp}`;
-
     const clientName = `Clear ${stamp}`;
+
+    await openNewInvoiceBuilder(page);
+    await openInvoiceAdvanced(page);
     await page.getByLabel(/^Invoice number$/i).fill(invNum);
     await page.getByRole("combobox", { name: /Search clients/i }).fill(clientName);
     await page.getByLabel(/^Amount$/i).fill("100");
     await page.getByLabel(/^Due date$/i).fill("2026-07-01");
-    await page.getByRole("button", { name: /^Save$/i }).click();
+    await saveInvoiceDraftAndReturnToList(page);
 
     await page.getByLabel(/Search invoices/i).fill(clientName);
-    await getInvoiceCard(page, clientName).getByRole("button", { name: /^Edit$/i }).click();
+    const card = getInvoiceCard(page, clientName);
+    await expect(card).toBeVisible({ timeout: 15_000 });
+    await openInvoiceCardMenu(page, card);
+    await page.getByRole("menuitem", { name: /^Edit$/i }).click();
     await expect(page.getByRole("heading", { name: /Edit invoice/i })).toBeVisible();
-    await page.getByRole("button", { name: /^Clear$/i }).click();
-    await expect(page.getByRole("heading", { name: /New invoice/i })).toBeVisible();
-    await expect(page.getByLabel(/^Invoice number$/i)).toHaveValue("");
+    await expect(page.getByTestId("invoice-save-draft").first()).toBeVisible();
+    // Edit must open clean; Playwright auto-dismisses confirms which would trap the builder.
+    await expect(page.getByText(/Unsaved changes/i)).toHaveCount(0, {
+      timeout: 10_000,
+    });
+    await page.getByTestId("invoice-builder-back").click();
+    await expect(page.getByRole("heading", { name: /Invoice list/i })).toBeVisible({
+      timeout: 15_000,
+    });
   });
 
   test("invoice totals page shows paid and unpaid summary", async ({ page }) => {

@@ -28,14 +28,16 @@ export async function aggregateEmployeePayPeriodTime({
   unlinkedOnly = false,
 }) {
   const settings = await getPayrollSettingsForTenant({ tenantDbId, role });
+  const timeZone = settings.businessTimeZone;
   const rows = await fetchEmployeeTimeRowsForPeriod({
     tenantDbId,
     employeeId,
     periodStart,
     periodEnd,
+    timeZone,
     unlinkedOnly,
   });
-  const daily = aggregateDailyHours(rows);
+  const daily = aggregateDailyHours(rows, timeZone);
   const scheduleType = settings.defaultPaySchedule || "biweekly";
   const runLine = buildPayPeriodRunLineFromRows(rows, settings, scheduleType);
 
@@ -44,6 +46,7 @@ export async function aggregateEmployeePayPeriodTime({
     periodStart: normalizePeriodDate(periodStart, "periodStart"),
     periodEnd: normalizePeriodDate(periodEnd, "periodEnd"),
     paySchedule: scheduleType,
+    businessTimeZone: timeZone,
     entryCount: rows.length,
     daily: daily.days,
     hoursRegular: runLine.hoursRegular,

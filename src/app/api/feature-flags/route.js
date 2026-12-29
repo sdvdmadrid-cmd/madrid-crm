@@ -18,6 +18,7 @@ function buildFeatureFlagsPayload(map) {
     success: true,
     data: {
       featureWebsiteBuilder: map.feature_website_builder !== false,
+      featureCad2d: map.feature_cad_2d === true,
       featureEstimateBuilder: map.feature_estimate_builder !== false,
       featureAiDescription: map.feature_ai_description !== false,
       featureAiInvoiceAssistant: map.feature_ai_invoice_assistant !== false,

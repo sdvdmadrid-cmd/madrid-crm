@@ -130,17 +130,20 @@ export async function POST(request) {
     });
 
     const tenantDbId = profile?.tenantId || reconciledUser.id;
-    const { stripeSubscriptionStatus } = await hydrateSessionSubscriptionFields({
+    const subscriptionFields = await hydrateSessionSubscriptionFields({
       tenantDbId,
       userId: reconciledUser.id,
       userMetadata: reconciledUser.user_metadata,
+      role: profile?.role,
+      complimentaryAccess: false,
+      trialEndDate: reconciledUser.user_metadata?.trialEndDate || null,
     });
 
     let sessionUser = buildAppSessionFromSupabaseUser(
       reconciledUser,
       data.session,
       profile,
-      { stripeSubscriptionStatus },
+      subscriptionFields,
     );
 
     if (!sessionUser.hasBusinessAccess && sessionUser.role !== "super_admin") {
@@ -158,7 +161,11 @@ export async function POST(request) {
           reconciledUser,
           data.session,
           profile,
-          { stripeSubscriptionStatus: ensured.stripeSubscriptionStatus },
+          {
+            stripeSubscriptionStatus: ensured.stripeSubscriptionStatus || "",
+            subscriptionOutcome: "found",
+            revocationOutcome: subscriptionFields.revocationOutcome || "none",
+          },
         );
       }
     }

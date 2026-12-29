@@ -20,7 +20,7 @@ export function formatDateUtc(value) {
   });
 }
 
-function decodeDataUrlImage(dataUrl) {
+export function decodeDataUrlImage(dataUrl) {
   const raw = String(dataUrl || "").trim();
   if (!raw.startsWith("data:")) return null;
   const match = raw.match(/^data:([^;,]+)(;base64)?,(.*)$/);

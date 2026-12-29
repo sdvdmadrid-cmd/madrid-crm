@@ -4,6 +4,10 @@ import {
   createClientErrorResponse,
   serializeClient,
 } from "@/lib/client-records";
+import {
+  clientPartyFieldsChanged,
+  syncRelatedRecordsForClient,
+} from "@/lib/client-related-sync";
 import { sanitizePayloadDeep } from "@/lib/input-sanitizer";
 import { enforceSameOriginForMutation } from "@/lib/request-security";
 import { supabaseAdmin } from "@/lib/supabase-admin";
@@ -11,6 +15,7 @@ import { logSupabaseError } from "@/lib/supabase-db";
 import { cookieHeaderHasSession } from "@/lib/session-cookie";
 import {
   canDelete,
+  canRead,
   canWrite,
   forbiddenResponse,
   getAuthenticatedTenantContext,
@@ -63,6 +68,7 @@ export async function GET(request, { params }) {
     if (subscriptionBlocked) return subscriptionBlocked;
 const { tenantDbId, role, authenticated  } = context;
     if (!authenticated) return unauthenticatedResponse();
+    if (!canRead(role)) return forbiddenResponse();
 
     const { id } = await params;
     if (!id) return badId();
@@ -118,6 +124,25 @@ const { tenantDbId, role, authenticated  } = context;
     const body = sanitizePayloadDeep(await request.json());
     const updateRow = buildClientUpdateRow(body);
 
+    let existingQuery = supabaseAdmin
+      .from(TABLE)
+      .select(CLIENT_SELECT_COLUMNS)
+      .eq("id", id)
+      .maybeSingle();
+    if ((role || "").toLowerCase() !== "super_admin") {
+      existingQuery = existingQuery.eq("tenant_id", tenantDbId);
+    }
+    const { data: existing, error: existingError } = await existingQuery;
+    if (existingError) {
+      logSupabaseError(
+        "[api/clients/:id][PATCH] Supabase read error",
+        existingError,
+        { id, tenantDbId, role },
+      );
+      throw new Error(existingError.message);
+    }
+    if (!existing) return notFound();
+
     let query = supabaseAdmin
       .from(TABLE)
       .update(updateRow)
@@ -150,6 +175,23 @@ const { tenantDbId, role, authenticated  } = context;
       throw new Error(error.message);
     }
     if (!data) return notFound();
+
+    if (clientPartyFieldsChanged(existing, data)) {
+      try {
+        await syncRelatedRecordsForClient({
+          supabase: supabaseAdmin,
+          tenantId: data.tenant_id || tenantDbId,
+          client: data,
+          previousName: existing.name,
+        });
+      } catch (syncError) {
+        console.error("[api/clients/:id][PATCH] related sync failed", {
+          id,
+          tenantDbId,
+          message: syncError?.message || String(syncError),
+        });
+      }
+    }
 
     return new Response(
       JSON.stringify({ success: true, data: serializeClient(data) }),

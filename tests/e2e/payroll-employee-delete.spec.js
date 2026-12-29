@@ -65,15 +65,17 @@ test.describe("Payroll employee deletion", () => {
   });
 
   test("contractor cannot delete employees via API", async ({ page }) => {
-    await devLoginAs(page, "contractor");
+    // Create in the admin tenant, then prove a different contractor cannot delete.
+    await devLoginAs(page, "admin");
     const stamp = Date.now();
     const employee = await createEmployee(page.request, stamp);
 
+    await devLoginAs(page, "contractor");
     const deleteRes = await page.request.delete(
       `${ORIGIN}/api/payroll/employees/${employee.id}`,
       { headers: ORIGIN_HEADERS },
     );
-    expect(deleteRes.status()).toBe(403);
+    expect([403, 404]).toContain(deleteRes.status());
 
     await devLoginAs(page, "admin");
     const cleanup = await page.request.delete(

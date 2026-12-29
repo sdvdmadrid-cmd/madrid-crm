@@ -2,8 +2,10 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { applyCadActions } from "../../src/lib/cad-assist-apply.js";
 import { parseCadIntent } from "../../src/lib/cad-assist-intent.js";
+import { quoteDesign } from "../../src/lib/cad-design-quote.js";
 import { createEmptyGeometry } from "../../src/lib/cad-geometry.js";
 import { computeAssemblyTakeoffs } from "../../src/lib/cad-hardscape-assembly.js";
+import { listAllShapes } from "../../src/lib/cad-hardscape-design.js";
 
 describe("cad-assist-intent", () => {
   it("parses Spanish patio 24x24 as patio_free when no house", () => {
@@ -57,6 +59,54 @@ describe("cad-assist-intent", () => {
     assert.equal(listBuildings(geometry).length, 1);
     const lines = computeTakeoffs(geometry);
     assert.ok(lines.some((l) => /deck/i.test(l.label)));
+  });
+
+  it("address plus house loads the photo, traces it, and opens 3D", () => {
+    const intent = parseCadIntent("quiero esta casa de la direccion 1007 S Park Blvd, Streamwood IL");
+    const types = intent.actions.map((action) => action.type);
+    assert.ok(types.includes("load_site"));
+    assert.ok(types.includes("trace_house"));
+    assert.ok(types.includes("show_3d"));
+    assert.equal(types.includes("draw_house"), false);
+    assert.match(intent.actions.find((action) => action.type === "load_site").query, /1007 S Park Blvd/i);
+  });
+
+  it("brick sidewalk and modern front hardscape price from measured quantities", () => {
+    const modern = parseCadIntent("dibuja una casa de 40x28 y haz un hardscape enfrente moderno, dame el precio");
+    assert.ok(modern.actions.some((action) => action.type === "draw_house"));
+    assert.ok(modern.actions.some((action) => action.type === "front_modern"));
+    assert.ok(modern.actions.some((action) => action.type === "quote"));
+    assert.equal(modern.actions.some((action) => action.type === "patio_back"), false);
+
+    const brick = parseCadIntent("cambiale el ladrillo al sidewalk y dame medidas y materiales");
+    assert.deepEqual(
+      brick.actions.find((action) => action.type === "set_surface"),
+      { type: "set_surface", target: "walk", material: "brick" },
+    );
+
+    let geometry = createEmptyGeometry();
+    geometry = applyCadActions(geometry, modern.actions.filter((action) => action.type !== "quote" && action.type !== "show_3d")).geometry;
+    const porcelain = listAllShapes(geometry).filter((shape) => shape.designRole === "front-hardscape" && shape.hardscapeRole === "field");
+    const walk = listAllShapes(geometry).filter((shape) => shape.designRole === "walk" && shape.hardscapeRole === "field");
+    assert.equal(porcelain[0]?.productId, "cad-paver-porcelain-24");
+    assert.equal(walk[0]?.productId, "cad-paver-porcelain-24");
+
+    geometry = applyCadActions(geometry, [{ type: "set_surface", target: "walk", material: "brick" }]).geometry;
+    const brickWalk = listAllShapes(geometry).find((shape) => shape.designRole === "walk" && shape.hardscapeRole === "field");
+    assert.equal(brickWalk.productId, "cad-brick-paver-4x8");
+    const landingStill = listAllShapes(geometry).find((shape) => shape.designRole === "front-hardscape" && shape.hardscapeRole === "field");
+    assert.equal(landingStill.productId, "cad-paver-porcelain-24");
+
+    const quote = quoteDesign(geometry);
+    assert.ok(quote.lines.length >= 3);
+    assert.ok(quote.lines.some((line) => /porcel/i.test(line.material) && line.measure.includes("×") && line.qty > 0));
+    assert.ok(quote.lines.some((line) => /brick|ladrillo|clay/i.test(line.material)));
+    for (const line of quote.lines) {
+      assert.equal(line.total, Math.round(line.qty * line.unitPrice * 100) / 100);
+    }
+    const summed = Math.round(quote.lines.reduce((sum, line) => sum + line.total, 0) * 100) / 100;
+    assert.equal(quote.total, summed);
+    assert.ok(quote.total > 1000);
   });
 
   it("patio_free action draws a bordered patio with assembly qtys", () => {

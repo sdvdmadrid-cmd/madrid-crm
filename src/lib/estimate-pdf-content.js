@@ -120,6 +120,41 @@ export function mergeTermsSections({ legalFooter = "", validityDays } = {}) {
   return sections;
 }
 
+/**
+ * Unit price and line total for an estimate row.
+ * `price` is the line total. `unitPrice` is per unit.
+ * When only one is present, the other is derived with qty.
+ */
+export function estimateServiceLineAmounts(service = {}) {
+  const qtyRaw = Number(service.qty ?? service.quantity ?? 1);
+  const qty = Number.isFinite(qtyRaw) && qtyRaw !== 0 ? qtyRaw : 1;
+  const hasUnit =
+    service.unitPrice !== undefined &&
+    service.unitPrice !== null &&
+    service.unitPrice !== "";
+  const hasLine =
+    service.price !== undefined &&
+    service.price !== null &&
+    service.price !== "";
+  const unitPrice = hasUnit ? Number(service.unitPrice) : NaN;
+  const linePrice = hasLine ? Number(service.price) : NaN;
+  const unit = Number.isFinite(unitPrice)
+    ? unitPrice
+    : Number.isFinite(linePrice)
+      ? linePrice / qty
+      : 0;
+  const lineTotal = Number.isFinite(linePrice)
+    ? linePrice
+    : Number.isFinite(unitPrice)
+      ? unitPrice * qty
+      : 0;
+  return {
+    qty,
+    unit: Number.isFinite(unit) ? unit : 0,
+    lineTotal: Number.isFinite(lineTotal) ? lineTotal : 0,
+  };
+}
+
 export function buildPaymentSchedule(total, { depositPercent = DEFAULT_DEPOSIT_PERCENT } = {}) {
   const amount = Math.max(0, Number(total) || 0);
   if (amount <= 0) return null;

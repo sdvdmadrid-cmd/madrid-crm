@@ -2,6 +2,7 @@ import { sanitizePayloadDeep } from "@/lib/input-sanitizer";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { cookieHeaderHasSession } from "@/lib/session-cookie";
 import {
+  canRead,
   canWrite,
   forbiddenResponse,
   getAuthenticatedTenantContext,
@@ -49,6 +50,7 @@ export async function GET(request) {
     if (subscriptionBlocked) return subscriptionBlocked;
     const { tenantDbId, role, authenticated  } = context;
         if (!authenticated) return unauthenticatedResponse();
+    if (!canRead(role)) return forbiddenResponse();
 
     let query = supabaseAdmin
       .from(TABLE)

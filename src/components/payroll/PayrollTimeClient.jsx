@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import PayrollNav from "@/components/payroll/PayrollNav";
+import PayrollTimeMap from "@/components/payroll/PayrollTimeMap";
+import { capturePayrollPunchGps } from "@/lib/payroll-client-geolocation";
 import { apiFetch } from "@/lib/client-auth";
 import styles from "@/app/payroll/payroll.module.css";
 import "@/i18n";
@@ -11,6 +13,7 @@ export default function PayrollTimeClient() {
   const { t } = useTranslation();
   const [employees, setEmployees] = useState([]);
   const [entries, setEntries] = useState([]);
+  const [workGeofence, setWorkGeofence] = useState(null);
   const [employeeId, setEmployeeId] = useState("");
   const [jobId, setJobId] = useState("");
   const [hours, setHours] = useState("");
@@ -24,12 +27,14 @@ export default function PayrollTimeClient() {
     setLoading(true);
     setError("");
     try {
-      const [employeesRes, entriesRes] = await Promise.all([
+      const [employeesRes, entriesRes, settingsRes] = await Promise.all([
         apiFetch("/api/payroll/employees?status=active"),
         apiFetch("/api/payroll/time-entries?limit=50"),
+        apiFetch("/api/payroll/settings"),
       ]);
       const employeesPayload = await employeesRes.json();
       const entriesPayload = await entriesRes.json();
+      const settingsPayload = await settingsRes.json();
       if (employeesPayload.success) {
         setEmployees(employeesPayload.data || []);
         if (!employeeId && employeesPayload.data?.[0]?.id) {
@@ -40,12 +45,15 @@ export default function PayrollTimeClient() {
       if (entriesPayload.success) {
         setEntries(entriesPayload.data?.items || []);
       }
+      if (settingsPayload.success) {
+        setWorkGeofence(settingsPayload.data?.workGeofence || null);
+      }
     } catch (err) {
       setError(err.message);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [employeeId]);
 
   useEffect(() => {
     loadData();
@@ -64,47 +72,33 @@ export default function PayrollTimeClient() {
       setError(payload.error || "Request failed");
       return;
     }
-    setNotice(t("payroll.time.saved"));
+    setNotice(
+      payload.geofenceWarning
+        ? payload.geofenceWarning
+        : t("payroll.time.saved"),
+    );
     await loadData();
   };
 
-  const clockIn = async () => {
-    let metadata = {};
-    if (typeof navigator !== "undefined" && navigator.geolocation) {
-      try {
-        const position = await new Promise((resolve, reject) => {
-          navigator.geolocation.getCurrentPosition(resolve, reject, {
-            enableHighAccuracy: true,
-            timeout: 8000,
-          });
-        });
-        metadata = {
-          gps: {
-            lat: position.coords.latitude,
-            lng: position.coords.longitude,
-            accuracy: position.coords.accuracy,
-            capturedAt: new Date().toISOString(),
-          },
-        };
-        setNotice(t("payroll.time.gpsEnabled"));
-      } catch {
-        setNotice(t("payroll.time.gpsDenied"));
-      }
+  const punchWithGps = async (action) => {
+    const { gps, denied } = await capturePayrollPunchGps();
+    const metadata = gps ? { gps } : {};
+    if (denied) {
+      setNotice(t("payroll.time.gpsDenied"));
+    } else if (gps) {
+      setNotice(t("payroll.time.gpsEnabled"));
     }
     await postAction({
-      action: "clock_in",
+      action,
       employeeId,
       jobId: jobId || undefined,
-      hourlyRate: Number(hourlyRate || 0),
+      hourlyRate: action === "clock_in" ? Number(hourlyRate || 0) : undefined,
       metadata,
     });
   };
 
-  const clockOut = () =>
-    postAction({
-      action: "clock_out",
-      employeeId,
-    });
+  const clockIn = () => punchWithGps("clock_in");
+  const clockOut = () => punchWithGps("clock_out");
 
   const saveManual = () =>
     postAction({
@@ -173,6 +167,11 @@ export default function PayrollTimeClient() {
       </section>
 
       <section className={styles.card}>
+        <h2 className={styles.cardTitle}>{t("payroll.time.mapTitle")}</h2>
+        <PayrollTimeMap entries={entries} workGeofence={workGeofence} />
+      </section>
+
+      <section className={styles.card}>
         <h2 className={styles.cardTitle}>{t("payroll.time.manualTitle")}</h2>
         <div className={styles.grid2}>
           <select
@@ -217,6 +216,7 @@ export default function PayrollTimeClient() {
                 <th>{t("payroll.fields.hours")}</th>
                 <th>{t("payroll.time.clockIn")}</th>
                 <th>{t("payroll.time.clockOut")}</th>
+                <th>{t("payroll.time.geofence")}</th>
               </tr>
             </thead>
             <tbody>
@@ -227,6 +227,9 @@ export default function PayrollTimeClient() {
                   <td>{entry.hours}</td>
                   <td>{entry.clockIn ? new Date(entry.clockIn).toLocaleString() : "—"}</td>
                   <td>{entry.clockOut ? new Date(entry.clockOut).toLocaleString() : "—"}</td>
+                  <td>
+                    {entry.clockInGeofenceStatus}/{entry.clockOutGeofenceStatus}
+                  </td>
                 </tr>
               ))}
             </tbody>

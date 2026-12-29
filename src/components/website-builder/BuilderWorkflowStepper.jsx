@@ -2,18 +2,35 @@
 
 import styles from "./website-builder.module.css";
 
-const STEPS = [
-  { id: 1, key: "setup", label: "Setup" },
-  { id: 2, key: "generate", label: "Draft" },
-  { id: 3, key: "customize", label: "Edit" },
-  { id: 4, key: "preview", label: "Preview" },
-  { id: 5, key: "publish", label: "Publish" },
+const STEP_KEYS = [
+  { id: 1, key: "setup", labelKey: "setup" },
+  { id: 2, key: "generate", labelKey: "draft" },
+  { id: 3, key: "customize", labelKey: "edit" },
+  { id: 4, key: "preview", labelKey: "preview" },
+  { id: 5, key: "publish", labelKey: "publish" },
 ];
 
-export default function BuilderWorkflowStepper({ activeStep = 1, onStepClick }) {
+const DEFAULT_LABELS = {
+  setup: "Setup",
+  draft: "Draft",
+  edit: "Edit",
+  preview: "Preview",
+  publish: "Publish",
+};
+
+export default function BuilderWorkflowStepper({
+  activeStep = 1,
+  onStepClick,
+  labels = DEFAULT_LABELS,
+}) {
+  const steps = STEP_KEYS.map((step) => ({
+    ...step,
+    label: labels[step.labelKey] || DEFAULT_LABELS[step.labelKey] || step.labelKey,
+  }));
+
   return (
     <nav className={styles.workflowStepper} aria-label="Website builder steps">
-      {STEPS.map((step) => {
+      {steps.map((step) => {
         const isActive = step.id === activeStep;
         const isDone = step.id < activeStep;
         return (
@@ -33,4 +50,4 @@ export default function BuilderWorkflowStepper({ activeStep = 1, onStepClick }) 
   );
 }
 
-export { STEPS as BUILDER_WORKFLOW_STEPS };
+export { STEP_KEYS as BUILDER_WORKFLOW_STEPS };

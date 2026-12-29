@@ -3,7 +3,11 @@ import "server-only";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { isComplimentaryTenant } from "@/lib/complimentary-access";
 import {
-  resolveSubscriptionAccess,
+  classifyLookupFailure,
+  decideSubscriptionEntitlement,
+  LOOKUP_FOUND,
+  LOOKUP_NONE,
+  shouldReconcileSubscription,
   subscriptionRequiredApiResponse,
 } from "@/lib/subscription-access-core";
 import {
@@ -13,6 +17,9 @@ import {
 
 export {
   resolveSubscriptionAccess,
+  decideSubscriptionEntitlement,
+  normalizeSubscriptionDbStatus,
+  shouldReconcileSubscription,
   isTrialActive,
   SUBSCRIPTION_STATES,
   SUBSCRIPTION_ALLOWED_API_PREFIXES,
@@ -21,32 +28,112 @@ export {
   subscriptionRequiredApiResponse,
 } from "@/lib/subscription-access-core";
 
+const EMPTY_SUBSCRIPTION_LOOKUP = {
+  outcome: "unconfigured",
+  status: null,
+  granting: false,
+  rowId: null,
+};
+
+function subscriptionLookupFromError(error) {
+  console.warn("[subscription-access] subscription lookup", error?.message || error);
+  return {
+    outcome: classifyLookupFailure(error),
+    status: null,
+    granting: false,
+    rowId: null,
+  };
+}
+
+async function lookupTenantSubscription(tenantId) {
+  const { data: activeRow, error: activeError } = await supabaseAdmin
+    .from("contractor_subscriptions")
+    .select("id, status, created_at")
+    .eq("tenant_id", tenantId)
+    .eq("status", "active")
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (activeError) return subscriptionLookupFromError(activeError);
+  if (activeRow?.id) {
+    return { outcome: LOOKUP_FOUND, status: "active", granting: true, rowId: activeRow.id };
+  }
+
+  const { data: trialingRow, error: trialingError } = await supabaseAdmin
+    .from("contractor_subscriptions")
+    .select("id, status, created_at")
+    .eq("tenant_id", tenantId)
+    .eq("status", "trialing")
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (trialingError) return subscriptionLookupFromError(trialingError);
+  if (trialingRow?.id) {
+    return { outcome: LOOKUP_FOUND, status: "trialing", granting: true, rowId: trialingRow.id };
+  }
+
+  const { data: anyRow, error: anyError } = await supabaseAdmin
+    .from("contractor_subscriptions")
+    .select("id, status, created_at")
+    .eq("tenant_id", tenantId)
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (anyError) return subscriptionLookupFromError(anyError);
+  if (anyRow?.id) {
+    return {
+      outcome: LOOKUP_FOUND,
+      status: String(anyRow.status || "").toLowerCase(),
+      granting: false,
+      rowId: anyRow.id,
+    };
+  }
+
+  return { outcome: LOOKUP_NONE, status: null, granting: false, rowId: null };
+}
+
 export async function fetchStripeSubscriptionStatus(tenantDbId, fallbackUserId = "") {
   const primaryId = String(tenantDbId || "").trim();
   const fallbackId = String(fallbackUserId || "").trim();
   const ids = [...new Set([primaryId, fallbackId].filter(Boolean))];
+  if (ids.length === 0) return { ...EMPTY_SUBSCRIPTION_LOOKUP };
 
   for (const id of ids) {
-    const { data, error } = await supabaseAdmin
-      .from("contractor_subscriptions")
-      .select("status")
-      .eq("tenant_id", id)
-      .in("status", ["trialing", "active"])
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-
-    if (error) {
-      console.warn("[subscription-access] fetchStripeSubscriptionStatus", error.message);
-      continue;
-    }
-
-    if (data?.status) {
-      return String(data.status).toLowerCase();
-    }
+    const result = await lookupTenantSubscription(id);
+    if (result.outcome !== LOOKUP_NONE) return result;
   }
 
-  return null;
+  return { outcome: LOOKUP_NONE, status: null, granting: false, rowId: null };
+}
+
+export async function fetchTenantAccessRevocation(tenantDbId) {
+  const tenantId = String(tenantDbId || "").trim();
+  if (!tenantId) return { outcome: "unconfigured", event: null };
+
+  const { data, error } = await supabaseAdmin
+    .from("tenant_access_events")
+    .select("action, sequence, created_at, actor_user_id, target_user_id, reason")
+    .eq("tenant_id", tenantId)
+    .order("sequence", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (error) {
+    console.warn("[subscription-access] revocation lookup", error.message);
+    return { outcome: classifyLookupFailure(error), event: null };
+  }
+  if (!data?.action) return { outcome: "none", event: null };
+  const action = String(data.action).toLowerCase();
+  if (action === "revoke" || action === "restore") {
+    return { outcome: action, event: data };
+  }
+  return { outcome: "none", event: data };
 }
 
 /**
@@ -61,24 +148,29 @@ export async function ensurePaidAccessFromStripe(context = {}) {
   const trialEndDate = context.trialEndDate || null;
   const complimentaryAccess = context.complimentaryAccess === true;
 
-  let stripeSubscriptionStatus = await fetchStripeSubscriptionStatus(
-    tenantDbId,
-    userId,
-  );
+  const subscriptionLookup = await fetchStripeSubscriptionStatus(tenantDbId, userId);
+  const revocationLookup = await fetchTenantAccessRevocation(tenantDbId);
+  const stripeSubscriptionStatus = subscriptionLookup.status || "";
 
-  let access = resolveSubscriptionAccess({
+  let access = decideSubscriptionEntitlement({
     role,
     isSubscribed: context.isSubscribed === true,
     trialEndDate,
     complimentaryAccess,
+    revocationOutcome: revocationLookup.outcome,
+    subscriptionOutcome: subscriptionLookup.outcome,
     stripeSubscriptionStatus,
+    sessionStripeStatus: context.stripeSubscriptionStatus || "",
   });
 
-  if (access.hasBusinessAccess) {
+  if (access.hasBusinessAccess || !shouldReconcileSubscription({
+    subscriptionOutcome: subscriptionLookup.outcome,
+    revocationOutcome: revocationLookup.outcome,
+  })) {
     return {
       access,
-      stripeSubscriptionStatus: stripeSubscriptionStatus || "",
-      isSubscribed: true,
+      stripeSubscriptionStatus,
+      isSubscribed: access.isSubscribed === true,
       reconciled: false,
     };
   }
@@ -110,13 +202,15 @@ export async function ensurePaidAccessFromStripe(context = {}) {
     await setApiResponseCache(cacheKey, true, STRIPE_RECONCILE_CACHE_TTL_SECONDS);
 
     if (result.activated) {
-      stripeSubscriptionStatus = result.stripeSubscriptionStatus || "active";
-      access = resolveSubscriptionAccess({
+      const repairedStatus = result.stripeSubscriptionStatus || "active";
+      access = decideSubscriptionEntitlement({
         role,
         isSubscribed: true,
         trialEndDate,
         complimentaryAccess,
-        stripeSubscriptionStatus,
+        revocationOutcome: revocationLookup.outcome,
+        subscriptionOutcome: LOOKUP_FOUND,
+        stripeSubscriptionStatus: repairedStatus,
       });
       console.log("[subscription-access] Stripe backup reconcile SUCCESS", {
         tenantDbId,
@@ -125,7 +219,7 @@ export async function ensurePaidAccessFromStripe(context = {}) {
       });
       return {
         access,
-        stripeSubscriptionStatus,
+        stripeSubscriptionStatus: repairedStatus,
         isSubscribed: true,
         reconciled: true,
       };
@@ -156,13 +250,18 @@ export async function hydrateSessionSubscriptionFields({
   tenantDbId,
   userId,
   userMetadata = {},
+  role = "",
+  complimentaryAccess = false,
+  trialEndDate = null,
 } = {}) {
-  const stripeSubscriptionStatus = await fetchStripeSubscriptionStatus(tenantDbId, userId);
-  const active =
-    stripeSubscriptionStatus === "active" || stripeSubscriptionStatus === "trialing";
+  const subscriptionLookup = await fetchStripeSubscriptionStatus(tenantDbId, userId);
+  const revocationLookup = await fetchTenantAccessRevocation(tenantDbId);
+  const meta = userMetadata && typeof userMetadata === "object" ? userMetadata : {};
+  const granting =
+    subscriptionLookup.outcome === LOOKUP_FOUND &&
+    (subscriptionLookup.status === "active" || subscriptionLookup.status === "trialing");
 
-  if (active && userId) {
-    const meta = userMetadata && typeof userMetadata === "object" ? userMetadata : {};
+  if (granting && userId && revocationLookup.outcome !== "revoke") {
     if (meta.isSubscribed !== true || String(meta.status || "").toLowerCase() !== "active") {
       try {
         await syncUserSubscriptionMetadata({
@@ -180,9 +279,24 @@ export async function hydrateSessionSubscriptionFields({
     }
   }
 
+  const decision = decideSubscriptionEntitlement({
+    role,
+    isSubscribed: meta.isSubscribed === true,
+    trialEndDate: trialEndDate || meta.trialEndDate || null,
+    complimentaryAccess: complimentaryAccess === true || meta.complimentaryAccess === true,
+    revocationOutcome: revocationLookup.outcome,
+    subscriptionOutcome: subscriptionLookup.outcome,
+    stripeSubscriptionStatus: subscriptionLookup.status || "",
+    sessionStripeStatus: "",
+  });
+
   return {
-    stripeSubscriptionStatus: stripeSubscriptionStatus || "",
-    isSubscribed: active || userMetadata?.isSubscribed === true,
+    stripeSubscriptionStatus: decision.stripeSubscriptionStatus || "",
+    isSubscribed: decision.isSubscribed === true,
+    hasBusinessAccess: decision.hasBusinessAccess === true,
+    subscriptionState: decision.state,
+    subscriptionOutcome: subscriptionLookup.outcome,
+    revocationOutcome: revocationLookup.outcome,
   };
 }
 
@@ -191,20 +305,20 @@ export async function resolveTenantSubscriptionAccess(context = {}) {
     context.complimentaryAccess === true ||
     isComplimentaryTenant(context.tenantDbId);
 
-  let stripeSubscriptionStatus = context.stripeSubscriptionStatus || null;
-  if (!stripeSubscriptionStatus && context.tenantDbId) {
-    stripeSubscriptionStatus = await fetchStripeSubscriptionStatus(
-      context.tenantDbId,
-      context.userId,
-    );
-  }
+  const subscriptionLookup = context.tenantDbId
+    ? await fetchStripeSubscriptionStatus(context.tenantDbId, context.userId)
+    : { outcome: "unconfigured", status: null, granting: false, rowId: null };
+  const revocationLookup = await fetchTenantAccessRevocation(context.tenantDbId);
 
-  return resolveSubscriptionAccess({
+  return decideSubscriptionEntitlement({
     role: context.role,
     isSubscribed: context.isSubscribed === true,
     trialEndDate: context.trialEndDate || null,
     complimentaryAccess,
-    stripeSubscriptionStatus,
+    revocationOutcome: revocationLookup.outcome,
+    subscriptionOutcome: subscriptionLookup.outcome,
+    stripeSubscriptionStatus: subscriptionLookup.status || "",
+    sessionStripeStatus: context.stripeSubscriptionStatus || "",
   });
 }
 
@@ -220,6 +334,12 @@ export function subscriptionRequiredResponse() {
 }
 
 export async function requireBusinessAccess(context) {
+  if (String(context?.role || "").toLowerCase() === "worker") {
+    return {
+      access: { hasBusinessAccess: true, workerPortalAccess: true },
+      blocked: null,
+    };
+  }
   const access = await resolveTenantSubscriptionAccess(context);
   if (access.hasBusinessAccess) {
     return { access, blocked: null };

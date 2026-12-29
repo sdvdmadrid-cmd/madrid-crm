@@ -20,7 +20,8 @@ export async function PATCH(request, { params }) {
     );
   }
 
-  const feedbackId = normalizeUuid(params?.id);
+  const resolvedParams = await params;
+  const feedbackId = normalizeUuid(resolvedParams?.id);
   if (!feedbackId) {
     return new Response(
       JSON.stringify({ success: false, error: "Invalid feedback id" }),

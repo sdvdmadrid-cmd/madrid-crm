@@ -6,8 +6,8 @@ const path = require("node:path");
 
 const ORIGIN_HEADERS = { Origin: "http://localhost:3000" };
 
-function loadDotEnvLocal() {
-  const envPath = path.join(process.cwd(), ".env.local");
+function loadEnvFile(fileName) {
+  const envPath = path.join(process.cwd(), fileName);
   const out = {};
   if (!fs.existsSync(envPath)) return out;
   const raw = fs.readFileSync(envPath, "utf8");
@@ -26,9 +26,25 @@ function loadDotEnvLocal() {
   return out;
 }
 
+function loadIsolatedOrLocalEnv() {
+  // Prefer disposable local config so Playwright never reads hosted secrets
+  // for direct Supabase assertions.
+  const isolated = loadEnvFile(".env.isolated");
+  if (Object.keys(isolated).length > 0) return isolated;
+  return loadEnvFile(".env.local");
+}
+
+function preferJwt(values) {
+  for (const value of values) {
+    const raw = String(value || "").trim();
+    if (raw.includes(".") && raw.split(".").length >= 3) return raw;
+  }
+  return "";
+}
+
 function requireEnvValue(key, fallbackMap) {
-  const value = process.env[key] || fallbackMap[key] || "";
-  if (!value) throw new Error(`Missing env value: ${key}`);
+  const value = preferJwt([process.env[key], fallbackMap[key]]);
+  if (!value) throw new Error(`Missing JWT env value: ${key}`);
   return value;
 }
 
@@ -151,12 +167,21 @@ test.describe("Estimate -> Quote flow checks (1,2,3)", () => {
     expect(approveJson?.status).toBe("approved");
 
     // Read DB directly to assert quote creation + shared number base.
-    const envLocal = loadDotEnvLocal();
-    const supabaseUrl =
-      process.env.SUPABASE_URL ||
-      process.env.NEXT_PUBLIC_SUPABASE_URL ||
-      envLocal.SUPABASE_URL ||
-      envLocal.NEXT_PUBLIC_SUPABASE_URL;
+    const envLocal = loadIsolatedOrLocalEnv();
+    const supabaseUrlCandidates = [
+      envLocal.SUPABASE_URL,
+      envLocal.NEXT_PUBLIC_SUPABASE_URL,
+      process.env.SUPABASE_URL,
+      process.env.NEXT_PUBLIC_SUPABASE_URL,
+    ];
+    const supabaseUrl = supabaseUrlCandidates.find((value) =>
+      /127\.0\.0\.1|localhost/i.test(String(value || "")),
+    );
+    if (!supabaseUrl) {
+      throw new Error(
+        "Refusing direct Supabase lookup without a loopback URL in .env.isolated",
+      );
+    }
     const serviceKey = requireEnvValue("SUPABASE_SERVICE_ROLE_KEY", envLocal);
     const supabase = createClient(supabaseUrl, serviceKey, {
       auth: { autoRefreshToken: false, persistSession: false },

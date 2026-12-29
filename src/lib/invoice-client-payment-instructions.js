@@ -1,3 +1,4 @@
+import { escapeUrl } from "./html-text.js";
 import { normalizePaymentMethod } from "./invoice-payments.js";
 
 function escapeHtml(value) {
@@ -50,10 +51,11 @@ export function buildInvoicePaymentInstructions({
     `<p style="margin:16px 0 8px;font-weight:700;">How to pay this invoice</p>`,
   );
 
-  if (safeCheckout) {
+  const safeCheckoutHref = escapeUrl(safeCheckout);
+  if (safeCheckoutHref) {
     textLines.push(`• Credit or debit card (secure online): ${safeCheckout}`);
     htmlParts.push(
-      `<p><strong>Credit / debit card</strong><br /><a href="${escapeHtml(safeCheckout)}" style="display:inline-block;margin-top:6px;padding:10px 14px;background:#111827;color:#fff;text-decoration:none;border-radius:8px;">Pay invoice securely online</a><br /><span style="font-size:12px;color:#64748b;">${escapeHtml(safeCheckout)}</span></p>`,
+      `<p><strong>Credit / debit card</strong><br /><a href="${safeCheckoutHref}" style="display:inline-block;margin-top:6px;padding:10px 14px;background:#111827;color:#fff;text-decoration:none;border-radius:8px;">Pay invoice securely online</a><br /><span style="font-size:12px;color:#64748b;">${escapeHtml(safeCheckout)}</span></p>`,
     );
   } else {
     textLines.push(

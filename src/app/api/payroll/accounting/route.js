@@ -1,6 +1,11 @@
 import { getPayrollPlSummary } from "@/lib/payroll-accounting.js";
-import { getAuthenticatedTenantContext,
-  getSubscriptionBlockedResponse, unauthenticatedResponse } from "@/lib/tenant";
+import {
+  canRead,
+  forbiddenResponse,
+  getAuthenticatedTenantContext,
+  getSubscriptionBlockedResponse,
+  unauthenticatedResponse,
+} from "@/lib/tenant";
 
 export const dynamic = "force-dynamic";
 
@@ -9,8 +14,9 @@ export async function GET(request) {
     const context = await getAuthenticatedTenantContext(request);
     const subscriptionBlocked = getSubscriptionBlockedResponse(context);
     if (subscriptionBlocked) return subscriptionBlocked;
-    const { authenticated, tenantDbId  } = context;
+    const { authenticated, tenantDbId, role  } = context;
         if (!authenticated) return unauthenticatedResponse();
+    if (!canRead(role)) return forbiddenResponse();
 
     const url = new URL(request.url);
     const startDate = url.searchParams.get("startDate") || `${new Date().getFullYear()}-01-01`;

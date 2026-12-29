@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import i18n from "@/i18n";
+import { jsonForScript } from "@/lib/html-text";
 
 // ─── Icons ─────────────────────────────────────────────────────────────
 function IconCustomerCenter() {
@@ -396,11 +397,11 @@ export default function MarketingPage() {
       `}</style>
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(organizationJsonLd) }}
+        dangerouslySetInnerHTML={{ __html: jsonForScript(organizationJsonLd) }}
       />
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(softwareAppJsonLd) }}
+        dangerouslySetInnerHTML={{ __html: jsonForScript(softwareAppJsonLd) }}
       />
       <Navbar />
 

@@ -3,22 +3,24 @@ import {
   getSubscriptionBlockedResponse,
   unauthenticatedResponse,
 } from "@/lib/tenant";
+import { sanitizePlacesSessionToken } from "@/lib/places-session-core";
 
 const PLACES_API_BASE =
   "https://maps.googleapis.com/maps/api/place/autocomplete/json";
 
 /**
- * GET /api/places/autocomplete?input=123+Main
+ * GET /api/places/autocomplete?input=123+Main&sessionToken=...
  *
  * Server-side proxy so the Google API key is never sent to the browser.
- * Requires an authenticated session.
+ * Pass sessionToken from the client and reuse it on /api/places/details after select
+ * so autocomplete keystrokes bill as one session where possible.
  */
 export async function GET(request) {
   const context = await getAuthenticatedTenantContext(request);
-    const subscriptionBlocked = getSubscriptionBlockedResponse(context);
-    if (subscriptionBlocked) return subscriptionBlocked;
-    const { authenticated  } = context;
-      if (!authenticated) return unauthenticatedResponse();
+  const subscriptionBlocked = getSubscriptionBlockedResponse(context);
+  if (subscriptionBlocked) return subscriptionBlocked;
+  const { authenticated } = context;
+  if (!authenticated) return unauthenticatedResponse();
 
   const apiKey = process.env.GOOGLE_PLACES_API_KEY;
   if (!apiKey) {
@@ -30,6 +32,7 @@ export async function GET(request) {
 
   const { searchParams } = new URL(request.url);
   const input = (searchParams.get("input") || "").trim();
+  const sessionToken = sanitizePlacesSessionToken(searchParams.get("sessionToken"));
 
   if (!input || input.length < 3) {
     return Response.json({ success: true, predictions: [] });
@@ -42,17 +45,17 @@ export async function GET(request) {
     input,
     types,
     language: "en",
-    // Restrict to US only
     components: "country:us",
-    // Location bias — prioritize Illinois (Chicago area)
     location: "41.8781,-87.6298",
     radius: "200000",
     key: apiKey,
   });
+  if (sessionToken) {
+    params.set("sessiontoken", sessionToken);
+  }
 
   try {
     const res = await fetch(`${PLACES_API_BASE}?${params.toString()}`, {
-      // 3-second hard timeout
       signal: AbortSignal.timeout(3000),
     });
 
@@ -65,7 +68,6 @@ export async function GET(request) {
 
     const data = await res.json();
 
-    // Normalise to the shape the component expects
     const predictions = (data.predictions || []).map((p) => ({
       placeId: p.place_id,
       description: p.description,
@@ -78,7 +80,6 @@ export async function GET(request) {
       {
         status: 200,
         headers: {
-          // Short browser cache — users typically retry same session quickly
           "Cache-Control": "private, max-age=30, stale-while-revalidate=60",
         },
       },

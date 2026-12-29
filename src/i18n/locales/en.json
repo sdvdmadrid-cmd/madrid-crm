@@ -502,6 +502,7 @@
     "cad": "CAD 2D",
     "contracts": "Contracts",
     "jobs": "Jobs",
+    "mapsEarth": "Maps & Earth",
     "invoices": "Invoices",
     "invoiceTotals": "Invoice totals",
     "payroll": "Payroll",
@@ -647,6 +648,8 @@
       "workerLoginPassword": "Temporary password",
       "workerLoginDismiss": "I've saved the password",
       "workerLoginCopyHint": "Copy and send it securely — you won't be able to view it again here.",
+      "workerLoginUrlLabel": "Sign-in link",
+      "workerLoginUrlHint": "Workers open this link, sign in with the email and password above, and use only the time clock.",
       "errors": {
         "nameRequired": "First and last name are required.",
         "emailRequired": "Email is required so FieldBase can create punch login for this employee.",
@@ -761,9 +764,12 @@
       "overtime": "Overtime",
       "pto": "PTO",
       "sick": "Sick",
-      "gpsEnabled": "GPS location captured on clock-in",
-      "gpsDenied": "Location unavailable — clock-in saved without GPS",
-      "totalHours": "Hours this week"
+      "gpsEnabled": "GPS location captured for this punch",
+      "gpsDenied": "Location unavailable — punch saved without GPS verification",
+      "totalHours": "Hours this week",
+      "notClockedIn": "You are not clocked in",
+      "mapTitle": "Punch locations",
+      "geofence": "Geofence"
     },
     "calendar": {
       "title": "Payroll calendar",
@@ -786,7 +792,13 @@
         "defaultPaySchedule": "How often you pay employees",
         "standardWeeklyHours": "Standard weekly hours",
         "payWeekStartDay": "Work week starts on",
-        "autoSplitOvertime": "Automatically split overtime when importing hours"
+        "autoSplitOvertime": "Automatically split overtime when importing hours",
+        "workGeofence": "Work site geofence",
+        "geofenceEnabled": "Require punches within work area",
+        "geofenceLabel": "Site label (optional)",
+        "geofenceLatitude": "Latitude",
+        "geofenceLongitude": "Longitude",
+        "geofenceRadius": "Radius (meters)"
       },
       "hints": {
         "employerLegalName": "Shown on pay stubs and tax forms for your company.",
@@ -794,7 +806,8 @@
         "defaultPaySchedule": "Used for pay previews and suggested pay run dates.",
         "standardWeeklyHours": "Used to estimate annual pay for hourly employees (example: 40 for full-time).",
         "payWeekStartDay": "First day of your payroll work week.",
-        "autoSplitOvertime": "When enabled, hours above your standard weekly threshold are moved to overtime on import and calculate. Turn off to keep all hours as regular unless marked overtime in time tracking."
+        "autoSplitOvertime": "When enabled, hours above your standard weekly threshold are moved to overtime on import and calculate. Turn off to keep all hours as regular unless marked overtime in time tracking.",
+        "workGeofence": "Set the center of your job site and radius in meters. Clock punches outside this area are rejected when enforcement is enabled."
       },
       "placeholders": {
         "employerLegalName": "Your Company LLC"
@@ -817,6 +830,10 @@
     },
     "portal": {
       "title": "My payroll",
+      "workerTitle": "Time clock",
+      "workerHoursTitle": "Hours worked",
+      "workerHoursEmpty": "No completed punches yet.",
+      "hoursColumn": "Hours",
       "address": "Mailing address",
       "payStubs": "Pay stubs",
       "saveProfile": "Save profile",
@@ -989,7 +1006,73 @@
       "title": "Website & branding",
       "desc": "Company profile, logo, and published site that feeds your lead inbox.",
       "cta": "Open website builder"
+    },
+    "yourAi": {
+      "title": "Connect your AI",
+      "desc": "2 minutes on your phone — unlock stronger quotes, assistant, and website AI on your OpenAI account.",
+      "cta": "Connect now"
     }
+  },
+  "mapsHub": {
+    "title": "Maps & Earth",
+    "subtitle": "Google Maps, Earth, Street View, and FieldBase tools for routes and estimate visuals.",
+    "addressTitle": "Job site address",
+    "addressPlaceholder": "Street address",
+    "city": "City",
+    "state": "ST",
+    "zip": "ZIP",
+    "openMaps": "Open in Google Maps",
+    "openEarth": "Open in Google Earth",
+    "openStreetView": "Street View (Google)",
+    "loadSitePhoto": "Street/satellite photo here",
+    "uploadPhoto": "Upload photo",
+    "loadingPhoto": "Loading…",
+    "enlargePhoto": "Larger photo",
+    "shrinkPhoto": "Smaller photo",
+    "showOriginal": "Show original",
+    "aiPreviewLabel": "AI mockup preview",
+    "aiTitle": "Edit the site photo with AI",
+    "aiHint": "Describe the change (patio, roof, landscaping). Same tool as visual estimates — works in chat too with Agent Mode on.",
+    "promptLabel": "What should we show the customer?",
+    "promptPlaceholder": "e.g. Add a stamped concrete patio and walkway in front",
+    "generatePreview": "Generate preview",
+    "generating": "Generating…",
+    "needPhoto": "Load or upload a site photo first.",
+    "needPrompt": "Describe the change you want on the photo.",
+    "uploadTooBig": "Photo must be under 4 MB.",
+    "calendarTitle": "Calendar & routes",
+    "calendarDesc": "Optimize today’s driving route.",
+    "estimateTitle": "Visual estimate",
+    "estimateDesc": "Site photo + AI mockup on the quote.",
+    "jobsTitle": "Jobs",
+    "jobsDesc": "Open a job and its site address."
+  },
+  "settingsAi": {
+    "title": "Connect your AI",
+    "subtitle": "Use the universal FieldBase link or QR. Your API key is stored encrypted for this company only.",
+    "subtitleSimple": "Scan the QR, paste your OpenAI key once — unlock AI without FieldBase usage caps.",
+    "pitchTitle": "Why connect (2 minutes)",
+    "pitch1": "You pay OpenAI directly — no FieldBase AI usage caps.",
+    "pitch2": "Faster assistant, visual estimate ideas, and website AI.",
+    "pitch3": "Your key is encrypted and used only for your company.",
+    "pitchCta": "Recommended if you use AI weekly for jobs or quotes.",
+    "step1": "Scan this QR with your phone (or tap Open on phone).",
+    "step2": "Paste the API key from the AI you already pay for.",
+    "step3": "Tap Connect — FieldBase uses your key, not the platform's.",
+    "openOnPhone": "Open connect page on this device",
+    "qrTitle": "QR & company code",
+    "qrDesc": "Scan or share the same connect link for any provider. Enter this company code on the page if it is not pre-filled.",
+    "companyCode": "Company code",
+    "link": "Universal link",
+    "rotateCode": "Generate new company code",
+    "statusTitle": "API key",
+    "connected": "You're set — AI connected ({{provider}}, …{{last4}})",
+    "notConnected": "Connect your AI: scan the QR — 2 quick steps on your phone.",
+    "provider": "Provider",
+    "apiKey": "API key",
+    "saveKey": "Save key",
+    "disconnect": "Disconnect",
+    "saved": "AI settings saved."
   },
   "companyBranding": {
     "title": "Company & logo",
@@ -1158,9 +1241,12 @@
     "loginError": "Unable to sign in",
     "registerError": "Unable to register",
     "industries": {
+      "concrete": "Concrete / Flatwork",
+      "drywall": "Drywall / Interiors",
       "landscapingHardscaping": "Landscaping / Hardscaping",
       "cleaning": "Cleaning",
       "construction": "Construction",
+      "remodeling": "Remodeling",
       "generalContractor": "General Contractor",
       "electrical": "Electrical",
       "hvac": "HVAC",
@@ -1169,8 +1255,28 @@
       "plumbing": "Plumbing",
       "roofing": "Roofing",
       "treeCare": "Tree Care",
+      "junkRemoval": "Junk Removal / Hauling",
       "other": "Other"
     }
+  },
+  "tradeEstimateWizard": {
+    "title": "Trade estimate calculator",
+    "intro": "Enter job dimensions to calculate materials and labor. Apply line items to this estimate, then use Save & Send — clients approve and e-sign on the public estimate page.",
+    "tradeLabel": "Trade template",
+    "scopeHint": "Open each scope section to set quantities. Check Include to add optional parts (sod, plants, lighting, etc.) to the estimate.",
+    "includeScope": "Include",
+    "toggleOnlyModule": "Enabled for this estimate — adjust related options in other sections or uncheck Include to remove.",
+    "calculate": "Calculate materials",
+    "calculating": "Calculating…",
+    "aiRefine": "AI refine scope",
+    "aiLoading": "AI…",
+    "apply": "Apply to line items",
+    "starterLink": "open provisioned example",
+    "starterPrefix": "Starter template draft:",
+    "item": "Item",
+    "qty": "Qty",
+    "unitPrice": "Unit $",
+    "total": "Total"
   },
   "quote": {
     "loading": "Loading your quote...",
@@ -2107,6 +2213,19 @@
       "alertHighWind": "High winds — consider rescheduling outdoor work",
       "alertMist": "Reduced visibility expected",
       "alertClear": "Clear skies — ideal conditions"
+    },
+    "routeOptimizer": {
+      "title": "Route planner",
+      "subtitle": "{{count}} visit(s) with addresses on this day",
+      "roundTrip": "Return to shop",
+      "optimize": "Optimize driving order",
+      "optimizing": "Optimizing…",
+      "openMaps": "Open in Google Maps",
+      "optimizedOrder": "Suggested stop order",
+      "noStops": "Add appointments with job-site addresses to plan a route.",
+      "notConfigured": "Google Maps key missing or Directions API not enabled — set GOOGLE_MAPS_API_KEY on the server.",
+      "errorGeneric": "Could not optimize this route.",
+      "quotaRemaining": "· {{remaining}}/{{limit}} optimizations left today"
     },
     "statusOptions": {
       "Scheduled": "Scheduled",

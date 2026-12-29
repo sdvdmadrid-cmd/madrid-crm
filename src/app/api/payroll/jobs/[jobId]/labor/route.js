@@ -1,5 +1,7 @@
 import { getJobLaborSummary } from "@/lib/payroll-job-costing";
 import {
+  canRead,
+  forbiddenResponse,
   getAuthenticatedTenantContext,
   getSubscriptionBlockedResponse,
   unauthenticatedResponse,
@@ -12,8 +14,9 @@ export async function GET(request, { params }) {
     const context = await getAuthenticatedTenantContext(request);
     const subscriptionBlocked = getSubscriptionBlockedResponse(context);
     if (subscriptionBlocked) return subscriptionBlocked;
-    const { authenticated, tenantDbId  } = context;
+    const { authenticated, tenantDbId, role  } = context;
         if (!authenticated) return unauthenticatedResponse();
+    if (!canRead(role)) return forbiddenResponse();
 
     const { jobId } = await params;
     const summary = await getJobLaborSummary(tenantDbId, jobId);

@@ -10,6 +10,7 @@ import {
   runOperationsAgent,
   shouldRunOperationsAgent,
 } from "./operations-agent.js";
+import { runMapsVisualAssist } from "./maps-visual-assist.js";
 import { executeWorkspaceTool } from "./tools/execute.js";
 import { resolveAgentMessage } from "./slash-commands.js";
 import { generateHeroCopyPatches } from "./hero-copy.js";
@@ -143,6 +144,27 @@ export async function runWorkspaceAgentTurn({
   const onWebsite = pageId === "website_builder" && snapshot;
   const crm = context?.crm || null;
 
+  if (pageId === "maps_earth") {
+    const mapsAssist = await runMapsVisualAssist({
+      request,
+      tenantId,
+      userId,
+      message: prompt,
+      snapshot: snapshot || {},
+    });
+    if (mapsAssist.handled) {
+      return {
+        answer: mapsAssist.answer,
+        actions: agentMode ? mapsAssist.actions || [] : [],
+        summaries: safeSummaries(mapsAssist.summaries),
+        plan: null,
+        requiresConfirmation: false,
+        patches: null,
+        source: mapsAssist.source || "maps_visual_assist",
+      };
+    }
+  }
+
   if (
     shouldRunOperationsAgent({
       message: prompt,
@@ -158,6 +180,7 @@ export async function runWorkspaceAgentTurn({
       history,
       context,
       language,
+      confirmPlan,
     });
     if (ops.handled) {
       return {
@@ -332,10 +355,10 @@ export async function runWorkspaceAgentTurn({
       : buildWorkspaceAgentSystemPrompt({ context, snapshot, language });
   const historyMessages = (Array.isArray(history) ? history : [])
     .filter((m) => m && (m.role === "user" || m.role === "assistant") && m.content)
-    .slice(-16)
+    .slice(-8)
     .map((m) => ({
       role: m.role,
-      content: String(m.content).slice(0, 4000),
+      content: String(m.content).slice(0, 2000),
     }));
 
   let raw = "";
@@ -345,14 +368,14 @@ export async function runWorkspaceAgentTurn({
       tenantId,
       userId,
       feature: "workspace_agent",
-      modelTier: "strong",
+      modelTier: "mini",
       messages: [
         { role: "system", content: systemPrompt },
         ...historyMessages,
         { role: "user", content: prompt },
       ],
-      maxTokens: onWebsite ? 900 : 1200,
-      temperature: onWebsite ? 0.4 : 0.35,
+      maxTokens: onWebsite ? 700 : 500,
+      temperature: onWebsite ? 0.35 : 0.3,
     });
     raw = response.text || "";
   } catch (error) {

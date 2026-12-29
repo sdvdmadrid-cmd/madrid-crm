@@ -13,10 +13,12 @@ const TENANT_CONTRACTOR_PREFIXES = [
   "/website-builder",
   "/website",
   "/services-catalog",
-  "/bill-payments",
-  "/payment-methods",
+  "/expenses",
   "/workspace-owner",
 ];
+
+/** Payroll employees (role worker) land here after login. */
+export const WORKER_PORTAL_HOME = "/portal/payroll";
 
 /** Auth entry routes — never valid post-login or login redirect targets. */
 export const AUTH_ENTRY_PATHS = [
@@ -123,6 +125,12 @@ export function sanitizeRedirectPath(raw, { role = "", currentPath = "" } = {}) 
     return "";
   }
 
+  if (normalizedRole === "worker") {
+    if (!pathname.startsWith("/portal/")) {
+      return "";
+    }
+  }
+
   const current = String(currentPath || "").split("?")[0];
   if (current && pathname === current) return "";
 
@@ -156,6 +164,7 @@ export function resolvePostLoginPath(user, redirectParam = "", options = {}) {
   if (
     user?.hasBusinessAccess === false &&
     role !== "super_admin" &&
+    role !== "worker" &&
     !user?.complimentaryAccess
   ) {
     if (typeof console !== "undefined") {
@@ -177,6 +186,9 @@ export function resolvePostLoginPath(user, redirectParam = "", options = {}) {
 
   if (role === "super_admin") {
     return "/owner/overview";
+  }
+  if (role === "worker") {
+    return WORKER_PORTAL_HOME;
   }
   return "/dashboard";
 }

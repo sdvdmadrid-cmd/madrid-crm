@@ -1,5 +1,9 @@
 import { roundMoney } from "./payroll-money.js";
 import {
+  DEFAULT_BUSINESS_TIME_ZONE,
+  zonedYmd,
+} from "./payroll-business-timezone.js";
+import {
   aggregateTimeForPayRun,
   buildRunLineFromTimeEntries,
 } from "./payroll-time-utils.js";
@@ -14,34 +18,50 @@ export function normalizePeriodDate(value, fieldName = "date") {
   return text;
 }
 
-/** Work date for aggregation (UTC calendar day from clock_in, else created_at). */
-export function timeEntryWorkDateIso(row = {}) {
+/** Work date for aggregation (calendar day in the business time zone). */
+export function timeEntryWorkDateIso(
+  row = {},
+  timeZone = DEFAULT_BUSINESS_TIME_ZONE,
+) {
   const instant = row.clock_in || row.clockIn || row.created_at || row.createdAt;
   if (!instant) return null;
-  const d = new Date(instant);
-  if (!Number.isFinite(d.getTime())) return null;
-  return d.toISOString().slice(0, 10);
+  return zonedYmd(instant, timeZone);
 }
 
-export function timeEntryInPayPeriod(row, periodStart, periodEnd) {
-  const day = timeEntryWorkDateIso(row);
+export function timeEntryInPayPeriod(
+  row,
+  periodStart,
+  periodEnd,
+  timeZone = DEFAULT_BUSINESS_TIME_ZONE,
+) {
+  const day = timeEntryWorkDateIso(row, timeZone);
   if (!day) return false;
   return day >= periodStart && day <= periodEnd;
 }
 
-export function filterTimeRowsForPayPeriod(rows = [], periodStart, periodEnd) {
+export function filterTimeRowsForPayPeriod(
+  rows = [],
+  periodStart,
+  periodEnd,
+  timeZone = DEFAULT_BUSINESS_TIME_ZONE,
+) {
   const start = normalizePeriodDate(periodStart, "periodStart");
   const end = normalizePeriodDate(periodEnd, "periodEnd");
   if (end < start) {
     throw new Error("periodEnd must be on or after periodStart.");
   }
-  return (rows || []).filter((row) => timeEntryInPayPeriod(row, start, end));
+  return (rows || []).filter((row) =>
+    timeEntryInPayPeriod(row, start, end, timeZone),
+  );
 }
 
-export function aggregateDailyHours(rows = []) {
+export function aggregateDailyHours(
+  rows = [],
+  timeZone = DEFAULT_BUSINESS_TIME_ZONE,
+) {
   const byDay = new Map();
   for (const row of rows || []) {
-    const day = timeEntryWorkDateIso(row);
+    const day = timeEntryWorkDateIso(row, timeZone);
     if (!day) continue;
     const bucket = byDay.get(day) || {
       date: day,

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { apiFetch } from "@/lib/client-auth";
+import { createPlacesSessionToken } from "@/lib/places-session-core";
 import {
   autofillGuardProps,
   autofillReadonlyUntilFocusProps,
@@ -51,6 +52,18 @@ export default function PlacesAutocomplete({
   const lastQueryRef = useRef("");
   // Only fetch Google suggestions after the contractor types — not when CRM pre-fills.
   const userTypedRef = useRef(false);
+  const placesSessionRef = useRef("");
+
+  function ensurePlacesSession() {
+    if (!placesSessionRef.current) {
+      placesSessionRef.current = createPlacesSessionToken();
+    }
+    return placesSessionRef.current;
+  }
+
+  function endPlacesSession() {
+    placesSessionRef.current = "";
+  }
 
   // ── Fetch suggestions (debounced) ────────────────────────────────────────
   useEffect(() => {
@@ -74,8 +87,9 @@ export default function PlacesAutocomplete({
       setLoading(true);
 
       try {
+        const sessionToken = ensurePlacesSession();
         const res = await apiFetch(
-          `/api/places/autocomplete?input=${encodeURIComponent(query)}`,
+          `/api/places/autocomplete?input=${encodeURIComponent(query)}&sessionToken=${encodeURIComponent(sessionToken)}`,
           { suppressUnauthorizedEvent: true },
         );
         const data = await res.json();
@@ -163,11 +177,12 @@ export default function PlacesAutocomplete({
     setActiveIndex(-1);
     inputRef.current?.focus();
 
+    const sessionToken = ensurePlacesSession();
     // Fetch structured details (street / city / state / zip) from the server proxy
     setLoading(true);
     try {
       const res = await apiFetch(
-        `/api/places/details?placeId=${encodeURIComponent(prediction.placeId)}`,
+        `/api/places/details?placeId=${encodeURIComponent(prediction.placeId)}&sessionToken=${encodeURIComponent(sessionToken)}`,
         { suppressUnauthorizedEvent: true },
       );
       const data = await res.json();
@@ -215,6 +230,7 @@ export default function PlacesAutocomplete({
         placeId: prediction.placeId,
       });
     } finally {
+      endPlacesSession();
       setLoading(false);
     }
   }

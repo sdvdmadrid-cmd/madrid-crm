@@ -1,3 +1,5 @@
+import { serializeInvoiceTaxFields } from "./invoice-tax.js";
+
 const ALLOWED_PAYMENT_METHODS = new Set([
   "bank_transfer",
   "credit_card",
@@ -120,6 +122,7 @@ export function serializeInvoiceRow(doc = {}) {
   const amount = Number(
     doc.amount ?? (Number(doc.total_cents || 0) / 100 || 0),
   );
+  const taxFields = serializeInvoiceTaxFields(doc);
   const base = {
     _id: doc.id,
     id: doc.id,
@@ -147,6 +150,7 @@ export function serializeInvoiceRow(doc = {}) {
     status: doc.status || "Unpaid",
     createdAt: doc.created_at || null,
     updatedAt: doc.updated_at || null,
+    ...taxFields,
   };
 
   const paymentState = computeInvoicePaymentState(base);

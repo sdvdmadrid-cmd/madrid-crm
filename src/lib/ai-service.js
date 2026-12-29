@@ -1,6 +1,7 @@
 import "server-only";
 
-import { getOpenAiClient } from "@/lib/openai-client";
+import { getOpenAiClient, resolveOpenAiClient } from "@/lib/openai-client";
+import { tenantUsesOwnAiKey } from "@/lib/tenant-ai-connect.js";
 import { checkAiRateLimit, getRequestIp, recordAiRateLimitAttempt } from "@/lib/rate-limit";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { writeAuditLog } from "@/lib/legal-enforcement";
@@ -194,7 +195,8 @@ export async function runAiCompletion({
     userId: actor,
     totalSpendUsd: monthlySpend,
   });
-  if (monthlySpend >= MONTHLY_SPEND_CAP_USD) {
+  const usesOwnKey = await tenantUsesOwnAiKey(tenantKey);
+  if (!usesOwnKey && monthlySpend >= MONTHLY_SPEND_CAP_USD) {
     const err = new Error("Monthly AI spend cap reached");
     err.aiCode = "monthly_cap_reached";
     err.status = 429;
@@ -214,7 +216,7 @@ export async function runAiCompletion({
     },
   }).catch(() => {});
 
-  const client = getOpenAiClient();
+  const client = await resolveOpenAiClient({ tenantId: tenantKey });
 
   let attempt = 0;
   while (true) {

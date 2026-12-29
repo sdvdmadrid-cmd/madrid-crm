@@ -59,7 +59,7 @@ export default function WebsiteBuilderFloatingBar({
               className={`${styles.floatingBtn} ${styles.floatingBtnGhost}`}
               onClick={onOpenSettings}
             >
-              {t.builderSettings}
+              {t.editorSettingsOpen || t.builderSettings}
             </button>
           </>
         ) : null}

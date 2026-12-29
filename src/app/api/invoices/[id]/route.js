@@ -3,13 +3,22 @@ import {
   normalizeMoney,
   normalizePaymentMethod,
   resolveInvoiceStatus,
+  serializeInvoiceRow,
 } from "@/lib/invoice-payments";
 import { findEstimateForNumber } from "@/lib/estimate-invoice-linking";
 import {
   attachFreshPartyFieldsToInvoiceRow,
   enrichInvoiceWithPartyInfo,
 } from "@/lib/invoice-party";
-import { normalizeInvoiceLineItemsForSave } from "@/lib/invoice-line-items";
+import {
+  normalizeInvoiceLineItemsForSave,
+  sumInvoiceLineItemsTotals,
+} from "@/lib/invoice-line-items";
+import {
+  computeManualInvoiceTotals,
+  invoiceMoneyToCents,
+  normalizeTaxRate,
+} from "@/lib/invoice-tax";
 import { normalizeBaseNumber } from "@/lib/quote-numbering";
 import { enforceSameOriginForMutation } from "@/lib/request-security";
 import { supabaseAdmin } from "@/lib/supabase-admin";
@@ -30,47 +39,7 @@ import {
 const INVOICES = "invoices";
 
 function serialize(doc) {
-  const amount = Number(
-    doc.amount ?? (Number(doc.total_cents || 0) / 100 || 0),
-  );
-  const base = {
-    _id: doc.id,
-    id: doc.id,
-    tenantId: doc.tenant_id || "",
-    userId: doc.user_id || null,
-    invoiceNumber: doc.invoice_number || "",
-    invoiceTitle: doc.invoice_title || "",
-    quoteId: doc.quote_id || null,
-    quoteNumber: doc.quote_number || "",
-    jobId: doc.job_id || "",
-    clientId: doc.client_id || "",
-    clientName: doc.client_name || "",
-    clientEmail: doc.client_email || "",
-    clientPhone: doc.client_phone || "",
-    clientAddress: doc.client_address || "",
-    propertyAddress: doc.property_address || "",
-    amount: amount ? String(amount) : "",
-    dueDate: doc.due_date ? String(doc.due_date).slice(0, 10) : "",
-    lineItems: Array.isArray(doc.items) ? doc.items : [],
-    notes: doc.notes || "",
-    internalNotes: doc.internal_notes || "",
-    preferredPaymentMethod: normalizePaymentMethod(
-      doc.preferred_payment_method,
-    ),
-    payments: Array.isArray(doc.payments) ? doc.payments : [],
-    paidAmount: Number(doc.paid_amount || 0),
-    balanceDue: Number(doc.balance_due || 0),
-    status: doc.status || "Unpaid",
-    createdAt: doc.created_at || null,
-    updatedAt: doc.updated_at || null,
-  };
-
-  const paymentState = computeInvoicePaymentState(base);
-  return {
-    ...base,
-    ...paymentState,
-    status: resolveInvoiceStatus({ ...base, ...paymentState }),
-  };
+  return serializeInvoiceRow(doc);
 }
 
 function badId() {
@@ -200,11 +169,35 @@ export async function PATCH(request, { params }) {
       status: "status" in body ? body.status : existing.status,
     };
 
-    const paymentState = computeInvoicePaymentState(merged);
-    const normalizedAmount = normalizeMoney(merged.amount);
-    const amountCents = Math.round(normalizedAmount * 100);
+    const lineItems = "lineItems" in body
+      ? normalizeInvoiceLineItemsForSave(body.lineItems)
+      : Array.isArray(existing.items)
+        ? existing.items
+        : [];
+    const lineSubtotal = sumInvoiceLineItemsTotals(lineItems);
+    const taxRate = normalizeTaxRate(
+      "taxRate" in body ? body.taxRate : body.tax_rate ?? existing.tax_rate,
+    );
+    const money = computeManualInvoiceTotals({
+      lineSubtotal,
+      amount: merged.amount,
+      taxRate:
+        taxRate ||
+        (Number(existing.subtotal_cents) > 0 && Number(existing.tax_cents) > 0
+          ? (Number(existing.tax_cents) / Number(existing.subtotal_cents)) * 100
+          : 0),
+    });
+    const normalizedAmount =
+      money.total > 0 ? money.total : normalizeMoney(merged.amount);
+    const amountCents = invoiceMoneyToCents(normalizedAmount);
+    const subtotalCents = invoiceMoneyToCents(money.subtotal);
+    const taxCents = invoiceMoneyToCents(money.tax);
+    const paymentState = computeInvoicePaymentState({
+      ...merged,
+      amount: normalizedAmount,
+    });
     const resolvedStatus = resolveInvoiceStatus(
-      { ...merged, ...paymentState },
+      { ...merged, amount: normalizedAmount, ...paymentState },
       { requestedStatus: merged.status },
     );
 
@@ -217,10 +210,14 @@ export async function PATCH(request, { params }) {
       paid_amount: paymentState.paidAmount,
       balance_due: paymentState.balanceDue,
       status: resolvedStatus,
-      subtotal_cents: amountCents,
-      tax_cents: 0,
+      amount: normalizedAmount,
+      subtotal_cents: subtotalCents,
+      tax_cents: taxCents,
       total_cents: amountCents,
     };
+    if ("lineItems" in body) {
+      updateRow.items = lineItems;
+    }
 
     // Auto-link quote/estimate when invoice or quote references change.
     let estimateId = existing.estimate_id || null;

@@ -1,5 +1,6 @@
 ﻿import crypto from "node:crypto";
 import { getCompanyProfileByTenant } from "@/lib/company-profile-store";
+import { escapeHtml, escapeUrl } from "@/lib/html-text";
 import { sendEmail } from "@/lib/email";
 import { logSupabaseError } from "@/lib/supabase-db";
 import { supabaseAdmin } from "@/lib/supabase-admin";
@@ -28,24 +29,29 @@ function buildEmailTemplate({
   price,
   quoteUrl,
 }) {
-  const safeCompany = companyName || "FieldBase";
-  const safeClient = clientName || "Client";
-  const safeJob = jobTitle || "your estimate";
+  const plainCompany = companyName || "FieldBase";
+  const plainClient = clientName || "Client";
+  const plainJob = jobTitle || "your estimate";
   const priceDisplay = price ? `$${Number(price).toFixed(2)}` : null;
+  const safeCompany = escapeHtml(plainCompany);
+  const safeClient = escapeHtml(plainClient);
+  const safeJob = escapeHtml(plainJob);
+  const safePrice = escapeHtml(priceDisplay || "");
+  const safeQuoteUrl = escapeUrl(quoteUrl);
 
-  const subject = `${safeCompany} — Your quote is ready: ${safeJob}`;
+  const subject = `${plainCompany} — Your quote is ready: ${plainJob}`;
 
   const text = [
-    `Hi ${safeClient},`,
+    `Hi ${plainClient},`,
     "",
-    `Your quote is ready: ${safeJob}`,
+    `Your quote is ready: ${plainJob}`,
     priceDisplay ? `Total: ${priceDisplay}` : "",
     "",
     `To accept this quote, visit: ${quoteUrl}`,
     `To request changes, visit: ${quoteUrl}`,
     "",
     `Thank you,`,
-    safeCompany,
+    plainCompany,
   ]
     .filter((line) => line !== null)
     .join("\n");
@@ -85,7 +91,7 @@ function buildEmailTemplate({
                     priceDisplay
                       ? `
                   <p style="margin:0 0 4px;font-size:11px;font-weight:700;color:#9ca3af;text-transform:uppercase;letter-spacing:0.08em;">Total</p>
-                  <p style="margin:0;font-size:24px;font-weight:800;color:#16a34a;">${priceDisplay}</p>
+                  <p style="margin:0;font-size:24px;font-weight:800;color:#16a34a;">${safePrice}</p>
                   `
                       : ""
                   }
@@ -97,13 +103,13 @@ function buildEmailTemplate({
             <table width="100%" cellpadding="0" cellspacing="0">
               <tr>
                 <td style="padding-right:8px;" width="50%">
-                  <a href="${quoteUrl}#approve"
+                  <a href="${safeQuoteUrl}#approve"
                      style="display:block;text-align:center;padding:14px 20px;background:#16a34a;color:#ffffff;text-decoration:none;border-radius:8px;font-size:14px;font-weight:700;letter-spacing:-0.1px;">
                     ✓ Accept Quote
                   </a>
                 </td>
                 <td style="padding-left:8px;" width="50%">
-                  <a href="${quoteUrl}#changes"
+                  <a href="${safeQuoteUrl}#changes"
                      style="display:block;text-align:center;padding:14px 20px;background:#ffffff;color:#374151;text-decoration:none;border-radius:8px;font-size:14px;font-weight:600;border:1.5px solid #d1d5db;">
                     ✎ Request Changes
                   </a>
@@ -112,7 +118,7 @@ function buildEmailTemplate({
             </table>
 
             <p style="margin:24px 0 0;font-size:13px;color:#9ca3af;text-align:center;">
-              Or open this link: <a href="${quoteUrl}" style="color:#16a34a;">${quoteUrl}</a>
+              Or open this link: <a href="${safeQuoteUrl}" style="color:#16a34a;">${escapeHtml(quoteUrl)}</a>
             </p>
           </td>
         </tr>

@@ -12,6 +12,7 @@ import {
   getStripeServerClient,
   publicStripeErrorMessage,
 } from "@/lib/stripe-payments";
+import { findGrantingSubscription } from "@/lib/contractor-subscription-queries";
 import { getRequestOrigin } from "@/lib/supabase-auth";
 import {
   canWrite,
@@ -48,12 +49,16 @@ export async function POST(request) {
       return json({ success: false, error: "Stripe is not configured" }, 503);
     }
 
-    const { data: activeSub } = await supabaseAdmin
-      .from("contractor_subscriptions")
-      .select("id, status")
-      .eq("tenant_id", context.tenantDbId)
-      .in("status", ["trialing", "active"])
-      .maybeSingle();
+    const { data: activeSub, error: activeSubError } = await findGrantingSubscription(
+      context.tenantDbId,
+      "id, status",
+    );
+    if (activeSubError) {
+      return json(
+        { success: false, error: activeSubError.message || "Unable to check subscription" },
+        500,
+      );
+    }
 
     if (activeSub) {
       return json(

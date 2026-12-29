@@ -53,21 +53,18 @@ test.describe('jobs file management', () => {
     const jobCard = getJobCard(page, createdTitle);
     await jobCard.getByRole('button', { name: 'Manage files' }).click();
     const filesPanel = jobCard.getByTestId('job-files-panel');
+    const photoInput = filesPanel.getByTestId('job-photo-upload-input');
 
-    const chooserPromise = page.waitForEvent('filechooser');
-    await filesPanel.getByRole('button', { name: 'Upload Photos' }).click();
-    const chooser = await chooserPromise;
-    await chooser.setFiles(pdfFixture);
+    await photoInput.setInputFiles(pdfFixture);
+    await expect(filesPanel.getByTestId('job-files-error')).toBeVisible();
+    await expect(filesPanel.getByTestId('job-files-error')).toContainText(
+      /Photos must be JPG, PNG, or WebP/i,
+    );
 
-    await expect(filesPanel.getByText(/Photos.*must be JPG or PNG/i)).toBeVisible();
-
-    const validChooserPromise = page.waitForEvent('filechooser');
-    await filesPanel.getByRole('button', { name: 'Upload Photos' }).click();
-    const validChooser = await validChooserPromise;
-    await validChooser.setFiles(photoFixture);
+    await photoInput.setInputFiles(photoFixture);
 
     // Upload may fail if DB migration is not applied; we only assert client-side validation no longer blocks.
-    await expect(filesPanel.getByText('Photos must be JPG or PNG')).toHaveCount(0);
+    await expect(filesPanel.getByTestId('job-files-error')).toHaveCount(0);
   });
 
   test('requires typing DELETE in job delete modal', async ({ page }) => {

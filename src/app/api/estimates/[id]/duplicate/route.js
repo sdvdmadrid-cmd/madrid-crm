@@ -62,6 +62,9 @@ function buildDuplicatedNotes(sourceNotes) {
         noteText: String(parsed.noteText || ""),
         clientEmail: String(parsed.clientEmail || ""),
         clientPhone: String(parsed.clientPhone || ""),
+        // Preserve client linkage used by client-details and contract flows.
+        clientUuid: String(parsed.clientUuid || ""),
+        serviceTitle: String(parsed.serviceTitle || ""),
         audit: {
           sentAt: "",
           approvedAt: "",
@@ -154,7 +157,8 @@ export async function POST(request, { params }) {
           user_id: userId || null,
           created_by: userId || null,
           client_id: source.client_id || null,
-          job_id: source.job_id || null,
+          // Do not copy job_id — convert-to-job must create a new job for drafts.
+          job_id: null,
           created_at: nowIso,
           updated_at: nowIso,
         })

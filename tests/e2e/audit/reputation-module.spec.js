@@ -45,4 +45,51 @@ test.describe("Reputation module audit", () => {
       expect(json.data).toBeDefined();
     }
   });
+
+  test("POST local import + sync fails gracefully without Google", async ({
+    page,
+  }) => {
+    const stamp = Date.now();
+    const importRes = await page.request.post(`${ORIGIN}/api/reputation/import`, {
+      headers: { ...ORIGIN_HEADERS, "Content-Type": "application/json" },
+      data: {
+        platform: "other",
+        mode: "paste",
+        authorName: `Rep Audit ${stamp}`,
+        rating: 5,
+        reviewText: `Reputation module import ${stamp}`,
+      },
+    });
+    expect(importRes.ok(), await importRes.text()).toBeTruthy();
+
+    // Manual archive imports are not listed in synced Reviews UI — verify via API.
+    const listRes = await page.request.get(`${ORIGIN}/api/reputation/reviews`, {
+      headers: ORIGIN_HEADERS,
+    });
+    expect(listRes.ok()).toBeTruthy();
+    const listJson = await listRes.json();
+    expect(
+      (listJson.data || []).some((r) =>
+        String(r.reviewText || "").includes(`Reputation module import ${stamp}`),
+      ),
+    ).toBeTruthy();
+
+    const syncRes = await page.request.post(`${ORIGIN}/api/reputation/sync`, {
+      headers: { ...ORIGIN_HEADERS, "Content-Type": "application/json" },
+      data: { platforms: ["google"] },
+    });
+    const syncBody = await syncRes.json().catch(() => ({}));
+    if (syncRes.ok()) {
+      expect(syncBody.success).toBeTruthy();
+    } else {
+      expect(syncRes.status()).toBeGreaterThanOrEqual(400);
+      expect(String(syncBody.error || "")).toBeTruthy();
+    }
+
+    await page.getByTestId("reputation-tab-reviews").click();
+    await expect(
+      page.getByText(/Import review to private archive/i),
+    ).toBeVisible({ timeout: 15_000 });
+  });
 });
+

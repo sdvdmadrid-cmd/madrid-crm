@@ -7,6 +7,8 @@ import {
 import { enforceSameOriginForMutation } from "@/lib/request-security";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import {
+  canRead,
+  forbiddenResponse,
   getAuthenticatedTenantContext,
   getSubscriptionBlockedResponse,
   unauthenticatedResponse,
@@ -44,6 +46,7 @@ export async function GET(request) {
       return unauthenticatedResponse();
     }
     const { tenantDbId, role } = context;
+    if (!canRead(role)) return forbiddenResponse();
 
     const { searchParams } = new URL(request.url);
     const limit = toPositiveInt(searchParams.get("limit"), 14, 90);
@@ -124,6 +127,7 @@ export async function DELETE(request) {
       return unauthenticatedResponse();
     }
     const { tenantDbId, role } = context;
+    if (!canRead(role)) return forbiddenResponse();
 
     const { searchParams } = new URL(request.url);
     const limit = toPositiveInt(searchParams.get("limit"), 14, 90);

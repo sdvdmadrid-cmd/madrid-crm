@@ -32,10 +32,12 @@ test.describe("Subscription enforcement", () => {
     await devLoginAs(page, "expired_trial", "/subscribe");
     await expect(page).toHaveURL(/\/subscribe/, { timeout: 45_000 });
 
-    await page.goto("/clients", { waitUntil: "commit" });
+    // Hard client redirects may abort in-flight navigations; tolerate that and
+    // assert the final destination is always /subscribe.
+    await page.goto("/clients", { waitUntil: "commit" }).catch(() => {});
     await expect(page).toHaveURL(/\/subscribe/, { timeout: 45_000 });
 
-    await page.goto("/settings", { waitUntil: "commit" });
+    await page.goto("/settings", { waitUntil: "commit" }).catch(() => {});
     await expect(page).toHaveURL(/\/subscribe/, { timeout: 45_000 });
   });
 

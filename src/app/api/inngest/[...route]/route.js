@@ -1,4 +1,5 @@
 import { serve } from "inngest/next";
+import { buildContractorLeadNotificationHtml } from "@/lib/html-text";
 import { inngest } from "@/lib/inngest";
 import { processStripeWebhookEvent } from "@/lib/stripe-webhook-processing";
 
@@ -13,8 +14,16 @@ const handleStripeWebhookAsync = inngest.createFunction(
   },
   async ({ event, step }) => {
     const stripeEvent = event.data?.event;
+    const holderKey = String(event.data?.holderKey || "").trim();
     await step.run("process-stripe-webhook", async () => {
-      await processStripeWebhookEvent(stripeEvent);
+      const response = await processStripeWebhookEvent(stripeEvent, { holderKey });
+      if (response && response.status >= 500) {
+        const body = await response
+          .clone()
+          .json()
+          .catch(() => ({}));
+        throw new Error(body?.error || `Stripe webhook processing failed (${response.status})`);
+      }
     });
     return {
       processed: true,
@@ -37,16 +46,17 @@ const handleWebsiteLeadAsync = inngest.createFunction(
 
     await step.run("send-lead-notification", async () => {
       const { sendEmail } = await import("@/lib/email");
+      const appUrl = String(process.env.APP_URL || "").replace(/\/$/, "");
       await sendEmail({
         to: contractorEmail,
         subject: `New lead: ${leadData.name}`,
-        html: `
-          <h2>You have a new lead!</h2>
-          <p><strong>Name:</strong> ${leadData.name}</p>
-          <p><strong>Email:</strong> ${leadData.email}</p>
-          <p><strong>Phone:</strong> ${leadData.phone || "N/A"}</p>
-          <p><strong>Message:</strong> ${leadData.message || "N/A"}</p>
-        `,
+        html: buildContractorLeadNotificationHtml({
+          leadName: leadData.name,
+          leadEmail: leadData.email,
+          leadPhone: leadData.phone,
+          description: leadData.message,
+          leadInboxUrl: appUrl ? `${appUrl}/lead-inbox` : "",
+        }),
       });
     });
 

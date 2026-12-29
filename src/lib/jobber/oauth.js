@@ -115,6 +115,15 @@ export async function getValidJobberAccessToken(tenantId) {
     throw new Error("Jobber is not connected for this workspace");
   }
 
+  // Isolated mock tokens never refresh against live Jobber.
+  if (
+    process.env.JOBBER_GRAPHQL_MOCK === "1" &&
+    process.env.NODE_ENV !== "production" &&
+    String(integration.access_token).startsWith("mock-")
+  ) {
+    return integration.access_token;
+  }
+
   if (!isExpired(integration.expires_at)) {
     return integration.access_token;
   }

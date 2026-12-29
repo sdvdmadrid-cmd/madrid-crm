@@ -1,3 +1,4 @@
+import { attachFreshPartyToJobDbRow } from "@/lib/client-document-party";
 import { buildJobInsertFromEstimate } from "@/lib/estimate-to-job";
 import { normalizeEstimateStatusToken } from "@/lib/estimate-serializer";
 import { enforceSameOriginForMutation } from "@/lib/request-security";
@@ -84,11 +85,14 @@ export async function POST(request, { params }) {
 
     const existingJobId = String(estimate.job_id || "").trim();
     if (existingJobId) {
-      const { data: existingJob, error: jobReadError } = await supabaseAdmin
+      let jobQuery = supabaseAdmin
         .from(JOBS_TABLE)
         .select("id, title, client_id, client_name, service, status, tenant_id")
-        .eq("id", existingJobId)
-        .maybeSingle();
+        .eq("id", existingJobId);
+      if ((role || "").toLowerCase() !== "super_admin") {
+        jobQuery = jobQuery.eq("tenant_id", tenantDbId);
+      }
+      const { data: existingJob, error: jobReadError } = await jobQuery.maybeSingle();
       if (jobReadError) throw new Error(jobReadError.message);
       if (existingJob) {
         return json({
@@ -108,11 +112,15 @@ export async function POST(request, { params }) {
       estimate.tenant_id,
       "api/estimates/:id/convert-to-job",
     );
-    const jobRow = buildJobInsertFromEstimate(estimate, {
-      tenantId: insertTenantId,
-      userId,
-      nowIso,
-    });
+    const jobRow = await attachFreshPartyToJobDbRow(
+      supabaseAdmin,
+      insertTenantId,
+      buildJobInsertFromEstimate(estimate, {
+        tenantId: insertTenantId,
+        userId,
+        nowIso,
+      }),
+    );
 
     const { data: insertedJob, error: insertError } = await supabaseAdmin
       .from(JOBS_TABLE)
@@ -121,10 +129,14 @@ export async function POST(request, { params }) {
       .single();
     if (insertError) throw new Error(insertError.message);
 
-    const { error: linkError } = await supabaseAdmin
+    let linkQuery = supabaseAdmin
       .from(ESTIMATES_TABLE)
       .update({ job_id: insertedJob.id, updated_at: nowIso })
       .eq("id", estimate.id);
+    if ((role || "").toLowerCase() !== "super_admin") {
+      linkQuery = linkQuery.eq("tenant_id", tenantDbId);
+    }
+    const { error: linkError } = await linkQuery;
     if (linkError) throw new Error(linkError.message);
 
     return json({

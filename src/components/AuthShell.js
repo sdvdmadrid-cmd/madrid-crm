@@ -24,14 +24,24 @@ import {
   parseRedirectParam,
   resolvePostLoginPath,
   sanitizeRedirectPath,
+  WORKER_PORTAL_HOME,
 } from "@/lib/auth-redirect";
 import { isPremiumWorkspacePath } from "@/lib/premium-workspace-routes";
 import { useStoredUiLanguage } from "@/lib/ui-language";
 import { buildPublicWebsitePath } from "@/lib/public-website-routing";
 import { usePublishedWebsiteStatus } from "@/hooks/usePublishedWebsiteStatus";
-import { performAuthHardNavigate } from "@/lib/auth-nav";
+import {
+  performAuthHardNavigate,
+  recordAuthNavAttempt,
+  shouldSkipAuthRedirect,
+} from "@/lib/auth-nav";
 import { getRoleCapabilities, normalizeAppRole } from "@/lib/access-control";
-import { EXPIRED_TRIAL_SUBSCRIBE_PATH } from "@/lib/subscription-routes";
+import {
+  EXPIRED_TRIAL_SUBSCRIBE_PATH,
+  isSubscriptionExemptPage,
+  logExpiredTrialRedirect,
+  shouldRestrictForSubscription,
+} from "@/lib/subscription-routes";
 
 const LoginAccessPanel = dynamic(
   () => import("@/components/auth/LoginAccessPanel"),
@@ -57,8 +67,26 @@ const WebsiteBuilderAiProvider = dynamic(
 
 const AUTH_DEBUG = process.env.NEXT_PUBLIC_AUTH_DEBUG === "1";
 const AUTH_BOOT_TIMEOUT_MS = 10_000;
-const AUTH_BOOT_FAILSAFE_MS = 5_000;
+const AUTH_BOOT_FAILSAFE_MS = 12_000;
+const AUTH_BOOT_NETWORK_RETRIES = 4;
 const BOOT_FAILSAFE_MESSAGE = "Application failed to load.";
+
+function isTransientAuthBootError(error) {
+  const msg = String(error?.message || error || "").toLowerCase();
+  return (
+    error?.name === "AbortError" ||
+    error?.name === "TypeError" ||
+    msg.includes("failed to fetch") ||
+    msg.includes("network") ||
+    msg.includes("load failed")
+  );
+}
+
+function delay(ms) {
+  return new Promise((resolve) => {
+    window.setTimeout(resolve, ms);
+  });
+}
 
 function buildLoginRedirectUrl(path) {
   const sanitized = sanitizeRedirectPath(path || "/dashboard");
@@ -140,6 +168,7 @@ function AuthBootShell({
       aria-busy={showError ? "false" : "true"}
       aria-label={showError ? "Application load error" : "Loading"}
       data-testid="auth-boot-shell"
+      suppressHydrationWarning
     >
       {showError ? (
         <>
@@ -152,6 +181,7 @@ function AuthBootShell({
               lineHeight: 1.5,
               fontWeight: 600,
             }}
+            suppressHydrationWarning
           >
             {error}
           </p>
@@ -193,7 +223,9 @@ function AuthBootShell({
           </div>
         </>
       ) : (
-        <p style={{ margin: 0, color: dark ? "#94a3b8" : "#64748b" }}>{loadingLabel}</p>
+        <p style={{ margin: 0, color: dark ? "#94a3b8" : "#64748b" }} suppressHydrationWarning>
+          {loadingLabel}
+        </p>
       )}
     </div>
   );
@@ -257,18 +289,24 @@ export default function AuthShell({ children }) {
   ];
   const isPublicQuotePage = pathname?.startsWith("/quote/");
   const isPublicEstimatePage = pathname?.startsWith("/estimate/");
+  // Public job progress timeline shared with clients (tokenized URL).
+  const isPublicProgressPage = pathname?.startsWith("/progress/");
   const isPublicSitePage =
     pathname?.startsWith("/site/") || pathname?.startsWith("/sites/");
   const isPublicBillPaymentsPage = pathname?.startsWith("/public/bill-payments");
   const isPublicLegalPage = pathname === "/legal" || pathname?.startsWith("/legal#") || pathname === "/legal-required";
+  const isConnectAiPage =
+    pathname === "/connect-ai" || pathname?.startsWith("/connect-ai/");
   const isMarketingHomePage = pathname === "/";
   const isPremiumWorkspace = isPremiumWorkspacePath(pathname);
   const isPublicPage =
     isPublicQuotePage ||
     isPublicEstimatePage ||
+    isPublicProgressPage ||
     isPublicSitePage ||
     isPublicBillPaymentsPage ||
     isPublicLegalPage ||
+    isConnectAiPage ||
     isMarketingHomePage ||
     isVerifyEmailPage;
   const [hasMounted, setHasMounted] = useState(false);
@@ -807,22 +845,39 @@ export default function AuthShell({ children }) {
 
     const loadProfile = async (attemptLabel = "primary") => {
       console.log("PROFILE FETCH START", attemptLabel, pathnameRef.current);
-      const res = await apiFetch("/api/auth/me", {
-        cache: "no-store",
-        suppressUnauthorizedEvent: true,
-        timeoutMs: AUTH_BOOT_TIMEOUT_MS,
-      });
+      let lastError = null;
+      for (let attempt = 0; attempt < AUTH_BOOT_NETWORK_RETRIES; attempt += 1) {
+        try {
+          const res = await apiFetch("/api/auth/me", {
+            cache: "no-store",
+            suppressUnauthorizedEvent: true,
+            timeoutMs: AUTH_BOOT_TIMEOUT_MS,
+          });
 
-      if (AUTH_DEBUG) {
-        console.info("[dashboard-load] /api/auth/me response", {
-          pathname: pathnameRef.current,
-          status: res.status,
-          ok: res.ok,
-          attempt: attemptLabel,
-        });
+          if (AUTH_DEBUG) {
+            console.info("[dashboard-load] /api/auth/me response", {
+              pathname: pathnameRef.current,
+              status: res.status,
+              ok: res.ok,
+              attempt: attemptLabel,
+              networkTry: attempt,
+            });
+          }
+
+          return res;
+        } catch (error) {
+          lastError = error;
+          const canRetry =
+            isTransientAuthBootError(error) &&
+            attempt < AUTH_BOOT_NETWORK_RETRIES - 1;
+          if (!canRetry) {
+            throw error;
+          }
+          console.warn("PROFILE FETCH RETRY", attemptLabel, error?.message || error);
+          await delay(350 * (attempt + 1));
+        }
       }
-
-      return res;
+      throw lastError || new Error("profile_fetch_failed");
     };
 
     try {
@@ -874,13 +929,16 @@ export default function AuthShell({ children }) {
 
       setAuthUser(data);
     } catch (error) {
-      const timedOut =
-        error?.name === "AbortError" ||
-        String(error?.message || "").includes("timeout");
       console.error("AUTH BOOT FAILED", error?.message || error);
       if (!authUserRef.current?.userId) {
         setAuthUser(null);
-        setAuthBootError(BOOT_FAILSAFE_MESSAGE);
+        if (isTransientAuthBootError(error)) {
+          setAuthBootError(
+            "Connection interrupted while loading. Wait a moment, then retry.",
+          );
+        } else {
+          setAuthBootError(BOOT_FAILSAFE_MESSAGE);
+        }
       }
     }
   }, [normalizeSessionUser, isAuthEntryPage, isPublicPage]);
@@ -1000,11 +1058,17 @@ export default function AuthShell({ children }) {
   useEffect(() => {
     if (!hasMounted || !authChecked || authUser || isPublicPage || isAuthEntryPage) return;
     if (authBootError) return;
+    if (bootstrapInFlightRef.current) return;
     if (isClientLoggedOut()) {
       performAuthHardNavigate("/login");
       return;
     }
-    performAuthHardNavigate(buildLoginRedirectUrl(pathnameRef.current));
+    const timeoutId = window.setTimeout(() => {
+      if (authUserRef.current?.userId || bootstrapInFlightRef.current) return;
+      if (authBootError) return;
+      performAuthHardNavigate(buildLoginRedirectUrl(pathnameRef.current));
+    }, 1500);
+    return () => window.clearTimeout(timeoutId);
   }, [
     hasMounted,
     authChecked,
@@ -1015,21 +1079,69 @@ export default function AuthShell({ children }) {
     pathname,
   ]);
 
+  // Hard-stop browsing when the session is subscription-restricted.
+  // APIs already return SUBSCRIPTION_REQUIRED; pages must not remain usable.
+  useEffect(() => {
+    if (!hasMounted || !authChecked || !authUser) return;
+    if (
+      isSubscribePage ||
+      isAuthEntryPage ||
+      isPublicPage ||
+      isVerifyEmailPage ||
+      isSubscriptionExemptPage(pathname)
+    ) {
+      return;
+    }
+    if (!shouldRestrictForSubscription(authUser)) return;
+    // Never skip this redirect: ping-pong guards must not leave a restricted
+    // session parked on CRM pages (e.g. /clients) with only a soft banner.
+    logExpiredTrialRedirect(authUser, authUser?.isSubscribed === true);
+    recordAuthNavAttempt(EXPIRED_TRIAL_SUBSCRIBE_PATH);
+    performAuthHardNavigate(EXPIRED_TRIAL_SUBSCRIBE_PATH);
+  }, [
+    hasMounted,
+    authChecked,
+    authUser,
+    pathname,
+    isSubscribePage,
+    isAuthEntryPage,
+    isPublicPage,
+    isVerifyEmailPage,
+  ]);
+
+  useEffect(() => {
+    if (!hasMounted || !authChecked || !authUser) return;
+    if (String(authUser.role || "").toLowerCase() !== "worker") return;
+    if (isAuthEntryPage || isPublicPage || isVerifyEmailPage) return;
+    if (String(pathname || "").startsWith("/portal/")) return;
+    safeAuthReplace(WORKER_PORTAL_HOME);
+  }, [
+    hasMounted,
+    authChecked,
+    authUser,
+    pathname,
+    isAuthEntryPage,
+    isPublicPage,
+    isVerifyEmailPage,
+    safeAuthReplace,
+  ]);
+
   useEffect(() => {
     if (!authChecked || authUser || isPublicPage || isAuthEntryPage) return;
     if (isClientLoggedOut()) return;
     const timeoutId = window.setTimeout(() => {
-      if (!authUserRef.current) {
-        console.warn("AUTH BOOT FAILSAFE", AUTH_BOOT_FAILSAFE_MS, "ms elapsed");
+      if (authUserRef.current?.userId) return;
+      console.warn("AUTH BOOT FAILSAFE", AUTH_BOOT_FAILSAFE_MS, "ms elapsed");
+      if (bootstrapInFlightRef.current) return;
+      void runAuthBootstrap({ force: true }).then(() => {
+        if (authUserRef.current?.userId) return;
         if (!isPublicPage && !isAuthEntryPage) {
-          performAuthHardNavigate(buildLoginRedirectUrl(pathnameRef.current));
-          return;
+          setAuthBootError((current) => current || BOOT_FAILSAFE_MESSAGE);
         }
-        setAuthBootError((current) => current || BOOT_FAILSAFE_MESSAGE);
-      }
+      });
     }, AUTH_BOOT_FAILSAFE_MS);
     return () => window.clearTimeout(timeoutId);
-  }, [authChecked, authUser, isPublicPage, isAuthEntryPage]);
+  }, [authChecked, authUser, isPublicPage, isAuthEntryPage, runAuthBootstrap]);
 
   useEffect(() => {
     if (isPublicPage) {
@@ -1505,11 +1617,23 @@ export default function AuthShell({ children }) {
       "M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7",
       "M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z",
     ],
+    cad: [
+      "M3 3h7v7H3z",
+      "M14 3h7v7h-7z",
+      "M3 14h7v7H3z",
+      "M17 14v7",
+      "M14 17h7",
+    ],
     calendar: [
       "M8 2v4",
       "M16 2v4",
       "M3 8h18",
       "M5 4h14a2 2 0 012 2v14a2 2 0 01-2 2H5a2 2 0 01-2-2V6a2 2 0 012-2z",
+    ],
+    maps: [
+      "M12 2a10 10 0 110 20 10 10 0 010-20z",
+      "M2 12h20",
+      "M12 2a15.3 15.3 0 014 10 15.3 15.3 0 01-4 10 15.3 15.3 0 01-4-10 15.3 15.3 0 014-10z",
     ],
     websiteBuilder: [
       "M4 4h16a2 2 0 012 2v9a2 2 0 01-2 2H4a2 2 0 01-2-2V6a2 2 0 012-2z",
@@ -1555,6 +1679,7 @@ export default function AuthShell({ children }) {
   const isSuperAdminRole =
     String(authUser?.role || "").toLowerCase() === "super_admin";
   const normalizedRole = String(authUser?.role || "").toLowerCase();
+  const isWorkerOnlyRole = normalizedRole === "worker";
   const isContractorRole = normalizedRole === "contractor";
   const subscriptionRestricted =
     authUser?.hasBusinessAccess === false &&
@@ -1570,6 +1695,15 @@ export default function AuthShell({ children }) {
           iconKey: "platform",
         },
       ]
+    : isWorkerOnlyRole
+      ? [
+          {
+            href: WORKER_PORTAL_HOME,
+            label: t("payroll.time.clockTitle"),
+            iconKey: "payroll",
+            exact: true,
+          },
+        ]
     : isContractorRole
       ? [
           {
@@ -1591,6 +1725,11 @@ export default function AuthShell({ children }) {
           },
           { href: "/jobs", label: t("sidebar.jobs"), iconKey: "jobs" },
           {
+            href: "/maps",
+            label: t("sidebar.mapsEarth"),
+            iconKey: "maps",
+          },
+          {
             href: "/invoices",
             label: t("sidebar.invoices"),
             iconKey: "invoices",
@@ -1604,11 +1743,6 @@ export default function AuthShell({ children }) {
             href: "/payroll",
             label: t("sidebar.payroll"),
             iconKey: "payroll",
-          },
-          {
-            href: "/dashboard/financial",
-            label: t("sidebar.businessPl"),
-            iconKey: "dashboard",
           },
           {
             href: "/reports",
@@ -1646,6 +1780,11 @@ export default function AuthShell({ children }) {
         },
         { href: "/jobs", label: t("sidebar.jobs"), iconKey: "jobs" },
         {
+          href: "/maps",
+          label: t("sidebar.mapsEarth"),
+          iconKey: "maps",
+        },
+        {
           href: "/invoices",
           label: t("sidebar.invoices"),
           iconKey: "invoices",
@@ -1659,11 +1798,6 @@ export default function AuthShell({ children }) {
           href: "/payroll",
           label: t("sidebar.payroll"),
           iconKey: "payroll",
-        },
-        {
-          href: "/dashboard/financial",
-          label: t("sidebar.businessPl"),
-          iconKey: "dashboard",
         },
         {
           href: "/reports",
@@ -1803,13 +1937,15 @@ export default function AuthShell({ children }) {
         },
       ];
 
-  const bottomNavItems = [
-    {
-      href: isSuperAdminRole ? "/owner/settings" : "/settings",
-      label: t("sidebar.settings"),
-      iconKey: "settings",
-    },
-  ];
+  const bottomNavItems = isWorkerOnlyRole
+    ? []
+    : [
+        {
+          href: isSuperAdminRole ? "/owner/settings" : "/settings",
+          label: t("sidebar.settings"),
+          iconKey: "settings",
+        },
+      ];
 
   // Defensive guard: keep Website Builder only in Secondary for contractor/admin users
   // and prevent accidental duplicate entries across nav groups.
@@ -1822,7 +1958,8 @@ export default function AuthShell({ children }) {
         },
       ]
     : mainNavItems;
-  const effectiveSecondaryNavItems = subscriptionRestricted ? [] : secondaryNavItems;
+  const effectiveSecondaryNavItems =
+    subscriptionRestricted || isWorkerOnlyRole ? [] : secondaryNavItems;
 
   const normalizedMainNavItems = isSuperAdminRole
     ? effectiveMainNavItems
@@ -2355,7 +2492,7 @@ export default function AuthShell({ children }) {
 
       {authUser ? <InstantNavigation /> : null}
 
-      {authUser ? (
+      {authUser && !isWorkerOnlyRole ? (
         <AiBubbleClient
           authUser={authUser}
           pathname={pathname}

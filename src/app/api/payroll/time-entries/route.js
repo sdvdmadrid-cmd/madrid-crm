@@ -100,7 +100,11 @@ export async function POST(request) {
         role,
         metadata: body.metadata || {},
       });
-      return json({ success: true, data: entry });
+      return json({
+        success: true,
+        data: entry,
+        geofenceWarning: entry.geofenceWarning || null,
+      });
     }
 
     if (action === "clock_out") {
@@ -110,8 +114,13 @@ export async function POST(request) {
         notes: body.notes || "",
         userId,
         role,
+        metadata: body.metadata || {},
       });
-      return json({ success: true, data: entry });
+      return json({
+        success: true,
+        data: entry,
+        geofenceWarning: entry.geofenceWarning || null,
+      });
     }
 
     if (action === "approve") {
@@ -146,6 +155,7 @@ export async function POST(request) {
     return json({ success: true, data: entry });
   } catch (error) {
     console.error("[api/payroll/time-entries][POST]", error);
-    return json({ success: false, error: error.message }, 500);
+    const status = error?.code === "GEOFENCE_OUTSIDE" ? 400 : 500;
+    return json({ success: false, error: error.message, code: error?.code || null }, status);
   }
 }

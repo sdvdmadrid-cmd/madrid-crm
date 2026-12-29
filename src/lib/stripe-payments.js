@@ -717,6 +717,7 @@ export async function createStripeCheckoutSessionForInvoice({
       : `${safeBase}${cancelUrl.startsWith("/") ? "" : "/"}${cancelUrl}`
     : `${safeBase}/invoices?payment=cancel&invoiceId=${invoice.id}`;
 
+  let stripeSessionCreated = false;
   try {
     const stripeClient = requireStripeClient();
     const paymentIntentData = {
@@ -779,6 +780,7 @@ export async function createStripeCheckoutSessionForInvoice({
         idempotencyKey: paymentId,
       },
     );
+    stripeSessionCreated = true;
 
     const updatePayload = {
       stripe_session_id: session.id,
@@ -837,11 +839,20 @@ export async function createStripeCheckoutSessionForInvoice({
       checkoutUrl: session.url || "",
     };
   } catch (error) {
-    await supabaseAdmin
-      .schema("public")
-      .from(PAYMENTS)
-      .delete()
-      .eq("id", paymentId);
+    // Never delete the payment row after Stripe may have created a session.
+    // The paymentId is the idempotency key; discarding it risks a second session.
+    if (!stripeSessionCreated) {
+      await supabaseAdmin
+        .schema("public")
+        .from(PAYMENTS)
+        .delete()
+        .eq("id", paymentId);
+    } else {
+      console.warn(
+        "[stripe-payments] checkout session created but local save failed; keeping payment row",
+        { paymentId, invoiceId: invoice.id },
+      );
+    }
     throw error;
   }
 }
@@ -941,76 +952,106 @@ export async function createContractorSubscription({
   source = "app",
 }) {
   const stripe = requireStripeClient();
+  const {
+    completeSubscriptionProvision,
+    newProvisionHolderKey,
+    releaseSubscriptionProvision,
+    reserveSubscriptionProvision,
+  } = await import("@/lib/subscription-provision");
 
-  // Get or create Stripe customer
-  const stripeCustomerId = await getOrCreateStripeCustomer(
+  const holderKey = newProvisionHolderKey();
+  const reservation = await reserveSubscriptionProvision({
     tenantId,
-    email,
-    name,
-  );
+    planId,
+    purpose: "create",
+    holderKey,
+    leaseSeconds: 900,
+  });
 
-  // Get the plan details
-  const { data: plan, error: planError } = await supabaseAdmin
-    .from("subscription_plans")
-    .select("*")
-    .eq("id", planId)
-    .single();
-
-  if (planError || !plan) {
-    throw new Error("Subscription plan not found");
+  if (reservation.status === "already_subscribed") {
+    const error = new Error("You already have an active subscription");
+    error.code = "SUBSCRIPTION_EXISTS";
+    throw error;
+  }
+  if (reservation.status === "busy") {
+    const error = new Error("Subscription provisioning is already in progress");
+    error.code = "SUBSCRIPTION_PROVISION_BUSY";
+    throw error;
+  }
+  if (reservation.status !== "reserved") {
+    throw new Error(reservation.reason || "Unable to reserve subscription create");
   }
 
-  // Create the subscription with free trial
-  const priceInCents = Math.round(plan.price_monthly * 100);
+  try {
+    const stripeCustomerId = await getOrCreateStripeCustomer(
+      tenantId,
+      email,
+      name,
+    );
 
-  const product = await stripe.products.create({
-    name: plan.name,
-    description: plan.description || undefined,
-    metadata: {
-      plan_id: planId,
-    },
-  });
+    const { data: plan, error: planError } = await supabaseAdmin
+      .from("subscription_plans")
+      .select("*")
+      .eq("id", planId)
+      .single();
 
-  const hasTrial = Number(trialDays) > 0;
+    if (planError || !plan) {
+      throw new Error("Subscription plan not found");
+    }
 
-  const subscription = await stripe.subscriptions.create({
-    customer: stripeCustomerId,
-    items: [
+    const priceInCents = Math.round(plan.price_monthly * 100);
+
+    const product = await stripe.products.create(
       {
-        price_data: {
-          currency: "usd",
-          product: product.id,
-          unit_amount: priceInCents,
-          recurring: {
-            interval: "month",
-            interval_count: 1,
-          },
+        name: plan.name,
+        description: plan.description || undefined,
+        metadata: {
+          plan_id: planId,
         },
-        quantity: 1,
       },
-    ],
-    ...(hasTrial ? { trial_period_days: Number(trialDays) } : {}),
-    metadata: {
-      tenant_id: tenantId,
-      plan_id: planId,
-      user_id: userId || "",
-      source: source || "app",
-    },
-  });
+      { idempotencyKey: `${reservation.stripeIdempotencyKey}_product` },
+    );
 
-  // Save subscription to database
-  const trialEndsAt = new Date();
-  trialEndsAt.setDate(trialEndsAt.getDate() + trialDays);
+    const hasTrial = Number(trialDays) > 0;
 
-  const { data: dbSubscription, error: dbError } = await supabaseAdmin
-    .from("contractor_subscriptions")
-    .insert({
+    const subscription = await stripe.subscriptions.create(
+      {
+        customer: stripeCustomerId,
+        items: [
+          {
+            price_data: {
+              currency: "usd",
+              product: product.id,
+              unit_amount: priceInCents,
+              recurring: {
+                interval: "month",
+                interval_count: 1,
+              },
+            },
+            quantity: 1,
+          },
+        ],
+        ...(hasTrial ? { trial_period_days: Number(trialDays) } : {}),
+        metadata: {
+          tenant_id: tenantId,
+          plan_id: planId,
+          user_id: userId || "",
+          source: source || "app",
+        },
+      },
+      { idempotencyKey: reservation.stripeIdempotencyKey },
+    );
+
+    const trialEndsAt = new Date();
+    trialEndsAt.setDate(trialEndsAt.getDate() + trialDays);
+
+    const row = {
       tenant_id: tenantId,
       plan_id: planId,
       stripe_subscription_id: subscription.id,
       stripe_customer_id: stripeCustomerId,
-      status: subscription.status || "trialing",
-      trial_ends_at: trialEndsAt.toISOString(),
+      status: subscription.status === "active" ? "active" : "trialing",
+      trial_ends_at: hasTrial ? trialEndsAt.toISOString() : null,
       current_period_start: subscription.current_period_start
         ? new Date(subscription.current_period_start * 1000).toISOString()
         : null,
@@ -1020,26 +1061,45 @@ export async function createContractorSubscription({
       metadata: {
         created_from_api: true,
       },
-    })
-    .select()
-    .single();
+      updated_at: new Date().toISOString(),
+    };
 
-  if (dbError) {
-    throw new Error(`Error saving subscription: ${dbError.message}`);
+    const { data: dbSubscription, error: dbError } = await supabaseAdmin
+      .from("contractor_subscriptions")
+      .upsert(row, { onConflict: "tenant_id,plan_id" })
+      .select()
+      .single();
+
+    if (dbError) {
+      throw new Error(`Error saving subscription: ${dbError.message}`);
+    }
+
+    await completeSubscriptionProvision({
+      tenantId,
+      holderKey,
+      stripeObjectId: subscription.id,
+    });
+
+    return dbSubscription;
+  } catch (error) {
+    await releaseSubscriptionProvision({
+      tenantId,
+      holderKey,
+      errorMessage: error instanceof Error ? error.message : "create_failed",
+    });
+    throw error;
   }
-
-  return dbSubscription;
 }
 
 /**
- * Get current subscription for a tenant
+ * Get current subscription for a tenant.
+ * Prefers an active/trialing row so a newer cancelled plan does not hide a granting plan.
  */
 export async function getContractorSubscription(tenantId) {
-  if (isComplimentaryTenant(tenantId)) {
-    const { data, error } = await supabaseAdmin
-      .from("contractor_subscriptions")
-      .select(
-        `
+  const { findDisplaySubscription } = await import(
+    "@/lib/contractor-subscription-queries"
+  );
+  const select = `
       id,
       tenant_id,
       plan_id,
@@ -1058,12 +1118,10 @@ export async function getContractorSubscription(tenantId) {
         price_monthly,
         features
       )
-    `,
-      )
-      .eq("tenant_id", tenantId)
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
+    `;
+
+  if (isComplimentaryTenant(tenantId)) {
+    const { data, error } = await findDisplaySubscription(tenantId, select);
 
     if (error) {
       throw new Error(`Error fetching subscription: ${error.message}`);
@@ -1087,33 +1145,7 @@ export async function getContractorSubscription(tenantId) {
     };
   }
 
-  const { data, error } = await supabaseAdmin
-    .from("contractor_subscriptions")
-    .select(
-      `
-      id,
-      tenant_id,
-      plan_id,
-      stripe_subscription_id,
-      status,
-      trial_ends_at,
-      current_period_start,
-      current_period_end,
-      cancelled_at,
-      created_at,
-      updated_at,
-      subscription_plans (
-        id,
-        name,
-        price_monthly,
-        features
-      )
-    `,
-    )
-    .eq("tenant_id", tenantId)
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
+  const { data, error } = await findDisplaySubscription(tenantId, select);
 
   if (error) {
     throw new Error(`Error fetching subscription: ${error.message}`);
@@ -1190,72 +1222,150 @@ export async function createSubscriptionCheckoutSession({
   source = "app",
 }) {
   const stripe = requireStripeClient();
+  const {
+    attachSubscriptionProvisionObject,
+    newProvisionHolderKey,
+    releaseSubscriptionProvision,
+    reserveSubscriptionProvision,
+  } = await import("@/lib/subscription-provision");
 
-  const { data: plan, error: planError } = await supabaseAdmin
-    .from("subscription_plans")
-    .select("*")
-    .eq("id", planId)
-    .single();
+  const holderKey = newProvisionHolderKey();
+  const reservation = await reserveSubscriptionProvision({
+    tenantId,
+    planId,
+    purpose: "checkout",
+    holderKey,
+    leaseSeconds: 1800,
+  });
 
-  if (planError || !plan) {
-    throw new Error("Subscription plan not found");
+  if (reservation.status === "already_subscribed") {
+    const error = new Error("You already have an active subscription.");
+    error.code = "SUBSCRIPTION_EXISTS";
+    throw error;
+  }
+  if (reservation.status === "busy") {
+    const error = new Error("Subscription checkout is already in progress");
+    error.code = "SUBSCRIPTION_PROVISION_BUSY";
+    throw error;
+  }
+  if (reservation.status !== "reserved") {
+    throw new Error(reservation.reason || "Unable to reserve subscription checkout");
   }
 
-  const stripeCustomerId = await getOrCreateStripeCustomer(tenantId, email, name);
-  const priceInCents = Math.round(Number(plan.price_monthly || 0) * 100);
+  try {
+    // Reuse an in-flight Stripe session when the same reservation is retried.
+    if (reservation.stripeObjectId) {
+      try {
+        const existing = await stripe.checkout.sessions.retrieve(
+          reservation.stripeObjectId,
+        );
+        if (existing?.url && existing.status !== "expired") {
+          await attachSubscriptionProvisionObject({
+            tenantId,
+            holderKey,
+            stripeObjectId: existing.id,
+            extendSeconds: 1800,
+          });
+          return {
+            sessionId: existing.id,
+            url: existing.url || "",
+            customerId: existing.customer || null,
+            reused: true,
+          };
+        }
+      } catch {
+        // Fall through and create a fresh session with the stable idempotency key.
+      }
+    }
 
-  const product = await stripe.products.create({
-    name: plan.name,
-    description: plan.description || undefined,
-    metadata: { plan_id: planId },
-  });
+    const { data: plan, error: planError } = await supabaseAdmin
+      .from("subscription_plans")
+      .select("*")
+      .eq("id", planId)
+      .single();
 
-  const isExpiredTrialFlow = source === "expired_trial";
-  const successUrl = isExpiredTrialFlow
-    ? `${origin}/subscribe?checkout=success`
-    : `${origin}/subscriptions?checkout=success`;
-  const cancelUrl = isExpiredTrialFlow
-    ? `${origin}/subscribe?checkout=cancelled`
-    : `${origin}/subscriptions?checkout=cancelled`;
+    if (planError || !plan) {
+      throw new Error("Subscription plan not found");
+    }
 
-  const session = await stripe.checkout.sessions.create({
-    mode: "subscription",
-    customer: stripeCustomerId,
-    line_items: [
+    const stripeCustomerId = await getOrCreateStripeCustomer(tenantId, email, name);
+    const priceInCents = Math.round(Number(plan.price_monthly || 0) * 100);
+
+    const product = await stripe.products.create(
       {
-        price_data: {
-          currency: "usd",
-          product: product.id,
-          unit_amount: priceInCents,
-          recurring: { interval: "month", interval_count: 1 },
-        },
-        quantity: 1,
+        name: plan.name,
+        description: plan.description || undefined,
+        metadata: { plan_id: planId },
       },
-    ],
-    success_url: successUrl,
-    cancel_url: cancelUrl,
-    allow_promotion_codes: true,
-    billing_address_collection: "auto",
-    metadata: {
-      tenant_id: tenantId,
-      plan_id: planId,
-      user_id: userId || "",
-      source: source || "app",
-    },
-    subscription_data: {
-      ...(Number(trialDays) > 0 ? { trial_period_days: Number(trialDays) } : {}),
-      metadata: {
-        tenant_id: tenantId,
-        plan_id: planId,
-        user_id: userId || "",
-        source: source || "app",
-      },
-    },
-  });
+      { idempotencyKey: `${reservation.stripeIdempotencyKey}_product` },
+    );
 
-  return {
-    sessionId: session.id,
-    url: session.url || "",
-    customerId: stripeCustomerId,
-  };
+    const isExpiredTrialFlow = source === "expired_trial";
+    const successUrl = isExpiredTrialFlow
+      ? `${origin}/subscribe?checkout=success`
+      : `${origin}/subscriptions?checkout=success`;
+    const cancelUrl = isExpiredTrialFlow
+      ? `${origin}/subscribe?checkout=cancelled`
+      : `${origin}/subscriptions?checkout=cancelled`;
+
+    const session = await stripe.checkout.sessions.create(
+      {
+        mode: "subscription",
+        customer: stripeCustomerId,
+        line_items: [
+          {
+            price_data: {
+              currency: "usd",
+              product: product.id,
+              unit_amount: priceInCents,
+              recurring: { interval: "month", interval_count: 1 },
+            },
+            quantity: 1,
+          },
+        ],
+        success_url: successUrl,
+        cancel_url: cancelUrl,
+        allow_promotion_codes: true,
+        billing_address_collection: "auto",
+        metadata: {
+          tenant_id: tenantId,
+          plan_id: planId,
+          user_id: userId || "",
+          source: source || "app",
+        },
+        subscription_data: {
+          ...(Number(trialDays) > 0 ? { trial_period_days: Number(trialDays) } : {}),
+          metadata: {
+            tenant_id: tenantId,
+            plan_id: planId,
+            user_id: userId || "",
+            source: source || "app",
+          },
+        },
+      },
+      { idempotencyKey: reservation.stripeIdempotencyKey },
+    );
+
+    // Stay reserved (not completed) so overlapping checkout requests remain busy
+    // until the lease expires or a granting subscription appears.
+    await attachSubscriptionProvisionObject({
+      tenantId,
+      holderKey,
+      stripeObjectId: session.id,
+      extendSeconds: 1800,
+    });
+
+    return {
+      sessionId: session.id,
+      url: session.url || "",
+      customerId: stripeCustomerId,
+    };
+  } catch (error) {
+    await releaseSubscriptionProvision({
+      tenantId,
+      holderKey,
+      errorMessage: error instanceof Error ? error.message : "checkout_failed",
+    });
+    throw error;
+  }
 }

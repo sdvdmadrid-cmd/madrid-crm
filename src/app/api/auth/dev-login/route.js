@@ -44,15 +44,23 @@ const DEV_PROFILES = {
     name: process.env.DEV_VIEWER_NAME || "Viewer Dev",
     role: "viewer",
   },
+  worker: {
+    tenantId: process.env.DEV_WORKER_TENANT_ID || "tenant-admin",
+    email: (process.env.DEV_WORKER_EMAIL || "worker@fieldbase.local")
+      .trim()
+      .toLowerCase(),
+    password: String(
+      process.env.DEV_WORKER_PASSWORD ||
+        process.env.DEV_ADMIN_PASSWORD ||
+        "",
+    ).trim(),
+    name: process.env.DEV_WORKER_NAME || "Worker Dev",
+    role: "worker",
+  },
   contractor: {
-    tenantId:
-      process.env.DEV_CONTRACTOR_TENANT_ID ||
-      process.env.DEV_ADMIN_TENANT_ID ||
-      "tenant-admin",
+    tenantId: process.env.DEV_CONTRACTOR_TENANT_ID || "tenant-contractor",
     email: (
-      process.env.DEV_CONTRACTOR_EMAIL ||
-      process.env.DEV_ADMIN_EMAIL ||
-      "contractor@fieldbase.local"
+      process.env.DEV_CONTRACTOR_EMAIL || "contractor.worker@fieldbase.local"
     )
       .trim()
       .toLowerCase(),
@@ -142,6 +150,20 @@ function getProfile(request) {
   return DEV_PROFILES[profile] ? profile : "admin";
 }
 
+/** Team profiles share the dev admin tenant; contractor stays isolated for cross-tenant e2e. */
+async function resolveProfileTenantId(profileKey, user) {
+  if (profileKey === "worker" || profileKey === "viewer") {
+    const adminProfile = getConfiguredProfile("admin");
+    if (adminProfile?.email) {
+      const adminUser = await findAuthUserByEmail(adminProfile.email);
+      if (adminUser?.id) {
+        return adminUser.id;
+      }
+    }
+  }
+  return user.id;
+}
+
 async function ensureDevUser(profileName) {
   const profile = getConfiguredProfile(profileName);
   if (!profile) {
@@ -220,9 +242,10 @@ export async function GET(request) {
       );
     }
 
+    const tenantId = await resolveProfileTenantId(profile, user);
     const profileRow = await upsertProfile({
       id: user.id,
-      tenantId: user.id,
+      tenantId,
       role: normalizeAppRole(DEV_PROFILES[profile]?.role),
     });
     const devProfileRole = normalizeAppRole(DEV_PROFILES[profile]?.role || "admin");

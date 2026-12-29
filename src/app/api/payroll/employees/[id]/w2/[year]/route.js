@@ -7,6 +7,8 @@ import { PAYROLL_TABLES } from "@/lib/payroll-constants.js";
 import { supabaseAdmin } from "@/lib/supabase-admin.js";
 import { scopeByTenant } from "@/lib/tenant-scope.js";
 import {
+  canManageSensitive,
+  forbiddenResponse,
   getAuthenticatedTenantContext,
   getSubscriptionBlockedResponse,
   unauthenticatedResponse,
@@ -22,9 +24,10 @@ export async function GET(request, { params }) {
     if (subscriptionBlocked) return subscriptionBlocked;
     const { authenticated, tenantDbId, role  } = context;
         if (!authenticated) return unauthenticatedResponse();
+    if (!canManageSensitive(role)) return forbiddenResponse();
 
     const { id, year } = await params;
-    const taxYear = Number(year) || new Date.getFullYear();
+    const taxYear = Number(year) || new Date().getFullYear();
 
     const { data: employeeRow, error } = await scopeByTenant(
       supabaseAdmin.from(PAYROLL_TABLES.EMPLOYEES).select("*").eq("id", id).maybeSingle(),

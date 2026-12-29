@@ -30,7 +30,7 @@ async function fetchJobInvoices(tenantDbId, jobId) {
   const { data, error } = await supabaseAdmin
     .from("invoices")
     .select(
-      "id, amount, status, balance_due, paid_amount, created_at, updated_at, stripe_last_payment_at",
+      "id, amount, status, balance_due, paid_amount, created_at, updated_at, stripe_last_payment_at, invoice_title, internal_notes",
     )
     .eq("tenant_id", tenantDbId)
     .eq("job_id", jobId);
@@ -133,7 +133,7 @@ export async function getJobProjectPl(tenantDbId, jobId) {
   const { data: job, error: jobError } = await supabaseAdmin
     .from("jobs")
     .select(
-      "id, title, client_name, service, status, price, estimate_snapshot, labor_cost_total, labor_hours_total, labor_burden_total, material_cost_total, equipment_cost_total, subcontractor_cost_total, other_cost_total, total_job_cost",
+      "id, title, client_id, client_name, service, status, price, estimate_snapshot, labor_cost_total, labor_hours_total, labor_burden_total, material_cost_total, equipment_cost_total, subcontractor_cost_total, other_cost_total, total_job_cost",
     )
     .eq("tenant_id", tenantDbId)
     .eq("id", jobId)
@@ -222,6 +222,7 @@ export async function getJobProjectPl(tenantDbId, jobId) {
   return {
     jobId: job.id,
     jobTitle: job.title || "",
+    clientId: job.client_id || "",
     clientName: job.client_name || "",
     service: job.service || "",
     status: job.status || "",

@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiFetch } from "@/lib/client-auth";
+import { useAuthSession } from "@/context/AuthSessionContext";
+import { capturePayrollPunchGps } from "@/lib/payroll-client-geolocation";
 import styles from "@/app/payroll/payroll.module.css";
 import "@/i18n";
 
@@ -12,8 +14,18 @@ function money(v) {
   );
 }
 
+function entryHours(entry) {
+  if (!entry?.clockIn || !entry?.clockOut) return "—";
+  const ms =
+    new Date(entry.clockOut).getTime() - new Date(entry.clockIn).getTime();
+  if (!Number.isFinite(ms) || ms <= 0) return "—";
+  return (ms / 3_600_000).toFixed(2);
+}
+
 export default function EmployeePortalPayrollClient() {
   const { t } = useTranslation();
+  const { capabilities } = useAuthSession() || {};
+  const workerOnly = capabilities?.isWorker === true;
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -70,17 +82,25 @@ export default function EmployeePortalPayrollClient() {
   const punch = async (action) => {
     setError("");
     setNotice("");
+    const { gps, denied } = await capturePayrollPunchGps();
+    const metadata = gps ? { gps } : {};
     const res = await apiFetch("/api/portal/payroll/time", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action }),
+      body: JSON.stringify({ action, metadata }),
     });
     const payload = await res.json();
     if (!res.ok || !payload.success) {
       setError(payload.error || "Punch failed");
       return;
     }
-    setNotice(t("payroll.time.saved"));
+    if (denied) {
+      setNotice(t("payroll.time.gpsDenied"));
+    } else if (payload.geofenceWarning) {
+      setNotice(payload.geofenceWarning);
+    } else {
+      setNotice(t("payroll.time.saved"));
+    }
     await loadTime();
   };
 
@@ -121,6 +141,95 @@ export default function EmployeePortalPayrollClient() {
 
   const { profile, payStubs, ptoBalanceHours, sickBalanceHours } = data;
 
+  if (workerOnly) {
+    return (
+      <main className={styles.page} data-testid="employee-payroll-portal">
+        <h1 className={styles.title}>{t("payroll.portal.workerTitle")}</h1>
+        <p className={styles.subtitle}>{profile.fullName}</p>
+        {notice ? <p className={styles.muted}>{notice}</p> : null}
+        {error ? <div className={styles.error}>{error}</div> : null}
+
+        <section className={styles.card} data-testid="portal-time-punch">
+          <h2 className={styles.cardTitle}>{t("payroll.time.clockTitle")}</h2>
+          {timeData?.openClock ? (
+            <p className={styles.muted}>
+              {t("payroll.time.clockIn")}:{" "}
+              {new Date(timeData.openClock.clock_in).toLocaleString()}
+            </p>
+          ) : (
+            <p className={styles.muted}>{t("payroll.time.notClockedIn")}</p>
+          )}
+          {timeData?.weekAggregation ? (
+            <p className={styles.muted}>
+              {t("payroll.time.totalHours")}: {timeData.weekAggregation.totalHours}h (
+              {timeData.period?.periodStart} – {timeData.period?.periodEnd})
+            </p>
+          ) : null}
+          <div className={styles.formActions}>
+            <button
+              type="button"
+              className={styles.btnPrimary}
+              disabled={Boolean(timeData?.openClock)}
+              onClick={() => punch("clock_in")}
+              data-testid="portal-worker-clock-in"
+            >
+              {t("payroll.time.clockIn")}
+            </button>
+            <button
+              type="button"
+              className={styles.btnGhost}
+              disabled={!timeData?.openClock}
+              onClick={() => punch("clock_out")}
+              data-testid="portal-worker-clock-out"
+            >
+              {t("payroll.time.clockOut")}
+            </button>
+          </div>
+        </section>
+
+        <section className={styles.card} data-testid="portal-worker-hours">
+          <h2 className={styles.cardTitle}>{t("payroll.portal.workerHoursTitle")}</h2>
+          <div className={styles.tableWrap}>
+            <table className={styles.table}>
+              <thead>
+                <tr>
+                  <th>{t("payroll.time.clockIn")}</th>
+                  <th>{t("payroll.time.clockOut")}</th>
+                  <th>{t("payroll.portal.hoursColumn")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(timeData?.recentEntries || []).length === 0 ? (
+                  <tr>
+                    <td colSpan={3} className={styles.muted}>
+                      {t("payroll.portal.workerHoursEmpty")}
+                    </td>
+                  </tr>
+                ) : (
+                  (timeData?.recentEntries || []).map((entry) => (
+                    <tr key={entry.id}>
+                      <td>
+                        {entry.clockIn
+                          ? new Date(entry.clockIn).toLocaleString()
+                          : "—"}
+                      </td>
+                      <td>
+                        {entry.clockOut
+                          ? new Date(entry.clockOut).toLocaleString()
+                          : "—"}
+                      </td>
+                      <td>{entryHours(entry)}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </main>
+    );
+  }
+
   return (
     <main className={styles.page} data-testid="employee-payroll-portal">
       <h1 className={styles.title}>{t("payroll.portal.title")}</h1>
@@ -136,12 +245,18 @@ export default function EmployeePortalPayrollClient() {
             {new Date(timeData.openClock.clock_in).toLocaleString()}
           </p>
         ) : (
-          <p className={styles.muted}>{t("payroll.time.clockOut")}</p>
+          <p className={styles.muted}>{t("payroll.time.notClockedIn")}</p>
         )}
         {timeData?.weekAggregation ? (
           <p className={styles.muted}>
             {t("payroll.time.totalHours")}: {timeData.weekAggregation.totalHours}h (
-            {timeData.period?.periodStart} – {timeData.period?.periodEnd})
+            {timeData.period?.periodStart} – {timeData.period?.periodEnd}
+            {timeData.businessTimeZone
+              ? ` · ${timeData.businessTimeZone}`
+              : timeData.period?.timeZone
+                ? ` · ${timeData.period.timeZone}`
+                : ""}
+            )
           </p>
         ) : null}
         <div className={styles.formActions}>

@@ -4,7 +4,11 @@ import { externalAiFallbackAllowed, isLoopbackAiUrl } from "../../src/lib/ollama
 import { preferListedRecords } from "../../src/lib/local-ai-answer.js";
 import { pickLocalModel } from "../../src/lib/local-ai-model.js";
 import { isBrowseQuery } from "../../src/lib/workspace-agent/tools/browse-query.js";
-import { shouldRunOperationsAgent } from "../../src/lib/workspace-agent/operations-intent.js";
+import {
+  buildHighImpactConfirmation,
+  isHighImpactOperationsRequest,
+  shouldRunOperationsAgent,
+} from "../../src/lib/workspace-agent/operations-intent.js";
 import { resolveDateRange } from "../../src/lib/workspace-agent/tools/date-range.js";
 
 test("shouldRunOperationsAgent detects create estimate intent", () => {
@@ -40,6 +44,17 @@ test("shouldRunOperationsAgent runs ops slash on website builder", () => {
   );
 });
 
+test("shouldRunOperationsAgent skips free-form website design chat on builder", () => {
+  assert.equal(
+    shouldRunOperationsAgent({
+      message: "hazlo a tu manera basado en el nombre de la compañía",
+      agentMode: true,
+      pageId: "website_builder",
+    }),
+    false,
+  );
+});
+
 test("shouldRunOperationsAgent defaults to ops on general pages", () => {
   assert.equal(
     shouldRunOperationsAgent({
@@ -60,6 +75,21 @@ test("shouldRunOperationsAgent requires agent mode", () => {
     }),
     false,
   );
+});
+
+test("high-impact invoice create requires confirmation", () => {
+  assert.equal(
+    isHighImpactOperationsRequest(
+      "Create a final invoice for job Workflow Test for $1000",
+    ),
+    true,
+  );
+  assert.equal(isHighImpactOperationsRequest("show my unpaid invoices"), false);
+  const plan = buildHighImpactConfirmation(
+    "Create a final invoice for job Workflow Test for $1000",
+  );
+  assert.equal(plan.requiresConfirmation, true);
+  assert.match(String(plan.answer || ""), /confirm|aplicar plan/i);
 });
 
 test("local workspace traffic stays on loopback unless fallback is authorized", () => {

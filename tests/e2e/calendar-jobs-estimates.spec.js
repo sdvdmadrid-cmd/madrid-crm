@@ -4,13 +4,15 @@ function ymdFromParts(year, monthIndex, day) {
   return `${year}-${String(monthIndex + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 }
 
-function futureDate(monthsAhead = 2, dayOffset = 0) {
+/** Spread scheduled dates so crowded days (+N more) don't hide chips. */
+function uniqueFutureDate(stamp, salt = 0) {
   const base = new Date();
-  const day = Math.min(28, 12 + monthsAhead * 3 + dayOffset);
-  const d = new Date(base.getFullYear(), base.getMonth() + monthsAhead, day);
-  if (d <= base) {
-    d.setDate(base.getDate() + 1);
-  }
+  const offsetDays = 40 + (Number(stamp) % 50) + salt;
+  const d = new Date(
+    base.getFullYear(),
+    base.getMonth(),
+    base.getDate() + offsetDays,
+  );
   return ymdFromParts(d.getFullYear(), d.getMonth(), d.getDate());
 }
 
@@ -22,18 +24,48 @@ async function devLoginAs(page, profile, redirect = "/calendar") {
   await page.waitForURL(/\/calendar/, { timeout: 45_000 });
 }
 
+async function waitForCalendarJobEvent(api, dateYmd, jobId) {
+  await expect
+    .poll(
+      async () => {
+        const res = await api.get(
+          `/api/calendar/events?from=${dateYmd}&to=${dateYmd}`,
+        );
+        if (!res.ok()) return false;
+        const payload = await res.json();
+        const jobs = payload?.data?.jobs || [];
+        return jobs.some((row) => String(row.id || row._id) === String(jobId));
+      },
+      { timeout: 20_000 },
+    )
+    .toBe(true);
+}
+
 async function openCalendarOnDate(page, dateYmd) {
-  await page.goto(`/calendar?date=${dateYmd}`, { waitUntil: "domcontentloaded" });
+  const eventsLoaded = page.waitForResponse(
+    (resp) =>
+      resp.request().method() === "GET" &&
+      /\/api\/calendar\/events\?/.test(resp.url()) &&
+      resp.ok(),
+    { timeout: 30_000 },
+  );
+  await page.goto(`/calendar?date=${dateYmd}`, {
+    waitUntil: "domcontentloaded",
+  });
+  await eventsLoaded;
   await expect(page.getByTestId("calendar-forecast-strip")).toBeVisible({
     timeout: 15_000,
   });
   const dayCell = page.getByTestId(`calendar-day-${dateYmd}`);
   await expect(dayCell).toBeVisible({ timeout: 15_000 });
+  return dayCell;
+}
+
+async function expandDayIfNeeded(dayCell) {
   const moreBtn = dayCell.getByRole("button", { name: /^\+\d+ more$/ });
   if (await moreBtn.isVisible().catch(() => false)) {
     await moreBtn.click();
   }
-  return dayCell;
 }
 
 async function expectCalendarChip(dayCell, testId, titleMatcher) {
@@ -45,6 +77,7 @@ async function expectCalendarChip(dayCell, testId, titleMatcher) {
   await expect
     .poll(
       async () => {
+        await expandDayIfNeeded(dayCell);
         if (await byTestId.isVisible().catch(() => false)) return true;
         if (byTitle && (await byTitle.isVisible().catch(() => false))) return true;
         return false;
@@ -65,7 +98,7 @@ test.describe("calendar jobs and estimates", () => {
     page,
   }) => {
     const stamp = Date.now();
-    const scheduleDate = futureDate(2, 1);
+    const scheduleDate = uniqueFutureDate(stamp, 1);
     const title = `Cal Job ${stamp}`;
 
     const createRes = await page.request.post("/api/jobs", {
@@ -85,13 +118,15 @@ test.describe("calendar jobs and estimates", () => {
     const created = await createRes.json();
     const jobId = created?.data?._id || created?.data?.id;
     expect(jobId).toBeTruthy();
+    expect(String(created?.data?.dueDate || "").slice(0, 10)).toBe(scheduleDate);
 
-    await openCalendarOnDate(page, scheduleDate);
+    await waitForCalendarJobEvent(page.request, scheduleDate, jobId);
 
-    const dayCell = page.getByTestId(`calendar-day-${scheduleDate}`);
+    const dayCell = await openCalendarOnDate(page, scheduleDate);
     await expectCalendarChip(dayCell, `calendar-job-${jobId}`, `Job: ${title}`);
-    const jobChip =
-      dayCell.getByTestId(`calendar-job-${jobId}`).or(dayCell.getByTitle(`Job: ${title}`));
+    const jobChip = dayCell
+      .getByTestId(`calendar-job-${jobId}`)
+      .or(dayCell.getByTitle(`Job: ${title}`));
     await expect(jobChip).toContainText(title);
 
     await jobChip.click();
@@ -108,7 +143,7 @@ test.describe("calendar jobs and estimates", () => {
     page,
   }) => {
     const stamp = Date.now();
-    const visitDate = futureDate(2, 2);
+    const visitDate = uniqueFutureDate(stamp, 2);
     const clientName = `E2E Cal Est ${stamp}`;
 
     const createRes = await page.request.post("/api/estimates", {

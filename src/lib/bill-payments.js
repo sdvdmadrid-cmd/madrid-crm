@@ -1440,6 +1440,20 @@ export async function maybeCreateNextRecurringBill({ context, bill }) {
     .maybeSingle();
 
   if (error) {
+    // Concurrent insert racing the unique recurring occurrence index.
+    if (error.code === "23505") {
+      const { data: raced } = await supabaseAdmin
+        .from(BILL_TABLE)
+        .select("id")
+        .eq("tenant_id", context.tenantDbId)
+        .eq("provider_name", bill.provider_name || "")
+        .eq("account_label", bill.account_label || "")
+        .eq("due_date", nextDueDate)
+        .eq("is_recurring", true)
+        .eq("frequency", frequency)
+        .maybeSingle();
+      return raced || null;
+    }
     logSupabaseError("[bill-payments] recurring bill create error", error, {
       tenantDbId: context.tenantDbId,
       billId: bill.id,
@@ -1485,6 +1499,11 @@ export async function createNotification({
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
   });
+
+  // Unique indexes make bill-payment / recurring notifications idempotent.
+  if (error?.code === "23505") {
+    return { deduped: true };
+  }
 
   if (error) {
     logSupabaseError("[bill-payments] notification insert error", error, {

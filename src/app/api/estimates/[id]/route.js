@@ -124,7 +124,12 @@ function buildUpdateRow(body = {}) {
     }
   }
 
-  if ("address" in body || "notes" in body || "status" in body) {
+  if (
+    "address" in body ||
+    "notes" in body ||
+    "status" in body ||
+    "visualProposal" in body
+  ) {
     const mergedAudit = buildAuditForStatusTransition(
       existingNotes.audit,
       previousStatus,
@@ -168,6 +173,8 @@ function buildUpdateRow(body = {}) {
         ? String(body.clientPhone || "").trim()
         : existingNotes.clientPhone,
       requestedItems: nextRequestedItems,
+      visualProposal:
+        "visualProposal" in body ? body.visualProposal : existingNotes.visualProposal,
       audit: mergedAudit,
     });
   }

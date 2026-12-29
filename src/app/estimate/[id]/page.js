@@ -267,6 +267,26 @@ export default function EstimateClientPage() {
           ) : null}
         </div>
 
+        {estimate.visualProposal?.resultImageDataUrl ||
+        estimate.visualProposal?.sourceImageDataUrl ? (
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm mb-4 print:shadow-none">
+            <div className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">
+              Project visualization
+            </div>
+            <img
+              src={
+                estimate.visualProposal.resultImageDataUrl ||
+                estimate.visualProposal.sourceImageDataUrl
+              }
+              alt="Proposed project"
+              className="w-full max-h-80 object-contain rounded-lg border border-slate-100"
+            />
+            {estimate.visualProposal.prompt ? (
+              <p className="mt-3 text-sm text-slate-600">{estimate.visualProposal.prompt}</p>
+            ) : null}
+          </div>
+        ) : null}
+
         {/* Line items */}
         {services.length > 0 ? (
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm mb-4 print:shadow-none">

@@ -11,7 +11,7 @@ const MODULE_PAGES = [
   { path: "/clients", name: "Clients" },
   { path: "/estimates", name: "Estimates" },
   { path: "/jobs", name: "Jobs" },
-  { path: "/calendar", name: "Calendar" },
+  { path: "/calendar", testId: "calendar-shell", name: "Calendar" },
   { path: "/invoices", name: "Invoices" },
   { path: "/payroll", testId: "payroll-overview", name: "Payroll" },
   { path: "/reports", testId: "reports-hub", name: "Reports" },

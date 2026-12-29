@@ -1,6 +1,7 @@
 import "server-only";
 
 import { sendEmail } from "@/lib/email";
+import { escapeHtml } from "@/lib/html-text";
 import { sendTextMessage } from "@/lib/sms";
 
 const COPY = {
@@ -9,7 +10,7 @@ const COPY = {
     text: (name, service) =>
       `Thank you, ${name}!\n\nWe received your request for: ${service}.\nA team member will contact you soon.`,
     html: (name, service) =>
-      `<div style="font-family:sans-serif;max-width:560px;margin:0 auto;padding:24px"><h2 style="color:#0f172a">Thank you, ${name}!</h2><p>We received your request for <strong>${service}</strong>.</p><p>We will contact you shortly.</p></div>`,
+      `<div style="font-family:sans-serif;max-width:560px;margin:0 auto;padding:24px"><h2 style="color:#0f172a">Thank you, ${escapeHtml(name)}!</h2><p>We received your request for <strong>${escapeHtml(service)}</strong>.</p><p>We will contact you shortly.</p></div>`,
     sms: (name, service) =>
       `Thanks ${name}! We received your ${service} request and will contact you soon.`,
   },
@@ -18,7 +19,7 @@ const COPY = {
     text: (name, service) =>
       `¡Gracias, ${name}!\n\nRecibimos tu solicitud para: ${service}.\nTe contactaremos pronto.`,
     html: (name, service) =>
-      `<div style="font-family:sans-serif;max-width:560px;margin:0 auto;padding:24px"><h2 style="color:#0f172a">¡Gracias, ${name}!</h2><p>Recibimos tu solicitud para <strong>${service}</strong>.</p><p>Te contactaremos pronto.</p></div>`,
+      `<div style="font-family:sans-serif;max-width:560px;margin:0 auto;padding:24px"><h2 style="color:#0f172a">¡Gracias, ${escapeHtml(name)}!</h2><p>Recibimos tu solicitud para <strong>${escapeHtml(service)}</strong>.</p><p>Te contactaremos pronto.</p></div>`,
     sms: (name, service) =>
       `¡Gracias ${name}! Recibimos tu solicitud de ${service} y te contactaremos pronto.`,
   },
@@ -27,7 +28,7 @@ const COPY = {
     text: (name, service) =>
       `Dziekujemy, ${name}!\n\nOtrzymalismy zgloszenie: ${service}.\nWkrotce sie skontaktujemy.`,
     html: (name, service) =>
-      `<div style="font-family:sans-serif;max-width:560px;margin:0 auto;padding:24px"><h2 style="color:#0f172a">Dziekujemy, ${name}!</h2><p>Otrzymalismy zgloszenie: <strong>${service}</strong>.</p><p>Wkrotce sie skontaktujemy.</p></div>`,
+      `<div style="font-family:sans-serif;max-width:560px;margin:0 auto;padding:24px"><h2 style="color:#0f172a">Dziekujemy, ${escapeHtml(name)}!</h2><p>Otrzymalismy zgloszenie: <strong>${escapeHtml(service)}</strong>.</p><p>Wkrotce sie skontaktujemy.</p></div>`,
     sms: (name, service) =>
       `Dziekujemy ${name}! Otrzymalismy zgloszenie (${service}) i wkrotce sie odezwiemy.`,
   },

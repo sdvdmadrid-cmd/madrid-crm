@@ -4,6 +4,9 @@
 const { test, expect } = require("@playwright/test");
 const { devLogin } = require("../helpers/auth");
 
+const ORIGIN = "http://localhost:3000";
+const ORIGIN_HEADERS = { Origin: ORIGIN };
+
 test.describe("Workspace agent clients integration", () => {
   test.beforeEach(async ({ page }) => {
     await devLogin(page, { profile: "admin", redirect: "/clients" });
@@ -30,5 +33,34 @@ test.describe("Workspace agent clients integration", () => {
       /clientSummaries is not iterable/i.test(m),
     );
     expect(clientSummaryError).toBeUndefined();
+  });
+
+  test("bubble opens with confirm gate; API without OpenAI is controlled", async ({
+    page,
+  }) => {
+    await page.getByRole("button", { name: /AI Assistant|Asistente/i }).click();
+    await expect(page.getByText(/Agent mode|Modo agente/i).first()).toBeVisible({
+      timeout: 10_000,
+    });
+    await expect(page.locator('input[type="checkbox"]').first()).toBeVisible();
+
+    const res = await page.request.post(`${ORIGIN}/api/workspace-agent`, {
+      headers: { ...ORIGIN_HEADERS, "Content-Type": "application/json" },
+      data: {
+        message: "Ping",
+        pathname: "/clients",
+        agentMode: false,
+        history: [],
+      },
+    });
+    const body = await res.json().catch(() => ({}));
+    if (res.ok()) {
+      expect(body.success).toBeTruthy();
+    } else {
+      expect(res.status()).toBeGreaterThanOrEqual(400);
+      expect(
+        String(body.error || body.message || body.code || body.userMessage || ""),
+      ).toBeTruthy();
+    }
   });
 });

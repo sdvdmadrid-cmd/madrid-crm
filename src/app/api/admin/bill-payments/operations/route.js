@@ -1,21 +1,11 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
+import { billPayDisabledResponse } from "@/lib/bill-pay-disabled";
 import {
-  BILL_AUTOPAY_RULE_TABLE,
-  BILL_PAYMENT_METHOD_TABLE,
   BILL_PAYMENT_REMITTANCE_QUEUE_TABLE,
   BILL_PAYMENT_TRANSACTION_TABLE,
   BILL_PLATFORM_FEE_TABLE,
   BILL_PROVIDER_TABLE,
-  BILL_TABLE,
-  calculateBillPaymentPricing,
-  createNotification,
-  isAutopayDue,
-  processBillPayment,
-  processBillPaymentRemittanceQueue,
-  processBillPaymentsMonthlyPlatformFees,
-  resolveAutopayAmount,
-  shouldSendAutopayReminder,
 } from "@/lib/bill-payments";
 import { verifySessionToken } from "@/lib/auth";
 import { enforceSameOriginForMutation } from "@/lib/request-security";
@@ -52,116 +42,6 @@ async function countRows(table, filters = []) {
   }
   const { count } = await query;
   return Number(count || 0);
-}
-
-async function runAutopayBatch({ dryRun = false } = {}) {
-  const { data: rules, error } = await supabaseAdmin
-    .from(BILL_AUTOPAY_RULE_TABLE)
-    .select("*")
-    .eq("enabled", true)
-    .eq("paused", false);
-
-  if (error) {
-    throw new Error(error.message);
-  }
-
-  let remindersSent = 0;
-  let paymentsProcessed = 0;
-  let skipped = 0;
-  const failures = [];
-
-  for (const rule of rules || []) {
-    const [{ data: bill }, { data: paymentMethod }] = await Promise.all([
-      supabaseAdmin
-        .from(BILL_TABLE)
-        .select("*")
-        .eq("id", rule.bill_id)
-        .eq("tenant_id", rule.tenant_id)
-        .maybeSingle(),
-      rule.payment_method_id
-        ? supabaseAdmin
-            .from(BILL_PAYMENT_METHOD_TABLE)
-            .select("*")
-            .eq("id", rule.payment_method_id)
-            .eq("tenant_id", rule.tenant_id)
-            .maybeSingle()
-        : Promise.resolve({ data: null }),
-    ]);
-
-    if (!bill || !paymentMethod) {
-      skipped += 1;
-      continue;
-    }
-
-    if (shouldSendAutopayReminder(rule, bill)) {
-      if (!dryRun) {
-        await createNotification({
-          tenantId: rule.tenant_id,
-          userId: rule.user_id,
-          type: "bill_autopay_upcoming",
-          title: "Upcoming AutoPay",
-          message: `${bill.provider_name} will be processed automatically soon.`,
-          metadata: { billId: bill.id, autopayRuleId: rule.id },
-        });
-
-        await supabaseAdmin
-          .from(BILL_AUTOPAY_RULE_TABLE)
-          .update({
-            last_notified_at: new Date().toISOString(),
-            updated_at: new Date().toISOString(),
-          })
-          .eq("id", rule.id)
-          .eq("tenant_id", rule.tenant_id);
-      }
-      remindersSent += 1;
-    }
-
-    if (!isAutopayDue(rule, bill)) {
-      skipped += 1;
-      continue;
-    }
-
-    try {
-      const amount = resolveAutopayAmount(bill, rule);
-      const pricing = calculateBillPaymentPricing({
-        baseAmount: amount,
-        paymentMethodType: paymentMethod.method_type,
-      });
-
-      if (!dryRun) {
-        await processBillPayment({
-          context: { tenantDbId: rule.tenant_id, userId: rule.user_id },
-          bill,
-          paymentMethod,
-          amount: pricing.totalAmount,
-          pricing,
-          source: "autopay",
-        });
-
-        await supabaseAdmin
-          .from(BILL_AUTOPAY_RULE_TABLE)
-          .update({
-            last_processed_at: new Date().toISOString(),
-            updated_at: new Date().toISOString(),
-          })
-          .eq("id", rule.id)
-          .eq("tenant_id", rule.tenant_id);
-      }
-
-      paymentsProcessed += 1;
-    } catch (processError) {
-      failures.push({ billId: bill.id, error: processError.message });
-    }
-  }
-
-  return {
-    candidates: (rules || []).length,
-    remindersSent,
-    paymentsProcessed,
-    skipped,
-    dryRun,
-    failures,
-  };
 }
 
 export async function GET() {
@@ -246,41 +126,6 @@ export async function POST(request) {
     return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 403 });
   }
 
-  const body = await request.json().catch(() => ({}));
-  const operation = String(body.operation || "").trim().toLowerCase();
-  const dryRun = body.dryRun === true;
-
-  try {
-    if (operation === "remittance") {
-      const summary = await processBillPaymentRemittanceQueue({
-        limit: Number(body.limit || 25),
-        dryRun,
-        providerName: String(body.providerName || "").trim(),
-      });
-      return NextResponse.json({ success: true, data: summary });
-    }
-
-    if (operation === "autopay") {
-      const summary = await runAutopayBatch({ dryRun });
-      return NextResponse.json({ success: true, data: summary });
-    }
-
-    if (operation === "platform_fee") {
-      const summary = await processBillPaymentsMonthlyPlatformFees({
-        chargeMonth: String(body.chargeMonth || "").trim(),
-        dryRun,
-      });
-      return NextResponse.json({ success: true, data: summary });
-    }
-
-    return NextResponse.json(
-      { success: false, error: "Unsupported operation" },
-      { status: 400 },
-    );
-  } catch (error) {
-    return NextResponse.json(
-      { success: false, error: error?.message || "Unable to run operation" },
-      { status: 500 },
-    );
-  }
+  // Align with tenant bill-pay retirement: no remittance/autopay/platform-fee charges.
+  return billPayDisabledResponse();
 }

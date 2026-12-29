@@ -110,6 +110,17 @@ function WorkerCredentialsModal({ open, credentials, employeeName, onDismiss, t 
             <code data-testid="payroll-worker-login-password">{credentials.initialPassword}</code>
           </div>
         </div>
+        <p className={styles.muted} style={{ marginTop: "0.75rem" }}>
+          {t("payroll.employees.workerLoginUrlHint")}
+        </p>
+        <div style={{ marginTop: "0.35rem" }}>
+          <div className={styles.statLabel}>{t("payroll.employees.workerLoginUrlLabel")}</div>
+          <code data-testid="payroll-worker-login-url">
+            {typeof window !== "undefined"
+              ? `${window.location.origin}/login?redirect=${encodeURIComponent("/portal/payroll")}`
+              : "/login?redirect=%2Fportal%2Fpayroll"}
+          </code>
+        </div>
         <div className={styles.modalActions}>
           <button
             type="button"

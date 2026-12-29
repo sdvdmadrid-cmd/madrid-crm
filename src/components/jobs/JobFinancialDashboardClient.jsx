@@ -114,10 +114,25 @@ export default function JobFinancialDashboardClient({ jobId }) {
 
   const createInvoice = async (billingType) => {
     setNotice("");
+    setError("");
+    let changeOrderAmount;
+    if (billingType === "change_order") {
+      const raw = window.prompt("Change order amount (USD):", "");
+      if (raw === null) return;
+      changeOrderAmount = Number(String(raw).replace(/[^0-9.-]/g, ""));
+      if (!Number.isFinite(changeOrderAmount) || changeOrderAmount <= 0) {
+        setError("Enter a change order amount greater than zero.");
+        return;
+      }
+    }
     const res = await apiFetch(`/api/jobs/${jobId}/invoice`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ billingType, percent: billingType === "progress" ? 50 : 100 }),
+      body: JSON.stringify({
+        billingType,
+        percent: billingType === "progress" ? 50 : 100,
+        ...(billingType === "change_order" ? { changeOrderAmount } : {}),
+      }),
     });
     const payload = await res.json();
     if (!res.ok || !payload.success) {

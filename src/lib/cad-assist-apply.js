@@ -5,11 +5,13 @@ import {
   createFirePitRing,
   createHouseFromCorners,
   createWalkway,
+  hardscapeOuterRect,
   houseCentroid,
   patioAnchor,
   hardscapeGroupIdOf,
   listAllShapes,
 } from "./cad-hardscape-design.js";
+import { getCadProduct, productSnapshot } from "./cad-product-library.js";
 import {
   BUILDING_TYPES,
   addOpening,
@@ -34,6 +36,82 @@ import {
 } from "./cad-outdoor.js";
 
 const UNIT_K = (geometry) => (geometry?.unitSystem === "metric" ? 25.4 : 1);
+
+const SURFACE_PRODUCTS = {
+  brick: "cad-brick-paver-4x8",
+  porcelain: "cad-paver-porcelain-24",
+  concrete: "cad-paver-12x12",
+  paver: "cad-paver-holland-6x9",
+  flagstone: "cad-flagstone-irregular",
+};
+const PORCELAIN = SURFACE_PRODUCTS.porcelain;
+const BRICK = SURFACE_PRODUCTS.brick;
+const BELGIAN = "cad-belgian-block";
+
+function paintProduct(shape, productId) {
+  const product = getCadProduct(productId);
+  if (!product) return shape;
+  return {
+    ...shape,
+    ...productSnapshot(product),
+    label: product.name,
+    stroke: product.color,
+    fill: `${product.color}59`,
+  };
+}
+
+function retintIds(geometry, ids, productId) {
+  if (!ids.size) return geometry;
+  return {
+    ...geometry,
+    layers: (geometry.layers || []).map((layer) => ({
+      ...layer,
+      shapes: (layer.shapes || []).map((shape) => (ids.has(shape.id) ? paintProduct(shape, productId) : shape)),
+    })),
+  };
+}
+
+function hardscapeGroups(geometry) {
+  const groups = new Map();
+  for (const shape of listAllShapes(geometry)) {
+    if (!shape.hardscapeGroupId || shape.layerId !== "layer-hardscape") continue;
+    if (!groups.has(shape.hardscapeGroupId)) groups.set(shape.hardscapeGroupId, []);
+    groups.get(shape.hardscapeGroupId).push(shape);
+  }
+  return groups;
+}
+
+function walkShapeIds(geometry) {
+  const k = UNIT_K(geometry);
+  const ids = new Set();
+  for (const members of hardscapeGroups(geometry).values()) {
+    if (members.some((shape) => shape.designRole === "front-hardscape")) continue;
+    const tagged = members.some((shape) => shape.designRole === "walk");
+    const outer = hardscapeOuterRect(members);
+    const shortIn = outer ? Math.min(outer.width, outer.height) : 0;
+    const longIn = outer ? Math.max(outer.width, outer.height) : 0;
+    const narrow = shortIn > 0 && longIn / shortIn >= 2.4 && shortIn <= 8 * 12 * k * 1.2;
+    if (tagged || narrow) members.forEach((shape) => ids.add(shape.id));
+  }
+  return ids;
+}
+
+function tagPack(pack, role) {
+  if (!pack?.hardscape) return pack;
+  return { ...pack, hardscape: pack.hardscape.map((shape) => ({ ...shape, designRole: role })) };
+}
+
+/** Sidewalk continuing outward from a landing so the two areas do not overlap. */
+function walkBeyond(outer, wall, lengthIn, widthIn) {
+  const cx = Number(outer.x) + Number(outer.width) / 2;
+  const cy = Number(outer.y) + Number(outer.height) / 2;
+  if (Math.abs(wall.ny) >= Math.abs(wall.nx)) {
+    const y = wall.ny < 0 ? Number(outer.y) - lengthIn : Number(outer.y) + Number(outer.height);
+    return { x: cx - widthIn / 2, y, lengthIn: widthIn, widthIn: lengthIn };
+  }
+  const x = wall.nx < 0 ? Number(outer.x) - lengthIn : Number(outer.x) + Number(outer.width);
+  return { x, y: cy - widthIn / 2, lengthIn, widthIn };
+}
 
 function mainBuilding(geometry) {
   const all = listBuildings(geometry);
@@ -512,6 +590,101 @@ export function applyCadActions(geometry, actions = [], options = {}) {
         }),
       );
       notes.push("walk");
+      continue;
+    }
+    if (action.type === "show_3d" || action.type === "quote") {
+      effects.push({ type: action.type });
+      continue;
+    }
+    if (action.type === "front_modern") {
+      const building = mainBuilding(next);
+      if (!building) {
+        notes.push("need_house");
+        continue;
+      }
+      if (listAllShapes(next).some((shape) => shape.designRole === "front-hardscape")) {
+        notes.push("front_exists");
+        continue;
+      }
+      const k = UNIT_K(next);
+      const door = ensureDoor(next, building, "front", "door");
+      next = door.geometry;
+      const host = door.building;
+      const wall = wallBySide(host, "front");
+      if (!wall) continue;
+      const landing = createAttachedPatio(next, {
+        buildingId: host.id,
+        openingId: door.opening?.id,
+        wall: wall.index,
+        span: Math.max(8 * 12 * k, Math.min(wall.lengthIn, 20 * 12 * k)),
+        depth: 10 * 12 * k,
+        fieldProductId: PORCELAIN,
+        borderProductId: BELGIAN,
+        pattern: "ashlar",
+      });
+      if (landing) next = mergePackInto(next, tagPack(landing, "front-hardscape"));
+      const outer = landing ? hardscapeOuterRect(landing.hardscape) : null;
+      const axis = Math.abs(wall.nx) < 0.25 || Math.abs(wall.ny) < 0.25;
+      if (outer && axis) {
+        const placed = walkBeyond(outer, wall, 16 * 12 * k, 5 * 12 * k);
+        const walk = createWalkway({
+          ...placed,
+          borderIn: 4 * k,
+          fieldProductId: PORCELAIN,
+          borderProductId: BELGIAN,
+          pattern: "ashlar",
+        });
+        next = mergePackInto(next, tagPack(walk, "walk"));
+      }
+      for (const side of ["left", "right"]) {
+        const sideWall = wallBySide(host, side);
+        if (!sideWall) continue;
+        const bed = createAttachedBed(next, {
+          buildingId: host.id,
+          wall: sideWall.index,
+          span: 10 * 12 * k,
+          depth: 4 * 12 * k,
+          name: side === "left" ? "Cama izquierda" : "Cama derecha",
+          plantProductId: "cad-per-salvia",
+          mulchProductId: "cad-mulch-dyed-brown",
+        });
+        if (bed) next = mergePackInto(next, bed);
+      }
+      notes.push("front_modern");
+      continue;
+    }
+    if (action.type === "set_surface") {
+      const productId = SURFACE_PRODUCTS[action.material] || BRICK;
+      const target = action.target || "walk";
+      let ids = target === "walk" ? walkShapeIds(next) : new Set();
+      if (target !== "walk") {
+        for (const members of hardscapeGroups(next).values()) {
+          const isWalk = members.some((shape) => shape.designRole === "walk");
+          const isFront = members.some((shape) => shape.designRole === "front-hardscape");
+          if (target === "patio" && !isFront) continue;
+          if (target === "hardscape" && isWalk) continue;
+          members.forEach((shape) => ids.add(shape.id));
+        }
+      }
+      if (!ids.size && target === "walk") {
+        const building = mainBuilding(next);
+        if (building) {
+          const door = ensureDoor(next, building, "front", "door");
+          next = door.geometry;
+          const pack = createAttachedWalk(next, {
+            buildingId: door.building.id,
+            openingId: door.opening?.id,
+            wall: door.opening ? undefined : wallBySide(door.building, "front")?.index,
+            widthIn: 4 * 12 * UNIT_K(next),
+          });
+          if (pack) next = mergePackInto(next, tagPack(pack, "walk"));
+          ids = walkShapeIds(next);
+        }
+      }
+      if (ids.size) {
+        next = retintIds(next, ids, productId);
+        notes.push("surface");
+      }
       continue;
     }
     if (action.type === "tree") {

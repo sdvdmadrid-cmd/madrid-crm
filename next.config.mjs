@@ -77,6 +77,11 @@ const nextConfig = {
         permanent: true,
       },
       {
+        source: "/smart-estimator",
+        destination: "/website",
+        permanent: false,
+      },
+      {
         source: "/estimate-builder",
         destination: "/estimates/new",
         permanent: true,

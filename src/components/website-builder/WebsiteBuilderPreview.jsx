@@ -25,6 +25,10 @@ import {
 import PremiumLeadForm from "@/components/site/PremiumLeadForm";
 import PreviewPremiumStyles from "@/components/site/PreviewPremiumStyles";
 import {
+  buildPublicVisualThemeStyle,
+  resolveHeroLayout,
+} from "@/lib/public-site-visual-themes";
+import {
   InlineEditable,
   PreviewSection,
 } from "./WebsiteBuilderInlineEditable";
@@ -78,7 +82,17 @@ export default function WebsiteBuilderPreview({
   portfolio = null,
   reviewsEmptyTitle = "No reviews published yet.",
   reviewsEmptyBody = "Connect Google, Facebook, or another review source to show verified customer testimonials on your live site.",
+  previewCtaHeading = "Ready for your free quote?",
+  previewCtaSub = "Customers fill out a short job request — service, details, and contact info.",
+  previewRequestEyebrow = "Job request form · Live on your public site",
+  previewRequestTitle = "Request a quote",
+  previewRequestSub = "This is what homeowners use to describe their project and contact you.",
+  previewFormPlaceholder = "Save your website once to activate the quote form for customers.",
+  visualTheme = "slate-pro",
+  heroBackdrop = "solid-black",
 }) {
+  const heroLayout = resolveHeroLayout(visualTheme);
+  const themeShellStyle = buildPublicVisualThemeStyle(visualTheme, theme);
   const companyName = getCompanyDisplayName(companyProfile) || "Your Company";
   const logoUrl = resolveCompanyLogoUrl(companyProfile);
   const phone = String(companyProfile?.phone || "").trim();
@@ -204,8 +218,11 @@ export default function WebsiteBuilderPreview({
     <div
       data-preview-root
       data-builder-preview=""
+      data-visual-theme={visualTheme}
+      data-hero-layout={heroLayout}
+      data-hero-backdrop={heroBackdrop}
       className={`${styles.previewRoot} ${editable ? styles.previewRootEditable : ""}`}
-      style={{ "--theme": theme }}
+      style={themeShellStyle}
       onClick={() => editable && onSelectSection?.(null)}
     >
       <PreviewPremiumStyles />
@@ -419,9 +436,9 @@ export default function WebsiteBuilderPreview({
       </PreviewSection>
 
       <div className="preview-cta-section">
-        <h2>Ready for your free quote?</h2>
+        <h2>{previewCtaHeading}</h2>
         <p style={{ color: "#94a3b8", marginBottom: 16, fontSize: 14 }}>
-          Customers fill out a short job request — service, details, and contact info.
+          {previewCtaSub}
         </p>
         <QuoteCtaButton className="preview-cta-btn" onOpenQuote={openQuoteForm}>
           {ctaLabel} →
@@ -430,11 +447,9 @@ export default function WebsiteBuilderPreview({
 
       <div id="preview-request-form" className="preview-request-shell ps-reveal ps-visible">
         <div className="preview-request-card preview-request-cardPremium">
-          <p className="preview-request-eyebrow">Job request form · Live on your public site</p>
-          <h3>Request a quote</h3>
-          <p className="preview-request-sub">
-            This is what homeowners use to describe their project and contact you.
-          </p>
+          <p className="preview-request-eyebrow">{previewRequestEyebrow}</p>
+          <h3>{previewRequestTitle}</h3>
+          <p className="preview-request-sub">{previewRequestSub}</p>
           {slug ? (
             <PremiumLeadForm
               slug={slug}
@@ -445,7 +460,7 @@ export default function WebsiteBuilderPreview({
             />
           ) : (
             <div className={styles.previewFormPlaceholder}>
-              <p>Save your website once to activate the quote form for customers.</p>
+              <p>{previewFormPlaceholder}</p>
               <QuoteCtaButton className="preview-cta-btn preview-cta-btnLarge" onOpenQuote={openQuoteForm}>
                 {ctaLabel}
               </QuoteCtaButton>

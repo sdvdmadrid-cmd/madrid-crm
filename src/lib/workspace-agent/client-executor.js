@@ -157,6 +157,19 @@ export async function executeWorkspaceActions(actions = [], helpers = {}) {
       continue;
     }
 
+    if (type === "maps.setPhotoExpanded" || type === "maps.setVisualResult") {
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(
+          new CustomEvent("fieldbase:maps-assist", { detail: { actions: [action] } }),
+        );
+      }
+      summaries.push(
+        summary ||
+          (type === "maps.setVisualResult" ? "Updated site photo mockup" : "Updated photo view"),
+      );
+      continue;
+    }
+
     if (type === "ops.openUrl" && payload.url && typeof window !== "undefined") {
       const url = String(payload.url).startsWith("/")
         ? `${window.location.origin}${payload.url}`

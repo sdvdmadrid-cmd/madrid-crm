@@ -29,6 +29,15 @@ test("buildInvoicePaymentInstructions includes card link and Zelle details", () 
   assert.match(htmlBlock, /Zelle/);
 });
 
+test("payment instructions refuse a non-http checkout link", () => {
+  const { htmlBlock } = buildInvoicePaymentInstructions({
+    invoice: { preferredPaymentMethod: "card" },
+    checkoutUrl: "javascript:alert(1)",
+  });
+  assert.equal(htmlBlock.includes("javascript:"), false);
+  assert.match(htmlBlock, /secure online payment link/i);
+});
+
 test("getClientPaymentSettings falls back to company phone for Zelle", () => {
   const settings = getClientPaymentSettings({ phone: "555-111-2222" });
   assert.equal(settings.zellePhone, "555-111-2222");

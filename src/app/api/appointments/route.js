@@ -15,6 +15,7 @@ import {
   appointmentGeoFieldsFromBody,
   validateAppointmentLocationPayload,
 } from "@/lib/appointment-address";
+import { enrichAppointmentGeoBody } from "@/lib/appointment-geo-enrich";
 
 // Tabla relacional: appointments
 
@@ -182,7 +183,15 @@ export async function POST(request) {
         if (!authenticated) return unauthenticatedResponse();
     if (!canWrite(role)) return forbiddenResponse();
 
-    const body = await request.json();
+    let body = await request.json();
+    const geo = await enrichAppointmentGeoBody(body);
+    if (geo.error) {
+      return new Response(JSON.stringify({ success: false, error: geo.error }), {
+        status: 400,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    body = geo.body;
     const validationError = validateAppointmentBody(body);
     if (validationError) {
       return new Response(

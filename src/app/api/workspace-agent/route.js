@@ -38,7 +38,14 @@ export async function POST(request) {
     access.tenantDbId,
   );
 
-  const crm = await fetchCrmLeadSnapshot(access.tenantDbId, access.role);
+  const pathnameLower = pathname.toLowerCase();
+  const messageLower = message.toLowerCase();
+  const needsLeadSnapshot =
+    pathnameLower.includes("/lead") ||
+    /\b(lead|leads|inbox|prospect)\b/.test(messageLower);
+  const crm = needsLeadSnapshot
+    ? await fetchCrmLeadSnapshot(access.tenantDbId, access.role)
+    : null;
 
   const context = buildWorkspaceContext({
     pathname,

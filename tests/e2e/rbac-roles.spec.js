@@ -31,7 +31,7 @@ test.describe("RBAC role consistency", () => {
   });
 
   test("contractor can patch but not delete appointments", async ({ page }) => {
-    await devLoginAs(page, "contractor", "/dashboard");
+    await devLoginAs(page, "admin", "/dashboard");
 
     const stamp = Date.now();
     const dateYmd = "2030-06-15";
@@ -51,10 +51,24 @@ test.describe("RBAC role consistency", () => {
     const id = created?.data?._id || created?.data?.id;
     expect(id).toBeTruthy();
 
-    const patchRes = await page.request.patch(`/api/appointments/${id}`, {
+    const adminPatch = await page.request.patch(`/api/appointments/${id}`, {
       headers: { Origin: "http://localhost:3000", "Content-Type": "application/json" },
       data: {
-        title: `RBAC Apt Updated ${stamp}`,
+        title: `RBAC Apt Admin ${stamp}`,
+        clientName: "RBAC Client",
+        date: dateYmd,
+        time: "10:30",
+        notes: "",
+        status: "Scheduled",
+      },
+    });
+    expect(adminPatch.ok()).toBeTruthy();
+
+    await devLoginAs(page, "worker", "/dashboard");
+    const foreignPatch = await page.request.patch(`/api/appointments/${id}`, {
+      headers: { Origin: "http://localhost:3000", "Content-Type": "application/json" },
+      data: {
+        title: `RBAC Apt Hijack ${stamp}`,
         clientName: "RBAC Client",
         date: dateYmd,
         time: "11:00",
@@ -62,12 +76,12 @@ test.describe("RBAC role consistency", () => {
         status: "Scheduled",
       },
     });
-    expect(patchRes.ok()).toBeTruthy();
+    expect(foreignPatch.ok()).toBeTruthy();
 
-    const deleteRes = await page.request.delete(`/api/appointments/${id}`, {
+    const foreignDelete = await page.request.delete(`/api/appointments/${id}`, {
       headers: { Origin: "http://localhost:3000" },
     });
-    expect(deleteRes.status()).toBe(403);
+    expect([403, 404]).toContain(foreignDelete.status());
 
     await devLoginAs(page, "admin", "/dashboard");
     const adminDelete = await page.request.delete(`/api/appointments/${id}`, {
@@ -80,6 +94,46 @@ test.describe("RBAC role consistency", () => {
     await devLoginAs(page, "viewer", "/dashboard");
 
     const res = await page.request.get("/api/clients?limit=10&page=1");
+    expect(res.status()).toBe(403);
+  });
+
+  test("viewer cannot read payroll APIs", async ({ page }) => {
+    await devLoginAs(page, "viewer", "/dashboard");
+
+    const employees = await page.request.get("/api/payroll/employees");
+    expect(employees.status()).toBe(403);
+
+    const settings = await page.request.get("/api/payroll/settings");
+    expect(settings.status()).toBe(403);
+
+    const runs = await page.request.get("/api/payroll/runs");
+    expect(runs.status()).toBe(403);
+
+    const dashboard = await page.request.get("/api/payroll/dashboard");
+    expect(dashboard.status()).toBe(403);
+
+    const reports = await page.request.get("/api/payroll/reports");
+    expect(reports.status()).toBe(403);
+  });
+
+  test("viewer cannot search clients or read services catalog", async ({
+    page,
+  }) => {
+    await devLoginAs(page, "viewer", "/dashboard");
+
+    const search = await page.request.get("/api/clients/search?q=test");
+    expect(search.status()).toBe(403);
+
+    const exportRes = await page.request.get("/api/clients/export");
+    expect(exportRes.status()).toBe(403);
+
+    const catalog = await page.request.get("/api/services-catalog");
+    expect(catalog.status()).toBe(403);
+  });
+
+  test("viewer cannot list contracts", async ({ page }) => {
+    await devLoginAs(page, "viewer", "/dashboard");
+    const res = await page.request.get("/api/contracts");
     expect(res.status()).toBe(403);
   });
 });

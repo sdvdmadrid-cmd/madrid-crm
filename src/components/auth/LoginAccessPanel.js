@@ -608,9 +608,12 @@ export default function LoginAccessPanel({
                     }
                     style={inputStyle}
                   >
+                    <option value="concrete">{t("auth.industries.concrete")}</option>
+                    <option value="drywall">{t("auth.industries.drywall")}</option>
                     <option value="landscaping_hardscaping">{t("auth.industries.landscapingHardscaping")}</option>
                     <option value="cleaning">{t("auth.industries.cleaning")}</option>
                     <option value="construction">{t("auth.industries.construction")}</option>
+                    <option value="remodeling">{t("auth.industries.remodeling")}</option>
                     <option value="general_contractor">{t("auth.industries.generalContractor")}</option>
                     <option value="electrical">{t("auth.industries.electrical")}</option>
                     <option value="hvac">{t("auth.industries.hvac")}</option>
@@ -619,6 +622,7 @@ export default function LoginAccessPanel({
                     <option value="plumbing">{t("auth.industries.plumbing")}</option>
                     <option value="roofing">{t("auth.industries.roofing")}</option>
                     <option value="tree_care">{t("auth.industries.treeCare")}</option>
+                    <option value="junk_removal">{t("auth.industries.junkRemoval")}</option>
                     <option value="other">{t("auth.industries.other")}</option>
                   </select>
                 </div>

@@ -141,10 +141,24 @@ export function executeWebsiteIntents(intentIds, { context, snapshot, userMessag
     }
 
     if (intentId === "website.landscaping_catalog") {
-      const catalog = buildLandscapingDefaultServices().slice(0, 12);
-      patches = { ...patches, services: catalog };
-      summaries.push(`Added ${catalog.length} landscaping services to your website draft`);
-      planSteps.push("Replace service cards with the landscaping catalog (12 featured services)");
+      const industryKey = String(context?.industry?.key || snapshot?.industry || pack?.key || "");
+      const isLandscaping =
+        industryKey === "landscaping_hardscaping" ||
+        industryKey === "landscaping" ||
+        /landscap/i.test(String(pack?.key || ""));
+      if (isLandscaping) {
+        const catalog = buildLandscapingDefaultServices().slice(0, 12);
+        patches = { ...patches, services: catalog };
+        summaries.push(`Added ${catalog.length} landscaping services to your website draft`);
+        planSteps.push("Replace service cards with the landscaping catalog (12 featured services)");
+      } else {
+        const catalog = (pack.defaultServices || []).slice(0, 12);
+        if (catalog.length) {
+          patches = { ...patches, services: catalog };
+          summaries.push(`Added ${catalog.length} ${pack.label} services (skipped landscaping catalog for your trade)`);
+        }
+        planSteps.push(`Use ${pack.label} service cards instead of landscaping catalog`);
+      }
     }
 
     if (intentId === "website.add_testimonials") {

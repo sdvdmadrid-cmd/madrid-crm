@@ -23,9 +23,7 @@ async function getRunAiCompletion() {
 }
 
 function parseRole(user) {
-  return String(
-    user?.app_metadata?.role || user?.user_metadata?.role || "contractor",
-  ).toLowerCase();
+  return String(user?.app_metadata?.role || "contractor").toLowerCase();
 }
 
 function computeStatus(user) {

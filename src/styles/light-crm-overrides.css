@@ -6,8 +6,12 @@
 .fb-workspace,
 .fb-page,
 .auth-shell-main.fb-workspace {
-  background: #f8fafc;
+  background:
+    radial-gradient(ellipse 110% 70% at 100% -15%, rgba(0, 85, 255, 0.07), transparent 52%),
+    radial-gradient(ellipse 90% 55% at 0% 100%, rgba(22, 163, 74, 0.06), transparent 48%),
+    linear-gradient(180deg, #f6f8fc 0%, #eef2f8 100%);
   color: var(--fb-text, #111827);
+  min-height: 100%;
 }
 
 .fb-workspace input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="hidden"]),

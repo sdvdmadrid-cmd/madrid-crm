@@ -1,7 +1,9 @@
 import {
   aggregateEmployeePayPeriodTime,
 } from "@/lib/payroll-time-aggregation.js";
+import { currentBusinessWeekPeriod } from "@/lib/payroll-business-timezone.js";
 import { getPayrollEmployeeByUserId } from "@/lib/payroll-employee-resolve.js";
+import { getPayrollSettingsForTenant } from "@/lib/payroll-settings-service.js";
 import {
   clockIn,
   clockOut,
@@ -22,18 +24,6 @@ function json(data, status = 200) {
   return Response.json(data, { status });
 }
 
-function currentWeekPeriod() {
-  const now = new Date();
-  const day = now.getUTCDay();
-  const diffToMonday = (day + 6) % 7;
-  const start = new Date(now);
-  start.setUTCDate(now.getUTCDate() - diffToMonday);
-  const end = new Date(start);
-  end.setUTCDate(start.getUTCDate() + 6);
-  const iso = (d) => d.toISOString().slice(0, 10);
-  return { periodStart: iso(start), periodEnd: iso(end) };
-}
-
 export async function GET(request) {
   try {
     const context = await getAuthenticatedTenantContext(request);
@@ -50,14 +40,21 @@ export async function GET(request) {
       );
     }
 
+    const settings = await getPayrollSettingsForTenant({ tenantDbId, role });
+    const timeZone = settings.businessTimeZone;
+
     const url = new URL(request.url);
     const week =
       url.searchParams.get("periodStart") && url.searchParams.get("periodEnd")
         ? {
             periodStart: url.searchParams.get("periodStart"),
             periodEnd: url.searchParams.get("periodEnd"),
+            timeZone,
           }
-        : currentWeekPeriod();
+        : currentBusinessWeekPeriod({
+            timeZone,
+            weekStartDay: settings.payWeekStartDay,
+          });
 
     const [entries, aggregation] = await Promise.all([
       listTimeEntries({
@@ -87,6 +84,7 @@ export async function GET(request) {
       success: true,
       data: {
         employeeId: employee.id,
+        businessTimeZone: timeZone,
         openClock: open || null,
         recentEntries: entries.items,
         weekAggregation: aggregation,
@@ -130,7 +128,11 @@ export async function POST(request) {
         role,
         metadata: body.metadata || {},
       });
-      return json({ success: true, data: entry });
+      return json({
+        success: true,
+        data: entry,
+        geofenceWarning: entry.geofenceWarning || null,
+      });
     }
 
     if (action === "clock_out") {
@@ -140,13 +142,19 @@ export async function POST(request) {
         notes: body.notes || "",
         userId,
         role,
+        metadata: body.metadata || {},
       });
-      return json({ success: true, data: entry });
+      return json({
+        success: true,
+        data: entry,
+        geofenceWarning: entry.geofenceWarning || null,
+      });
     }
 
     return json({ success: false, error: "Unsupported action." }, 400);
   } catch (error) {
     console.error("[api/portal/payroll/time][POST]", error);
-    return json({ success: false, error: error.message }, 500);
+    const status = error?.code === "GEOFENCE_OUTSIDE" ? 400 : 500;
+    return json({ success: false, error: error.message, code: error?.code || null }, status);
   }
 }

@@ -53,6 +53,7 @@ export function enrichEstimateWithClientRow(estimate = {}, client = null) {
     ...estimate,
     clientId: toText(estimate.clientId || estimate.clientUuid) || client.id,
     clientUuid: toText(estimate.clientUuid) || client.id,
+    clientName: toText(client.name) || estimate.clientName,
     clientEmail: party.client_email || estimate.clientEmail,
     clientPhone: party.client_phone || estimate.clientPhone,
     address: projectAddress,
@@ -123,7 +124,7 @@ export async function enrichJobWithPartyInfo(supabase, tenantId, job = {}) {
   return {
     ...job,
     clientId: toText(job.clientId) || client.id,
-    clientName: toText(job.clientName) || client.name,
+    clientName: toText(client.name) || toText(job.clientName),
     clientEmail: party.client_email || job.clientEmail,
     clientPhone: party.client_phone || job.clientPhone,
     billingAddress: party.client_address,
@@ -182,7 +183,7 @@ export async function attachFreshPartyToJobDbRow(
   return {
     ...row,
     client_id: toText(row.client_id) || client.id,
-    client_name: toText(row.client_name) || client.name,
+    client_name: toText(client.name) || toText(row.client_name),
   };
 }
 

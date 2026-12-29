@@ -69,7 +69,7 @@ test("contact and packages routes wire Phase 2 deposit flow", () => {
   assert.match(contact, /createWinOnSiteDepositCheckout/);
   assert.match(contact, /packageTier/);
   assert.match(contact, /checkoutUrl/);
-  assert.match(packagesRoute, /buildWinOnSitePackages/);
+  assert.match(packagesRoute, /resolveWinOnSitePackages/);
   assert.match(stripe, /createStripeCheckoutSessionForInvoice/);
   assert.match(form, /STEPS = 5/);
   assert.match(form, /packageTier/);

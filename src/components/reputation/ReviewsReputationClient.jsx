@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPlacesSessionToken } from "@/lib/places-session-core";
 import Link from "next/link";
 import { apiFetch, getJsonOrThrow } from "@/lib/client-auth";
 import PremiumPageShell from "@/components/workspace/PremiumPageShell";
@@ -36,6 +37,7 @@ export default function ReviewsReputationClient() {
   const [googleSearch, setGoogleSearch] = useState("");
   const [placeSuggestions, setPlaceSuggestions] = useState([]);
   const [yelpUrl, setYelpUrl] = useState("");
+  const placesSessionRef = useRef("");
 
   const [importUrl, setImportUrl] = useState("");
   const [importText, setImportText] = useState("");
@@ -78,10 +80,14 @@ export default function ReviewsReputationClient() {
       setPlaceSuggestions([]);
       return undefined;
     }
+    if (!placesSessionRef.current) {
+      placesSessionRef.current = createPlacesSessionToken();
+    }
+    const sessionToken = placesSessionRef.current;
     const timer = window.setTimeout(async () => {
       try {
         const res = await apiFetch(
-          `/api/places/autocomplete?input=${encodeURIComponent(q)}&type=establishment`,
+          `/api/places/autocomplete?input=${encodeURIComponent(q)}&type=establishment&sessionToken=${encodeURIComponent(sessionToken)}`,
         );
         const json = await res.json();
         setPlaceSuggestions(Array.isArray(json.predictions) ? json.predictions : []);
@@ -294,7 +300,18 @@ export default function ReviewsReputationClient() {
                     <button
                       type="button"
                       className={rep.suggestBtn}
-                      onClick={() => {
+                      onClick={async () => {
+                        const token = placesSessionRef.current;
+                        if (token) {
+                          try {
+                            await apiFetch(
+                              `/api/places/details?placeId=${encodeURIComponent(item.placeId)}&sessionToken=${encodeURIComponent(token)}`,
+                            );
+                          } catch {
+                            /* selection still valid without details */
+                          }
+                        }
+                        placesSessionRef.current = "";
                         setGooglePlaceId(item.placeId);
                         setGoogleSearch(item.description || "");
                         setPlaceSuggestions([]);

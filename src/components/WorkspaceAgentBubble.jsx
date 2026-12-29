@@ -63,10 +63,12 @@ const TEXT = {
     close: "Close",
     title: "AI Operations Manager",
     titleWebsite: "AI Website Designer",
+    titleCad: "AI Outdoor Designer",
     subtitle:
       "Manage your entire business through conversation — clients, estimates, invoices, jobs, calendar, payroll, and billing.",
     subtitleWebsite:
       "Build, redesign, and publish your website through conversation — copy, images, SEO, and layout.",
+    subtitleCad: "Digo y lo dibujo: casa, patio, fire pit, zoom, arrimar.",
     agentMode: "Agent Mode",
     agentModeHint: "When on, I can apply approved changes across this workspace.",
     agentModeHintWebsite: "When on, I create and edit your website automatically — text, images, and sections.",
@@ -74,6 +76,7 @@ const TEXT = {
       "e.g. Create a client, show unpaid invoices, schedule next Thursday, delete duplicate employees… or /help",
     placeholderWebsite:
       "e.g. Build my cleaning company website, add testimonials, generate 6 gallery photos… or /build",
+    placeholderCad: "ej. dibuja la casa y un patio atrás de 20x20",
     slashHint: "Try /client /estimate /invoice /schedule /payroll /subscription /search",
     slashHintWebsite: "Try /build /hero /images /testimonials /seo /audit",
     send: "Send",
@@ -93,10 +96,12 @@ const TEXT = {
     close: "Cerrar",
     title: "Asistente de operaciones",
     titleWebsite: "Diseñador web IA",
+    titleCad: "Diseñador de patio IA",
     subtitle:
       "Pídeme clientes, estimados, facturas, trabajos, agenda y nómina. Lo hago yo.",
     subtitleWebsite:
       "Arma, cambia y publica tu sitio hablando: textos, fotos, SEO y secciones.",
+    subtitleCad: "Lo dibujo yo: casa, patio, fire pit, zoom, arrimar.",
     agentMode: "Modo agente",
     agentModeHint: "Activado: aplico los cambios en tu negocio.",
     agentModeHintWebsite: "Activado: edito el sitio — textos, fotos y secciones.",
@@ -104,6 +109,7 @@ const TEXT = {
       "Ej. Muéstrame las facturas sin pagar, crea el cliente María, haz un estimado…",
     placeholderWebsite:
       "Ej. Arma mi sitio de limpieza, agrega testimonios, genera 6 fotos…",
+    placeholderCad: "Ej. Dibuja la casa y un patio atrás de 20x20",
     slashHint: "Prueba en español, sin comandos",
     slashHintWebsite: "Prueba /build /hero /images /seo",
     send: "Enviar",
@@ -155,14 +161,46 @@ export default function WorkspaceAgentBubble({
   const wbAi = useWebsiteBuilderAi();
   const onWebsiteBuilder =
     websiteBuilderMode || Boolean(pathname?.startsWith("/website"));
+  const onCad = Boolean(pathname?.startsWith("/cad"));
+  const onMaps = Boolean(pathname?.startsWith("/maps"));
 
   const ui = {
-    title: onWebsiteBuilder && t.titleWebsite ? t.titleWebsite : t.title,
-    subtitle: onWebsiteBuilder && t.subtitleWebsite ? t.subtitleWebsite : t.subtitle,
-    placeholder: onWebsiteBuilder && t.placeholderWebsite ? t.placeholderWebsite : t.placeholder,
+    title: onCad && t.titleCad ? t.titleCad : onWebsiteBuilder && t.titleWebsite ? t.titleWebsite : t.title,
+    subtitle:
+      onCad && t.subtitleCad
+        ? t.subtitleCad
+        : onMaps
+          ? lang === "es"
+            ? "Agranda la foto o describe cambios en la captura (patio, techo, jardín)."
+            : "Enlarge the site photo or describe edits on the screenshot (patio, roof, landscaping)."
+          : onWebsiteBuilder && t.subtitleWebsite
+            ? t.subtitleWebsite
+            : t.subtitle,
+    placeholder:
+      onCad && t.placeholderCad
+        ? t.placeholderCad
+        : onMaps
+          ? lang === "es"
+            ? "Ej. Haz la foto más grande, agrega un patio de concreto en la fachada…"
+            : "e.g. Make the photo bigger, add a concrete patio on the front…"
+          : onWebsiteBuilder && t.placeholderWebsite
+            ? t.placeholderWebsite
+            : t.placeholder,
     agentModeHint:
-      onWebsiteBuilder && t.agentModeHintWebsite ? t.agentModeHintWebsite : t.agentModeHint,
-    slashHint: onWebsiteBuilder && t.slashHintWebsite ? t.slashHintWebsite : t.slashHint,
+      onCad
+        ? lang === "es"
+          ? "Activado: lo dibujo yo en el satélite."
+          : "When on, I draw it on the satellite."
+        : onWebsiteBuilder && t.agentModeHintWebsite
+          ? t.agentModeHintWebsite
+          : t.agentModeHint,
+    slashHint: onCad
+      ? lang === "es"
+        ? "Prueba: patio atrás 20x20, fire pit, camino"
+        : "Try: 20x20 backyard patio, fire pit, walk"
+      : onWebsiteBuilder && t.slashHintWebsite
+        ? t.slashHintWebsite
+        : t.slashHint,
   };
 
   const {
@@ -212,7 +250,36 @@ export default function WorkspaceAgentBubble({
     setError("");
 
     try {
-      const snapshot = onWebsiteBuilder ? wbAi?.getSnapshot?.() || {} : null;
+      if (onCad) {
+        const snapshot =
+          typeof window !== "undefined" && typeof window.__fieldbaseCadSnapshot === "function"
+            ? window.__fieldbaseCadSnapshot()
+            : { path: pathname };
+        const cadRes = await apiFetch("/api/cad/assist", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            message: prompt,
+            snapshot,
+          }),
+        });
+        const cadPayload = await getJsonOrThrow(cadRes, t.errorFallback);
+        const cad = cadPayload?.data || {};
+        const actions = Array.isArray(cad.actions) ? cad.actions : [];
+        if (actions.length) {
+          window.dispatchEvent(new CustomEvent("fieldbase:cad-assist", { detail: { actions } }));
+        }
+        appendMessage("assistant", cad.reply || t.applied, { source: cad.source || "cad" });
+        return;
+      }
+
+      const snapshot = onWebsiteBuilder
+        ? wbAi?.getSnapshot?.() || {}
+        : onMaps && typeof window !== "undefined" && typeof window.__fieldbaseMapsSnapshot === "function"
+          ? window.__fieldbaseMapsSnapshot()
+          : onMaps
+            ? {}
+            : null;
       const res = await apiFetch("/api/workspace-agent", {
         method: "POST",
         headers: { "Content-Type": "application/json" },

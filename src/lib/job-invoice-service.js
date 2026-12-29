@@ -6,10 +6,12 @@ import {
   INVOICE_LOOKUP_LIMIT,
 } from "./invoice-number.js";
 import { normalizeInvoiceLineItemsForSave } from "./invoice-line-items.js";
-import { computeInvoicePaymentState, normalizeMoney } from "./invoice-payments.js";
+import { computeInvoicePaymentState } from "./invoice-payments.js";
 import { getJobProjectPl } from "./project-pl.js";
 import { roundMoney } from "./payroll-money.js";
+import { computeJobInvoiceAmount } from "./project-pl-utils.js";
 import { supabaseAdmin } from "./supabase-admin.js";
+import { attachFreshPartyFieldsToInvoiceRow } from "./invoice-party.js";
 
 async function nextInvoiceNumber(tenantId) {
   const { data, error } = await supabaseAdmin
@@ -38,25 +40,30 @@ export async function createInvoiceFromJob({
   notes = "",
 }) {
   const pl = await getJobProjectPl(tenantDbId, jobId);
-  const pct = Math.min(100, Math.max(0, Number(percent || 100))) / 100;
+  const contractValue =
+    Number(pl.estimate?.estimatedRevenue) > 0
+      ? Number(pl.estimate.estimatedRevenue)
+      : Number(pl.revenue) || 0;
+  const alreadyInvoiced = Number(
+    pl.invoices?.contractInvoicedTotal ?? pl.invoices?.invoicedTotal,
+  ) || 0;
+  const amount = computeJobInvoiceAmount({
+    billingType,
+    percent,
+    changeOrderAmount,
+    contractValue,
+    alreadyInvoiced,
+  });
+  const progressPercent = Math.min(
+    100,
+    Math.max(0, Number.isFinite(Number(percent)) ? Number(percent) : 100),
+  );
 
-  let amount = 0;
-  let titleSuffix = "";
-
-  if (billingType === "change_order") {
-    amount = roundMoney(Number(changeOrderAmount || 0));
-    titleSuffix = "Change Order";
-  } else if (billingType === "progress") {
-    amount = roundMoney(pl.revenue * pct);
-    titleSuffix = `Progress (${Math.round(pct * 100)}%)`;
-  } else if (billingType === "final") {
-    const alreadyInvoiced = pl.invoices.invoicedTotal || 0;
-    amount = roundMoney(Math.max(0, pl.revenue - alreadyInvoiced));
-    titleSuffix = "Final Billing";
-  } else {
-    amount = roundMoney(pl.revenue);
-    titleSuffix = "Invoice";
-  }
+  let titleSuffix = "Invoice";
+  if (billingType === "change_order") titleSuffix = "Change Order";
+  else if (billingType === "progress") {
+    titleSuffix = `Progress (${Math.round(progressPercent)}%)`;
+  } else if (billingType === "final") titleSuffix = "Final Billing";
 
   if (amount <= 0) {
     throw new Error("Invoice amount must be greater than zero.");
@@ -66,7 +73,7 @@ export async function createInvoiceFromJob({
     {
       description: `${pl.jobTitle} — ${titleSuffix}`,
       quantity: 1,
-      rate: amount,
+      unitPrice: amount,
       amount,
     },
   ]);
@@ -75,10 +82,14 @@ export async function createInvoiceFromJob({
   const now = new Date().toISOString();
   const amountCents = Math.round(amount * 100);
 
-  const row = {
+  const row = await attachFreshPartyFieldsToInvoiceRow(
+    supabaseAdmin,
+    tenantDbId,
+    {
     tenant_id: tenantDbId,
     user_id: userId || null,
     job_id: jobId,
+    client_id: pl.clientId || null,
     client_name: pl.clientName || "",
     invoice_number: invoiceNumber,
     invoice_title: `${pl.jobTitle} — ${titleSuffix}`,
@@ -91,7 +102,12 @@ export async function createInvoiceFromJob({
     due_date: new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10),
     created_at: now,
     updated_at: now,
-  };
+    },
+    {
+      clientId: pl.clientId,
+      clientName: pl.clientName,
+    },
+  );
 
   const { data, error } = await supabaseAdmin
     .from("invoices")
@@ -100,6 +116,24 @@ export async function createInvoiceFromJob({
     .single();
 
   if (error) throw new Error(error.message);
+
+  const billedAgainstContract = billingType === "change_order" ? 0 : amount;
+  const remaining = roundMoney(
+    Math.max(0, contractValue - alreadyInvoiced - billedAgainstContract),
+  );
+  let jobInvoicedUpdated = false;
+  if (remaining <= 0 && contractValue > 0) {
+    const { error: jobError } = await supabaseAdmin
+      .from("jobs")
+      .update({ invoiced: true, updated_at: now })
+      .eq("id", jobId)
+      .eq("tenant_id", tenantDbId);
+    if (jobError) {
+      console.error("[job-invoice] failed to mark job invoiced", jobError.message);
+    } else {
+      jobInvoicedUpdated = true;
+    }
+  }
 
   const base = {
     id: data.id,
@@ -115,5 +149,8 @@ export async function createInvoiceFromJob({
     invoice: { ...base, ...computeInvoicePaymentState(base) },
     billingType,
     jobTitle: pl.jobTitle,
+    contractValue: roundMoney(contractValue),
+    alreadyInvoiced,
+    jobInvoicedUpdated,
   };
 }

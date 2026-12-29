@@ -6,6 +6,7 @@ export const SUBSCRIPTION_EXEMPT_PAGE_PREFIXES = [
   EXPIRED_TRIAL_SUBSCRIBE_PATH,
   "/legal-required",
   "/legal",
+  "/portal",
 ];
 
 export function isSubscriptionExemptPage(pathname) {
@@ -25,7 +26,8 @@ export function logExpiredTrialRedirect(user, subscriptionActive = false) {
 export function shouldRestrictForSubscription(user) {
   if (!user) return false;
   if (user.complimentaryAccess) return false;
-  if (String(user.role || "").toLowerCase() === "super_admin") return false;
+  const role = String(user.role || "").toLowerCase();
+  if (role === "super_admin" || role === "worker") return false;
   return user.hasBusinessAccess === false;
 }
 

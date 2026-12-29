@@ -1,12 +1,12 @@
 import "server-only";
 
-import { getOpenAiClient } from "@/lib/openai-client";
+import { resolveOpenAiClient } from "@/lib/openai-client";
 import { uploadWebsiteImageFromDataUrl } from "@/lib/website-media-storage";
 
 export const WEBSITE_IMAGE_MODEL = String(process.env.OPENAI_IMAGE_MODEL || "gpt-image-1").trim();
 export const WEBSITE_IMAGE_SIZE = String(process.env.OPENAI_IMAGE_SIZE || "1024x1024").trim();
 export const WEBSITE_IMAGE_DRAFT_SIZE = String(
-  process.env.OPENAI_IMAGE_DRAFT_SIZE || "512x512",
+  process.env.OPENAI_IMAGE_DRAFT_SIZE || "1024x1024",
 ).trim();
 export const WEBSITE_IMAGE_BATCH_CONCURRENCY = Math.max(
   1,
@@ -159,7 +159,9 @@ export async function generateWebsiteImage({
     styleHint: style,
   });
 
-  const client = getOpenAiClient();
+  const client = await resolveOpenAiClient({
+    tenantId: String(tenantId || "").trim(),
+  });
   const response = await callOpenAiImageGenerate(
     client,
     { prompt: finalPrompt, size: imageSize },
@@ -218,6 +220,7 @@ export async function generateWebsiteImagesBatch({
   mediaKind = "gallery",
   draft = true,
   concurrency = WEBSITE_IMAGE_BATCH_CONCURRENCY,
+  includeFailures = false,
 }) {
   const list = (Array.isArray(prompts) ? prompts : [])
     .map((entry) => String(entry?.prompt || entry || "").trim())
@@ -260,5 +263,12 @@ export async function generateWebsiteImagesBatch({
   }
 
   await Promise.all(Array.from({ length: poolSize }, () => worker()));
-  return results.filter((row) => row?.ok === true);
+  const successes = results.filter((row) => row?.ok === true);
+  if (!includeFailures) {
+    return successes;
+  }
+  return {
+    successes,
+    failures: results.filter((row) => row && row.ok === false),
+  };
 }

@@ -1,7 +1,45 @@
-import { resolveCompanyLogoUrl } from "@/lib/resolve-company-logo-url";
+import { resolveCompanyLogoUrl } from "./resolve-company-logo-url.js";
 
 export function getCompanyDisplayName(profile) {
   return String(profile?.publicDisplayName || profile?.companyName || "").trim();
+}
+
+/** City line for builder UI from profile address (Settings stores a single line). */
+export function getCompanyCityLine(profile) {
+  const explicit = String(profile?.businessCity || profile?.city || "").trim();
+  if (explicit) return explicit;
+  const address = String(
+    profile?.businessAddress || profile?.business_address || "",
+  ).trim();
+  if (!address) return "";
+  const parts = address.split(",").map((p) => p.trim()).filter(Boolean);
+  if (parts.length >= 2) {
+    return parts[parts.length - 2];
+  }
+  return parts[0] || "";
+}
+
+/** Normalize API / client shapes so builder always sees camelCase company fields. */
+export function normalizeWebsiteCompanyProfile(profile) {
+  if (!profile || typeof profile !== "object") return null;
+  return {
+    ...profile,
+    companyName: profile.companyName || profile.company_name || "",
+    publicDisplayName:
+      profile.publicDisplayName ||
+      profile.public_display_name ||
+      profile.companyName ||
+      profile.company_name ||
+      "",
+    businessType: profile.businessType || profile.business_type || "",
+    businessAddress:
+      profile.businessAddress || profile.business_address || "",
+    phone: profile.phone || "",
+    logoUrl: profile.logoUrl || profile.logo_url || "",
+    logoDataUrl: profile.logoDataUrl || profile.logo_data_url || "",
+    logoPlacement: profile.logoPlacement || profile.logo_placement || "top-left",
+    businessCity: getCompanyCityLine(profile),
+  };
 }
 
 export function isCompanyProfileEstablished(profile) {

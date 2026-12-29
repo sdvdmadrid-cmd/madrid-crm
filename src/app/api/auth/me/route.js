@@ -5,10 +5,11 @@ import { isLogoutGuardCookieSet } from "@/lib/auth-logout-guard.js";
 import { getRoleCapabilities, normalizeAppRole } from "@/lib/access-control";
 import { enrichAuthMeData, authReconcileCacheKey, AUTH_RECONCILE_CACHE_TTL_SECONDS } from "@/lib/auth-me-workspace";
 import {
+  decideSubscriptionEntitlement,
   ensurePaidAccessFromStripe,
   fetchStripeSubscriptionStatus,
+  fetchTenantAccessRevocation,
   hydrateSessionSubscriptionFields,
-  resolveSubscriptionAccess,
 } from "@/lib/subscription-access";
 import {
   getApiResponseCache,
@@ -24,17 +25,22 @@ import { createSupabaseRouteHandlerClient } from "@/lib/supabase-ssr";
 const AUTH_DEBUG = process.env.NEXT_PUBLIC_AUTH_DEBUG === "1";
 
 async function attachSubscriptionAccessFields(base = {}) {
-  let stripeSubscriptionStatus = await fetchStripeSubscriptionStatus(
+  const subscriptionLookup = await fetchStripeSubscriptionStatus(
     base.tenantDbId,
     base.userId,
   );
-  let access = resolveSubscriptionAccess({
+  const revocationLookup = await fetchTenantAccessRevocation(base.tenantDbId);
+  let access = decideSubscriptionEntitlement({
     role: base.role,
     isSubscribed: base.isSubscribed === true,
     trialEndDate: base.trialEndDate || null,
     complimentaryAccess: base.complimentaryAccess === true,
-    stripeSubscriptionStatus,
+    revocationOutcome: revocationLookup.outcome,
+    subscriptionOutcome: subscriptionLookup.outcome,
+    stripeSubscriptionStatus: subscriptionLookup.status || "",
+    sessionStripeStatus: base.stripeSubscriptionStatus || "",
   });
+  let stripeSubscriptionStatus = access.stripeSubscriptionStatus || "";
 
   if (!access.hasBusinessAccess && base.role !== "super_admin") {
     const ensured = await ensurePaidAccessFromStripe({
@@ -45,6 +51,7 @@ async function attachSubscriptionAccessFields(base = {}) {
       isSubscribed: base.isSubscribed === true,
       trialEndDate: base.trialEndDate || null,
       complimentaryAccess: base.complimentaryAccess === true,
+      stripeSubscriptionStatus: base.stripeSubscriptionStatus || "",
     });
     if (ensured.reconciled && ensured.access.hasBusinessAccess) {
       stripeSubscriptionStatus = ensured.stripeSubscriptionStatus;
@@ -55,11 +62,11 @@ async function attachSubscriptionAccessFields(base = {}) {
   return {
     ...base,
     stripeSubscriptionStatus,
-    isSubscribed: access.hasBusinessAccess
-      ? true
-      : base.isSubscribed === true,
+    isSubscribed: access.isSubscribed === true,
     hasBusinessAccess: access.hasBusinessAccess,
     subscriptionState: access.state,
+    subscriptionOutcome: subscriptionLookup.outcome,
+    revocationOutcome: revocationLookup.outcome,
   };
 }
 
@@ -148,9 +155,13 @@ export async function GET(request) {
         role: user.app_metadata?.role,
       });
 
-      const stripeSubscriptionStatus = await fetchStripeSubscriptionStatus(profile?.tenantId || user.id);
+      const bootstrapTenantId = profile?.tenantId || user.id;
+      const subscriptionLookup = await fetchStripeSubscriptionStatus(bootstrapTenantId);
+      const revocationLookup = await fetchTenantAccessRevocation(bootstrapTenantId);
       const appSession = buildAppSessionFromSupabaseUser(user, null, profile, {
-        stripeSubscriptionStatus,
+        stripeSubscriptionStatus: subscriptionLookup.status || "",
+        subscriptionOutcome: subscriptionLookup.outcome,
+        revocationOutcome: revocationLookup.outcome,
       });
       const token = createSessionToken(appSession);
 
@@ -227,23 +238,36 @@ export async function GET(request) {
       );
     }
 
-    let stripeSubscriptionStatus = await fetchStripeSubscriptionStatus(
+    const subscriptionLookup = await fetchStripeSubscriptionStatus(
       responseBody.tenantDbId,
       responseBody.userId,
     );
+    const revocationLookup = await fetchTenantAccessRevocation(responseBody.tenantDbId);
     await hydrateSessionSubscriptionFields({
       tenantDbId: responseBody.tenantDbId,
       userId: responseBody.userId,
+      role: responseBody.role,
+      complimentaryAccess: responseBody.complimentaryAccess === true,
+      trialEndDate: responseBody.trialEndDate || null,
       userMetadata: {
         isSubscribed: responseBody.isSubscribed,
+        complimentaryAccess: responseBody.complimentaryAccess === true,
         status: session?.status,
+        trialEndDate: responseBody.trialEndDate || null,
       },
     }).catch(() => {});
 
-    let subscriptionAccess = resolveSubscriptionAccess({
-      ...responseBody,
-      stripeSubscriptionStatus,
+    let subscriptionAccess = decideSubscriptionEntitlement({
+      role: responseBody.role,
+      isSubscribed: responseBody.isSubscribed === true,
+      trialEndDate: responseBody.trialEndDate || null,
+      complimentaryAccess: responseBody.complimentaryAccess === true,
+      revocationOutcome: revocationLookup.outcome,
+      subscriptionOutcome: subscriptionLookup.outcome,
+      stripeSubscriptionStatus: subscriptionLookup.status || "",
+      sessionStripeStatus: responseBody.stripeSubscriptionStatus || "",
     });
+    let stripeSubscriptionStatus = subscriptionAccess.stripeSubscriptionStatus || "";
 
     if (!subscriptionAccess.hasBusinessAccess && responseBody.role !== "super_admin") {
       const ensured = await ensurePaidAccessFromStripe({
@@ -254,6 +278,7 @@ export async function GET(request) {
         isSubscribed: responseBody.isSubscribed === true,
         trialEndDate: responseBody.trialEndDate || null,
         complimentaryAccess: responseBody.complimentaryAccess === true,
+        stripeSubscriptionStatus: responseBody.stripeSubscriptionStatus || "",
       });
       if (ensured.reconciled && ensured.access.hasBusinessAccess) {
         subscriptionAccess = ensured.access;
@@ -261,10 +286,7 @@ export async function GET(request) {
       }
     }
 
-    const paidOrStripeActive =
-      stripeSubscriptionStatus === "active" || stripeSubscriptionStatus === "trialing";
-    const effectiveIsSubscribed =
-      responseBody.isSubscribed === true || paidOrStripeActive;
+    const effectiveIsSubscribed = subscriptionAccess.isSubscribed === true;
     responseBody = {
       ...responseBody,
       stripeSubscriptionStatus,
@@ -322,14 +344,21 @@ export async function GET(request) {
                 tenantId: session.tenantDbId || reconciled.id,
                 role: session.role,
               });
-              const refreshedStripeStatus = await fetchStripeSubscriptionStatus(
+              const refreshedLookup = await fetchStripeSubscriptionStatus(
+                session.tenantDbId || reconciled.id,
+              );
+              const refreshedRevocation = await fetchTenantAccessRevocation(
                 session.tenantDbId || reconciled.id,
               );
               const refreshedSession = buildAppSessionFromSupabaseUser(
                 reconciled,
                 null,
                 profile,
-                { stripeSubscriptionStatus: refreshedStripeStatus },
+                {
+                  stripeSubscriptionStatus: refreshedLookup.status || "",
+                  subscriptionOutcome: refreshedLookup.outcome,
+                  revocationOutcome: refreshedRevocation.outcome,
+                },
               );
               const roleChanged = refreshedSession.role !== session.role;
               const accessChanged =
@@ -355,7 +384,7 @@ export async function GET(request) {
                   isSubscribed: refreshedSession.isSubscribed === true,
                   trialEndDate: refreshedSession.trialEndDate || null,
                   complimentaryAccess: refreshedSession.complimentaryAccess === true,
-                  stripeSubscriptionStatus: refreshedStripeStatus,
+                  stripeSubscriptionStatus: refreshedSession.stripeSubscriptionStatus || "",
                   hasBusinessAccess: refreshedSession.hasBusinessAccess,
                   subscriptionState: refreshedSession.subscriptionState,
                 };

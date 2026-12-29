@@ -82,14 +82,14 @@ export default function PublicSiteNav({
       </div>
 
       <style>{`
-        .s-nav { position: sticky; top: 0; z-index: 100; background: #1e293b; border-bottom: 1px solid rgba(255,255,255,0.1); display: flex; align-items: center; justify-content: space-between; padding: 12px 24px; gap: 12px; flex-wrap: wrap; }
-        .s-logo { display: flex; align-items: center; gap: 12px; font-weight: 800; font-size: clamp(1.05rem, 2.5vw, 1.35rem); color: #fff; letter-spacing: -0.5px; text-decoration: none; }
+        .s-nav { position: sticky; top: 0; z-index: 100; background: var(--ps-nav-bg, #1e293b); border-bottom: 1px solid var(--ps-nav-border, rgba(255,255,255,0.1)); display: flex; align-items: center; justify-content: space-between; padding: 12px 24px; gap: 12px; flex-wrap: wrap; }
+        .s-logo { display: flex; align-items: center; gap: 12px; font-weight: 800; font-size: clamp(1.05rem, 2.5vw, 1.35rem); color: var(--ps-nav-text, #fff); letter-spacing: -0.5px; text-decoration: none; }
         .s-logo-icon { width: clamp(44px, 8vw, 64px); height: clamp(44px, 8vw, 64px); border-radius: 14px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; overflow: hidden; background: linear-gradient(155deg, #fff 0%, #e2e8f0 100%); box-shadow: 0 12px 28px rgba(0,0,0,0.35), 0 1px 0 rgba(255,255,255,0.7) inset; animation: siteBrandIn 0.7s cubic-bezier(0.22,1,0.36,1) both; }
         .s-logo-icon img { width: 100%; height: 100%; object-fit: contain; padding: 6px; }
         @keyframes siteBrandIn { from { opacity: 0; transform: translateY(10px) scale(0.94); } to { opacity: 1; transform: none; } }
         .s-nav-links { display: flex; align-items: center; gap: 20px; font-size: 14px; flex-wrap: wrap; justify-content: center; }
-        .s-nav-links a { color: #94a3b8; text-decoration: none; font-weight: 600; transition: color 0.15s; }
-        .s-nav-links a:hover { color: #fff; }
+        .s-nav-links a { color: var(--ps-nav-link, #94a3b8); text-decoration: none; font-weight: 600; transition: color 0.15s; }
+        .s-nav-links a:hover { color: var(--ps-nav-text, #fff); }
         .s-nav-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
         .s-nav-phone { color: #e2e8f0 !important; padding: 8px 14px; border-radius: 6px; font-weight: 700; font-size: 14px; text-decoration: none; border: 1px solid rgba(255,255,255,0.2); white-space: nowrap; }
         .s-nav-phone:hover { background: rgba(255,255,255,0.08); color: #fff !important; }

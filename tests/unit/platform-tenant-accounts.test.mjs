@@ -11,7 +11,7 @@ describe("platform-tenant-accounts", () => {
     const owner = {
       id: "uuid-owner",
       app_metadata: { role: "owner", tenant_db_id: "uuid-owner" },
-      user_metadata: { trialEndDate: "2026-12-01T00:00:00.000Z" },
+      user_metadata: { trialEndDate: "2099-12-01T00:00:00.000Z" },
     };
     const superAdmin = { app_metadata: { role: "super_admin" } };
 

@@ -72,14 +72,15 @@ const COPY = {
       emailOptional: "Email (optional)",
       address: "Address (optional)",
       addressPlaceholder: "123 Main St, City, State ZIP",
-      service: "Service needed *",
-      selectService: "Select service",
+      service: "Service Needed *",
+      selectService: "Select a service",
       other: "Other",
       serviceOtherLabel: "Describe your service *",
       serviceOtherPlaceholder: "e.g. pergola, outdoor kitchen, specialty planting…",
       serviceOtherRequired: "Please describe the service you need",
-      message: "Message *",
+      message: "Your message *",
       messagePlaceholder: "Tell us what you need done",
+      messageRequired: "Please describe what you need",
       photo: "Photo upload (optional)",
       budget: "Project budget *",
       timeline: "When do you need this? *",
@@ -122,7 +123,7 @@ const COPY = {
       loading: "Loading request form…",
       stepOf: (n, total) => `Step ${n} of ${total}`,
       step1Title: "What do you need done?",
-      step1Sub: "Pick your service, describe the job, and tell us your budget and timeline.",
+      step1Sub: "Pick your service, describe the job, and when you need it.",
       step2Title: "Where is the project?",
       step2Sub: "We use your address to schedule an on-site visit or estimate.",
       step3Title: "How should we reach you?",
@@ -132,6 +133,8 @@ const COPY = {
       continue: "Continue",
       back: "Back",
       submit: "Get my free quote",
+      packageFallback:
+        "We'll review your details and follow up with a custom quote — no payment required now.",
       successTitle: "You're all set!",
       successBody: "{{company}} received your request and will respond soon.",
     },
@@ -209,14 +212,15 @@ const COPY = {
       emailOptional: "Correo (opcional)",
       address: "Dirección (opcional)",
       addressPlaceholder: "Calle 123, Ciudad, Estado CP",
-      service: "Servicio *",
+      service: "Servicio que necesitas *",
       selectService: "Selecciona un servicio",
       other: "Otro",
       serviceOtherLabel: "Describe el servicio *",
       serviceOtherPlaceholder: "p. ej. pérgola, cocina exterior, siembra especial…",
       serviceOtherRequired: "Describe el servicio que necesitas",
-      message: "Mensaje *",
+      message: "Tu mensaje *",
       messagePlaceholder: "Cuéntanos qué necesitas",
+      messageRequired: "Describe lo que necesitas",
       photo: "Foto (opcional)",
       sending: "Enviando...",
       sent: "Solicitud enviada",
@@ -240,19 +244,24 @@ const COPY = {
       continue: "Continuar",
       back: "Atrás",
       submit: "Pedir cotización gratis",
+      packageFallback:
+        "Revisaremos tu solicitud y te contactaremos con una cotización — sin pago ahora.",
       successTitle: "¡Solicitud enviada!",
     },
   },
 };
 
+/** Public customer copy defaults to English; Spanish/Polish only when explicitly configured. */
 export function resolvePublicSiteLocale(raw) {
   const lang = String(raw || "en").trim().toLowerCase();
-  return lang === "es" ? "es" : "en";
+  if (lang === "es") return "es";
+  if (lang === "pl") return "pl";
+  return "en";
 }
 
 export function getPublicSiteCopy(rawLocale) {
   const locale = resolvePublicSiteLocale(rawLocale);
-  return COPY[locale];
+  return COPY[locale] || COPY.en;
 }
 
 export function fillPublicSiteTemplate(template, vars = {}) {

@@ -10,6 +10,7 @@ const routes = [
   "/api/integrations/jobber/callback",
   "/api/integrations/jobber/status",
   "/api/integrations/jobber/sync",
+  "/api/integrations/jobber/disconnect",
 ];
 
 const results = [];

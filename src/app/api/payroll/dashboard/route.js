@@ -1,5 +1,7 @@
 import { getPayrollDashboardMetrics } from "@/lib/payroll-dashboard";
 import {
+  canRead,
+  forbiddenResponse,
   getAuthenticatedTenantContext,
   getSubscriptionBlockedResponse,
   unauthenticatedResponse,
@@ -12,8 +14,9 @@ export async function GET(request) {
     const context = await getAuthenticatedTenantContext(request);
     const subscriptionBlocked = getSubscriptionBlockedResponse(context);
     if (subscriptionBlocked) return subscriptionBlocked;
-    const { authenticated, tenantDbId  } = context;
+    const { authenticated, tenantDbId, role  } = context;
         if (!authenticated) return unauthenticatedResponse();
+    if (!canRead(role)) return forbiddenResponse();
 
     const metrics = await getPayrollDashboardMetrics(tenantDbId);
     return Response.json({ success: true, data: metrics });

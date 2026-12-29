@@ -329,7 +329,8 @@ export default function JobsPageClient({ initialList = null }) {
               ...currentState,
               initialized: true,
               loading: false,
-              error: "",
+              // Preserve validation/upload errors set while this fetch was in flight.
+              error: currentState.error || "",
               page: Number(payload?.page || page),
               pages: Number(payload?.pages || 1),
               hasMore: Number(payload?.page || page) < Number(payload?.pages || 1),
@@ -1289,8 +1290,9 @@ export default function JobsPageClient({ initialList = null }) {
                                 photoInputRefs.current[job._id] = el;
                               }}
                               type="file"
-                              accept="image/jpeg,image/png"
+                              accept="image/jpeg,image/png,image/webp"
                               multiple
+                              data-testid="job-photo-upload-input"
                               style={{ display: "none" }}
                               onChange={(event) =>
                                 uploadJobFiles(job, "photo", event.target.files)
@@ -1348,7 +1350,12 @@ export default function JobsPageClient({ initialList = null }) {
                             <div style={{ color: "#0f766e" }}>Uploading file...</div>
                           )}
                           {filesState.error && (
-                            <div style={{ color: "#b91c1c" }}>{filesState.error}</div>
+                            <div
+                              data-testid="job-files-error"
+                              style={{ color: "#b91c1c" }}
+                            >
+                              {filesState.error}
+                            </div>
                           )}
                           {filesState.success && (
                             <div style={{ color: "#6ee7b7" }}>{filesState.success}</div>

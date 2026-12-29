@@ -3,16 +3,40 @@ const ADMIN_ROLES = new Set(["admin"]);
 const WORKER_ROLES = new Set(["worker", "contractor"]);
 const VIEWER_ROLES = new Set(["viewer"]);
 
+/** Missing, blank, and unrecognized roles. Never a worker. */
+export const DENIED_ROLE = "denied";
+
 export function normalizeAppRole(role) {
   const normalized = String(role || "")
     .trim()
     .toLowerCase();
+  if (!normalized) return DENIED_ROLE;
   if (normalized === "super_admin") return "super_admin";
   if (OWNER_ROLES.has(normalized)) return "owner";
   if (ADMIN_ROLES.has(normalized)) return "admin";
   if (WORKER_ROLES.has(normalized)) return "worker";
   if (VIEWER_ROLES.has(normalized)) return "viewer";
-  return "worker";
+  return DENIED_ROLE;
+}
+
+/**
+ * Session role. Profile wins. app_metadata is the service-role fallback.
+ * user_metadata is ignored. super_admin is granted only to platform operator emails.
+ */
+export function resolveAuthorizedRole({
+  profileRole = "",
+  appRole = "",
+  isPlatformOperator = false,
+} = {}) {
+  if (isPlatformOperator) return "super_admin";
+  const fromProfile = normalizeAppRole(profileRole);
+  if (fromProfile !== DENIED_ROLE) {
+    if (fromProfile === "super_admin") return DENIED_ROLE;
+    return fromProfile;
+  }
+  const fromApp = normalizeAppRole(appRole);
+  if (fromApp === "super_admin") return DENIED_ROLE;
+  return fromApp;
 }
 
 export function isSuperAdminRole(role) {
@@ -30,6 +54,7 @@ export function isWorkerRole(role) {
 
 export function canReadTenantData(role) {
   const normalized = normalizeAppRole(role);
+  if (normalized === DENIED_ROLE || normalized === "viewer") return false;
   return (
     normalized === "owner" ||
     normalized === "admin" ||
@@ -71,7 +96,8 @@ export function getRoleCapabilities(role) {
   return {
     role: normalizedRole,
     isSuperAdmin: normalizedRole === "super_admin",
-    isAdmin: normalizedRole === "admin" || normalizedRole === "super_admin",
+    // Keep aligned with isAdminRole(): owner is an admin-equivalent tenant role.
+    isAdmin: isAdminRole(normalizedRole),
     isWorker: normalizedRole === "worker",
     canReadTenantData: canReadTenantData(normalizedRole),
     canWriteOperationalData: canWriteOperationalData(normalizedRole),

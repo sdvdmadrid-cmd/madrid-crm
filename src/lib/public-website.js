@@ -21,6 +21,7 @@ import {
   purifyWebsiteForm,
 } from "@/lib/website-content-purity";
 import { resolveCompanyLogoUrl } from "@/lib/resolve-company-logo-url";
+import { suggestVisualThemeForIndustry } from "@/lib/public-site-visual-themes";
 
 const PUBLIC_WEBSITE_SELECT = [
   "slug",
@@ -186,6 +187,10 @@ export async function assemblePublicWebsiteFromRow(website) {
     analytics: normalizeSiteAnalytics(meta.analytics),
     industryLabel: pack.label,
     industryKey: pack.key,
+    visualTheme:
+      String(meta.visualTheme || "").trim() ||
+      suggestVisualThemeForIndustry(industryKey),
+    heroBackdrop: String(meta.heroBackdrop || "").trim(),
     requestServices: resolveWebsiteRequestServices({
       services: purified.services,
       requestServices: pack.requestServices,

@@ -131,6 +131,7 @@ function buildEstimateRow(body = {}, nowIso) {
       clientEmail: String(body.clientEmail || "").trim().toLowerCase(),
       clientPhone: String(body.clientPhone || "").trim(),
       audit: buildAuditForCreate(normalizedStatus, nowIso),
+      ...(body.visualProposal ? { visualProposal: body.visualProposal } : {}),
     }),
   };
 }

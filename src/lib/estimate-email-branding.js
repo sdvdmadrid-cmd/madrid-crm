@@ -1,3 +1,4 @@
+import { escapeHtml } from "@/lib/html-text";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 
 const ALLOWED_PLACEMENT = new Set([
@@ -79,13 +80,12 @@ export function renderLogoEmailHeader({ logoUrl, logoPlacement, companyName }) {
         ? "center"
         : "left";
 
-  const alt = companyName
-    ? `${companyName.replace(/"/g, "&quot;")} logo`
-    : "Company logo";
+  const alt = escapeHtml(companyName ? `${companyName} logo` : "Company logo");
+  const src = escapeHtml(logoUrl);
 
   return `
     <div style="text-align:${align};margin-bottom:16px">
-      <img src="${logoUrl}" alt="${alt}" style="max-height:64px;max-width:240px;display:inline-block;object-fit:contain"/>
+      <img src="${src}" alt="${alt}" style="max-height:64px;max-width:240px;display:inline-block;object-fit:contain"/>
     </div>
   `;
 }

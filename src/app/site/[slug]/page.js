@@ -16,6 +16,7 @@ import PublicSiteLeadExperience from "@/components/site/PublicSiteLeadExperience
 import { resolveCompanyLogoUrl } from "@/lib/resolve-company-logo-url";
 import { resolveWebsiteRequestServices } from "@/lib/website-lead-form";
 import { getIndustryProfile } from "@/lib/industry-profiles";
+import { jsonForScript } from "@/lib/html-text";
 import { buildLocalBusinessJsonLd, buildPublicSiteMetadata } from "@/lib/public-website-seo";
 import { listPublishedPublicWebsiteSlugs } from "@/lib/public-website";
 import {
@@ -23,10 +24,17 @@ import {
   getCachedPublicWebsiteBySlug,
 } from "@/lib/public-website-cache";
 import { fillPublicSiteTemplate, getPublicSiteCopy, resolvePublicSiteLocale } from "@/lib/public-site-copy";
+import { alignPublicWebsiteSurfaceCopy } from "@/lib/public-site-locale-align";
 import {
   getWebsiteBuilderPack,
   resolveWebsiteIndustryKey,
 } from "@/lib/website-builder-industry";
+import {
+  buildPublicVisualThemeStyle,
+  resolveHeroLayout,
+  resolvePublicVisualTheme,
+} from "@/lib/public-site-visual-themes";
+import { resolveHeroBackdropMode } from "@/lib/public-site-hero-backdrop";
 
 export const revalidate = 300;
 
@@ -87,7 +95,25 @@ export async function generateMetadata({ params }) {
 
   if (!data) return { title: "Contractor" };
 
-  return buildPublicSiteMetadata(data, { page: "home" });
+  const locale = resolvePublicSiteLocale(data.companyProfile?.documentLanguage);
+  const industryKey = resolveWebsiteIndustryKey(
+    data.companyProfile?.businessType || data.industryKey,
+  );
+  const aligned = alignPublicWebsiteSurfaceCopy(data, {
+    locale,
+    industryKey,
+    companyProfile: data.companyProfile,
+  });
+
+  return buildPublicSiteMetadata(
+    {
+      ...data,
+      headline: aligned.headline,
+      subheadline: aligned.subheadline,
+      seoTitle: aligned.seoTitle,
+    },
+    { page: "home" },
+  );
 }
 
 export default async function PublicContractorSitePage({ params }) {
@@ -111,10 +137,10 @@ export default async function PublicContractorSitePage({ params }) {
   const locale = resolvePublicSiteLocale(data.companyProfile?.documentLanguage);
   const copy = getPublicSiteCopy(locale);
   const theme = data.themeColor || "#1d4ed8";
-  const headline = data.headline || "";
-  const subheadline = data.subheadline || "";
-  const aboutText = data.aboutText || "";
-  const ctaText = normalizePublicCta(data.ctaText, copy.hero.requestEstimate);
+  const visualThemeKey = data.visualTheme || "slate-pro";
+  const visualTheme = resolvePublicVisualTheme(visualThemeKey);
+  const heroLayout = resolveHeroLayout(visualThemeKey);
+  const themeShellStyle = buildPublicVisualThemeStyle(visualThemeKey, theme);
 
   const companyName =
     data.companyProfile?.publicDisplayName || data.companyProfile?.companyName || "";
@@ -126,6 +152,18 @@ export default async function PublicContractorSitePage({ params }) {
   const industryPack = getWebsiteBuilderPack(
     resolveWebsiteIndustryKey(data.companyProfile?.businessType),
   );
+  const industryKey = resolveWebsiteIndustryKey(
+    data.companyProfile?.businessType || data.industryKey,
+  );
+  const alignedCopy = alignPublicWebsiteSurfaceCopy(data, {
+    locale,
+    industryKey,
+    companyProfile: data.companyProfile,
+  });
+  const headline = alignedCopy.headline || "";
+  const subheadline = alignedCopy.subheadline || "";
+  const aboutText = data.aboutText || "";
+  const ctaText = normalizePublicCta(alignedCopy.ctaText, copy.hero.requestEstimate);
   const requestServiceOptions = resolveWebsiteRequestServices({
     services: data.services,
     requestServices: data.requestServices,
@@ -150,11 +188,19 @@ export default async function PublicContractorSitePage({ params }) {
     Array.isArray(data.heroPhotos) && data.heroPhotos.length > 0
       ? data.heroPhotos
       : galleryPhotos.slice(0, 4);
-  const trustBadges = Array.isArray(data.trustBadges) ? data.trustBadges : [];
+  const heroBackdrop = resolveHeroBackdropMode(
+    { heroBackdrop: data.heroBackdrop },
+    heroDisplayPhotos,
+  );
+  const trustBadges = alignedCopy.trustBadges.length
+    ? alignedCopy.trustBadges
+    : Array.isArray(data.trustBadges)
+      ? data.trustBadges
+      : [];
   const statTiles =
     trustBadges.length > 0
       ? trustBadges.slice(0, 4).map((badge) => ({
-          number: badge,
+          number: typeof badge === "object" ? badge.label || badge.number : badge,
           label: data.industryLabel || industryProfile.label,
         }))
       : getContractorStats(copy);
@@ -175,35 +221,34 @@ export default async function PublicContractorSitePage({ params }) {
         *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
         html { scroll-behavior: smooth; }
         @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
-        body { font-family: 'Inter', system-ui, -apple-system, sans-serif; color: #0f172a; background: #fff; }
+        body { font-family: var(--ps-font-body, 'Inter', system-ui, sans-serif); color: var(--ps-body-text, #0f172a); background: var(--ps-body-bg, #fff); }
         #services, #about, #gallery, #reviews, #request-service, #contact {
           scroll-margin-top: 88px;
         }
 
-        /* ── Navbar (identical to landing) ── */
-        .s-nav { position: sticky; top: 0; z-index: 100; background: #1e293b; border-bottom: 1px solid rgba(255,255,255,0.1); display: flex; align-items: center; justify-content: space-between; padding: 12px 24px; gap: 12px; }
-        .s-logo { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 20px; color: #fff; letter-spacing: -0.5px; text-decoration: none; }
+        /* ── Navbar ── */
+        .s-nav { position: sticky; top: 0; z-index: 100; display: flex; align-items: center; justify-content: space-between; padding: 12px 24px; gap: 12px; }
+        .s-logo { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 20px; letter-spacing: -0.5px; text-decoration: none; }
         .s-logo-icon { width: 32px; height: 32px; border-radius: 6px; background: var(--theme); display: flex; align-items: center; justify-content: center; flex-shrink: 0; overflow: hidden; }
         .s-logo-icon img { width: 100%; height: 100%; object-fit: contain; }
         .s-nav-links { display: flex; align-items: center; gap: 24px; font-size: 14px; }
-        .s-nav-links a { color: #94a3b8; text-decoration: none; font-weight: 600; transition: color 0.15s; }
-        .s-nav-links a:hover { color: #fff; }
+        .s-nav-links a { text-decoration: none; font-weight: 600; transition: color 0.15s; }
         .s-nav-cta { background: var(--theme); color: #fff !important; padding: 8px 20px; border-radius: 6px; font-weight: 700; font-size: 14px; text-decoration: none; white-space: nowrap; }
         .s-nav-cta:hover { filter: brightness(1.1); }
 
-        /* ── Hero (identical to landing) ── */
-        .s-hero { background: #1e293b; color: #fff; padding: 64px 24px 0; }
+        /* ── Hero ── */
+        .s-hero { padding: 64px 24px 0; }
         .s-hero-inner { max-width: 1280px; margin: 0 auto; display: flex; align-items: flex-start; gap: 64px; }
         .s-hero-left { flex: 1; padding-bottom: 48px; }
         .s-hero-badge { display: inline-flex; align-items: center; gap: 8px; background: rgba(29,78,216,0.2); color: #93c5fd; border-radius: 999px; padding: 6px 14px; font-size: 12px; font-weight: 700; margin-bottom: 20px; }
         .s-hero h1 { font-size: clamp(2.2rem, 5vw, 3.75rem); font-weight: 900; line-height: 1.1; letter-spacing: -2px; margin-bottom: 24px; }
-        .s-hero-sub { font-size: 18px; color: #94a3b8; line-height: 1.65; max-width: 480px; margin-bottom: 16px; }
-        .s-hero-pill { display: inline-block; background: rgba(29,78,216,0.15); color: #93c5fd; border-radius: 8px; padding: 8px 16px; font-size: 13px; font-weight: 600; margin-bottom: 32px; }
+        .s-hero-sub { font-size: 18px; line-height: 1.65; max-width: 480px; margin-bottom: 16px; }
+        .s-hero-pill { display: inline-block; border-radius: 8px; padding: 8px 16px; font-size: 13px; font-weight: 600; margin-bottom: 32px; }
         .s-hero-btns { display: flex; gap: 14px; flex-wrap: wrap; margin-bottom: 32px; }
         .s-btn-primary { background: var(--theme); color: #fff; padding: 14px 32px; border-radius: 6px; font-weight: 800; font-size: 16px; text-decoration: none; transition: filter 0.18s; }
         .s-btn-primary:hover { filter: brightness(1.12); }
-        .s-btn-secondary { background: rgba(255,255,255,0.1); color: #fff; padding: 14px 28px; border-radius: 6px; font-weight: 700; font-size: 16px; text-decoration: none; transition: background 0.18s; }
-        .s-btn-secondary:hover { background: rgba(255,255,255,0.2); }
+        .s-btn-secondary { padding: 14px 28px; border-radius: 6px; font-weight: 700; font-size: 16px; text-decoration: none; transition: filter 0.18s; }
+        .s-btn-secondary:hover { filter: brightness(1.08); }
         .s-hero-proof { display: flex; gap: 24px; flex-wrap: wrap; }
         .s-proof-item { display: flex; align-items: center; gap: 8px; }
         .s-proof-item .s-p-num { font-weight: 700; font-size: 15px; color: #fff; }
@@ -212,23 +257,24 @@ export default async function PublicContractorSitePage({ params }) {
         .s-hero-photo { position: relative; padding-bottom: 65%; border-radius: 12px; overflow: hidden; }
         .s-hero-photo-caption { position: absolute; bottom: 0; left: 0; right: 0; padding: 8px 10px; background: linear-gradient(to top, rgba(0,0,0,0.7), transparent); color: #fff; font-size: 11px; font-weight: 600; }
 
-        /* ── Stats bar (identical to landing) ── */
-        .s-stats { background: #1e293b; padding: 24px 24px 56px; }
+        /* ── Stats bar ── */
+        .s-stats { padding: 24px 24px 56px; }
         .s-stats-grid { max-width: 1280px; margin: 0 auto; display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px; }
-        .s-stat-tile { background: #1e3a5f; border-radius: 12px; padding: 20px; text-align: center; }
-        .s-stat-num { font-size: 2rem; font-weight: 900; color: #fff; margin-bottom: 4px; }
-        .s-stat-label { font-size: 13px; color: #64748b; }
+        .s-stat-tile { padding: 20px; text-align: center; }
+        .s-stat-num { font-size: 2rem; font-weight: 900; margin-bottom: 4px; }
+        .s-stat-label { font-size: 13px; }
 
-        .s-section-eyebrow { text-align: center; font-size: clamp(1.8rem, 3.5vw, 2.75rem); font-weight: 900; color: #1e293b; letter-spacing: -1px; margin-bottom: 14px; }
-        .s-section-sub { text-align: center; font-size: 17px; color: #6b7280; max-width: 560px; margin: 0 auto 56px; }
+        .s-section-eyebrow { text-align: center; font-size: clamp(1.8rem, 3.5vw, 2.75rem); font-weight: 900; letter-spacing: -1px; margin-bottom: 14px; }
+        .s-section-sub { text-align: center; font-size: 17px; max-width: 560px; margin: 0 auto 56px; }
 
-        /* ── About (identical to landing's eff6ff bg sections) ── */
-        .s-about { background: #eff6ff; padding: 64px 24px; }
+        /* ── About ── */
+        .s-about { padding: 64px 24px; }
         .s-about-inner { max-width: 800px; }
-        .s-about-inner p { font-size: 18px; line-height: 1.8; color: #334155; }
+        .s-about-inner p { font-size: 18px; line-height: 1.8; }
+        .s-about-title { font-size: clamp(1.8rem,3.5vw,2.5rem); font-weight: 900; letter-spacing: -1px; margin-bottom: 20px; color: var(--ps-section-heading); font-family: var(--ps-font-display); }
 
-        /* ── Testimonials (identical to landing) ── */
-        .s-testimonials { background: #eff6ff; padding: 16px 24px 64px; }
+        /* ── Testimonials ── */
+        .s-testimonials { padding: 16px 24px 64px; }
         .s-test-grid { max-width: 900px; margin: 0 auto; display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
         .s-test-card { background: #fff; border-radius: 20px; padding: 36px 32px; box-shadow: 0 2px 16px rgba(0,0,0,0.06); }
         .s-test-quote { font-size: 17px; font-weight: 500; color: #1e293b; line-height: 1.6; margin-bottom: 24px; }
@@ -237,16 +283,16 @@ export default async function PublicContractorSitePage({ params }) {
         .s-test-name { font-weight: 700; font-size: 14px; color: #1e293b; }
         .s-test-co { font-size: 12px; color: #6b7280; }
 
-        /* ── Dark CTA / Pricing (identical to landing) ── */
-        .s-cta { background: #1e293b; padding: 80px 24px; text-align: center; }
+        /* ── CTA ── */
+        .s-cta { padding: 80px 24px; text-align: center; }
         .s-cta-inner { max-width: 640px; margin: 0 auto; }
-        .s-cta h2 { font-size: clamp(2rem, 5vw, 3.5rem); font-weight: 900; color: #fff; letter-spacing: -1.5px; margin-bottom: 20px; }
-        .s-cta-sub { font-size: 18px; color: #94a3b8; margin-bottom: 12px; }
-        .s-cta-phone { font-size: clamp(1.5rem, 4vw, 2.5rem); font-weight: 900; color: #fff; text-decoration: none; letter-spacing: -1px; display: block; margin-bottom: 36px; }
+        .s-cta h2 { font-size: clamp(2rem, 5vw, 3.5rem); font-weight: 900; letter-spacing: -1.5px; margin-bottom: 20px; }
+        .s-cta-sub { font-size: 18px; margin-bottom: 12px; }
+        .s-cta-phone { font-size: clamp(1.5rem, 4vw, 2.5rem); font-weight: 900; text-decoration: none; letter-spacing: -1px; display: block; margin-bottom: 36px; }
         .s-cta-phone:hover { opacity: 0.88; }
 
         /* ── Footer ── */
-        .s-footer { background: #0f172a; color: rgba(255,255,255,0.5); text-align: center; padding: 28px 24px; font-size: 14px; }
+        .s-footer { color: rgba(255,255,255,0.5); text-align: center; padding: 28px 24px; font-size: 14px; }
         .s-footer a { color: rgba(255,255,255,0.7); text-decoration: none; }
         .s-footer a:hover { color: #fff; }
 
@@ -273,12 +319,18 @@ export default async function PublicContractorSitePage({ params }) {
         }
       `}</style>
 
-      <div style={{ "--theme": theme }}>
+      <div
+        className="ps-site-shell"
+        data-visual-theme={visualThemeKey}
+        data-hero-layout={heroLayout}
+        data-hero-backdrop={heroBackdrop}
+        style={themeShellStyle}
+      >
         {/* ── Navbar ── */}
         {jsonLd ? (
           <script
             type="application/ld+json"
-            dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+            dangerouslySetInnerHTML={{ __html: jsonForScript(jsonLd) }}
           />
         ) : null}
 
@@ -313,9 +365,14 @@ export default async function PublicContractorSitePage({ params }) {
               </div>
               {trustBadges.length > 1 ? (
                 <div className="s-hero-proof" style={{ gap: 8, flexWrap: "wrap" }}>
-                  {trustBadges.slice(1, 4).map((badge) => (
+                  {trustBadges.slice(1, 4).map((badge) => {
+                    const label =
+                      typeof badge === "object" && badge !== null
+                        ? badge.label || badge.number
+                        : badge;
+                    return (
                     <span
-                      key={badge}
+                      key={String(label)}
                       style={{
                         fontSize: 11,
                         fontWeight: 700,
@@ -325,9 +382,10 @@ export default async function PublicContractorSitePage({ params }) {
                         color: "#cbd5e1",
                       }}
                     >
-                      {badge}
+                      {label}
                     </span>
-                  ))}
+                    );
+                  })}
                 </div>
               ) : null}
             </div>
@@ -365,7 +423,7 @@ export default async function PublicContractorSitePage({ params }) {
           </div>
         </section>
 
-        <WaveDivider fromColor="#1e293b" toColor="#ffffff" />
+        <WaveDivider fromColor={visualTheme.waves.a[0]} toColor={visualTheme.waves.a[1]} />
 
         <PublicServicesSection
           services={displayServices}
@@ -385,13 +443,13 @@ export default async function PublicContractorSitePage({ params }) {
           galleryPhotos={galleryPhotos}
         />
 
-        <WaveDivider fromColor="#ffffff" toColor="#eff6ff" />
+        <WaveDivider fromColor={visualTheme.waves.b[0]} toColor={visualTheme.waves.b[1]} />
 
         {/* ── About (anchor always present for nav) ── */}
         <section className="s-about ps-reveal" id={PUBLIC_SITE_SECTIONS.about}>
           <div style={{ maxWidth: 1200, margin: "0 auto" }}>
             <div className="s-about-inner">
-              <h2 style={{ fontSize: "clamp(1.8rem,3.5vw,2.5rem)", fontWeight: 900, color: "#1e293b", letterSpacing: "-1px", marginBottom: 20 }}>
+              <h2 className="s-about-title">
                 {fillPublicSiteTemplate(copy.about.title, { company: companyName })}
               </h2>
               {aboutText ? (

@@ -173,15 +173,15 @@ export async function GET(request) {
       tenantId: user.id,
       role: user.app_metadata?.role,
     });
-    const { stripeSubscriptionStatus } = await hydrateSessionSubscriptionFields({
+    const subscriptionFields = await hydrateSessionSubscriptionFields({
       tenantDbId: profile?.tenantId || user.id,
       userId: user.id,
       userMetadata: user.user_metadata,
+      role: profile?.role,
+      trialEndDate: user.user_metadata?.trialEndDate || null,
     });
     const sessionToken = createSessionToken(
-      buildAppSessionFromSupabaseUser(user, null, profile, {
-        stripeSubscriptionStatus,
-      }),
+      buildAppSessionFromSupabaseUser(user, null, profile, subscriptionFields),
     );
 
     if (AUTH_DEBUG) {
@@ -283,15 +283,15 @@ export async function GET(request) {
     tenantId: user.id,
     role: user.app_metadata?.role,
   });
-  const { stripeSubscriptionStatus } = await hydrateSessionSubscriptionFields({
+  const subscriptionFields = await hydrateSessionSubscriptionFields({
     tenantDbId: profile?.tenantId || user.id,
     userId: user.id,
     userMetadata: user.user_metadata,
+    role: profile?.role,
+    trialEndDate: user.user_metadata?.trialEndDate || null,
   });
   const sessionToken = createSessionToken(
-    buildAppSessionFromSupabaseUser(user, exchangeData.session, profile, {
-      stripeSubscriptionStatus,
-    }),
+    buildAppSessionFromSupabaseUser(user, exchangeData.session, profile, subscriptionFields),
   );
   if (AUTH_DEBUG) {
     console.info("[auth/callback] session created via legacy exchange", {

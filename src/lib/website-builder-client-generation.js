@@ -1,5 +1,5 @@
 /** Client timeouts for Website Builder generation. */
-export const WEBSITE_FULL_GENERATE_TIMEOUT_MS = 10_000;
+export const WEBSITE_FULL_GENERATE_TIMEOUT_MS = 30_000;
 export const WEBSITE_COPY_ENHANCE_TIMEOUT_MS = 22_000;
 export const WEBSITE_HERO_IMAGE_TIMEOUT_MS = 90_000;
 export const WEBSITE_GALLERY_CONCURRENCY = 4;
@@ -40,12 +40,28 @@ export async function runWithConcurrency(items, limit, worker) {
   return results;
 }
 
-export function mergeFullSiteIntoDraft({ form, siteMeta, data }) {
+export function mergeFullSiteIntoDraft({ form, siteMeta, data, fullRebuild = false }) {
   const d = data || {};
   const nextSiteMeta = {
     ...siteMeta,
     ...(d.siteMeta || {}),
   };
+  if (fullRebuild) {
+    const nextForm = {
+      ...form,
+      headline: d.headline || "",
+      subheadline: d.subheadline || "",
+      aboutText: d.aboutText || "",
+      ctaText: d.ctaText || "",
+      themeColor: d.themeColor || form.themeColor,
+      services: Array.isArray(d.services) ? d.services : [],
+      testimonials: [],
+      trustBadges: Array.isArray(d.trustBadges) ? d.trustBadges : [],
+      heroPhotos: d.heroPhotos?.length ? d.heroPhotos : form.heroPhotos,
+      galleryPhotos: d.galleryPhotos?.length ? d.galleryPhotos : form.galleryPhotos,
+    };
+    return { nextForm, nextSiteMeta };
+  }
   const nextForm = {
     ...form,
     headline: d.headline || form.headline || "",

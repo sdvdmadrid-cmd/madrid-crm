@@ -25,6 +25,11 @@ const initialSettings = {
   payWeekStartDay: "1",
   defaultWorkState: "TX",
   autoSplitOvertime: true,
+  geofenceEnabled: false,
+  geofenceLabel: "",
+  geofenceLatitude: "",
+  geofenceLongitude: "",
+  geofenceRadiusMeters: "150",
 };
 
 function FormField({ id, label, hint, children }) {
@@ -64,6 +69,16 @@ export default function PayrollSettingsClient() {
         payWeekStartDay: String(data.payWeekStartDay ?? 1),
         defaultWorkState: data.defaultWorkState || "TX",
         autoSplitOvertime: data.autoSplitOvertime !== false,
+        geofenceEnabled: Boolean(data.workGeofence?.enabled),
+        geofenceLabel: data.workGeofence?.label || "",
+        geofenceLatitude:
+          data.workGeofence?.latitude != null ? String(data.workGeofence.latitude) : "",
+        geofenceLongitude:
+          data.workGeofence?.longitude != null ? String(data.workGeofence.longitude) : "",
+        geofenceRadiusMeters:
+          data.workGeofence?.radiusMeters != null
+            ? String(data.workGeofence.radiusMeters)
+            : "150",
       });
     } catch (err) {
       setError(err.message);
@@ -91,6 +106,13 @@ export default function PayrollSettingsClient() {
           payWeekStartDay: Number(form.payWeekStartDay ?? 1),
           defaultWorkState: form.defaultWorkState,
           autoSplitOvertime: form.autoSplitOvertime,
+          workGeofence: {
+            enabled: form.geofenceEnabled,
+            label: form.geofenceLabel,
+            latitude: Number(form.geofenceLatitude),
+            longitude: Number(form.geofenceLongitude),
+            radiusMeters: Number(form.geofenceRadiusMeters || 150),
+          },
         }),
       });
       const payload = await res.json();
@@ -238,6 +260,62 @@ export default function PayrollSettingsClient() {
                       </option>
                     ))}
                   </select>
+                </FormField>
+                <FormField
+                  id="payroll-geofence-section"
+                  label={t("payroll.settings.fields.workGeofence")}
+                  hint={t("payroll.settings.hints.workGeofence")}
+                >
+                  <label className={styles.toggleRow}>
+                    <input
+                      type="checkbox"
+                      checked={form.geofenceEnabled}
+                      onChange={(e) =>
+                        setForm({ ...form, geofenceEnabled: e.target.checked })
+                      }
+                      data-testid="payroll-geofence-enabled"
+                    />
+                    <span>{t("payroll.settings.fields.geofenceEnabled")}</span>
+                  </label>
+                  <input
+                    className={styles.field}
+                    placeholder={t("payroll.settings.fields.geofenceLabel")}
+                    value={form.geofenceLabel}
+                    onChange={(e) => setForm({ ...form, geofenceLabel: e.target.value })}
+                  />
+                  <div className={styles.grid2}>
+                    <input
+                      className={styles.field}
+                      type="number"
+                      step="any"
+                      placeholder={t("payroll.settings.fields.geofenceLatitude")}
+                      value={form.geofenceLatitude}
+                      onChange={(e) =>
+                        setForm({ ...form, geofenceLatitude: e.target.value })
+                      }
+                    />
+                    <input
+                      className={styles.field}
+                      type="number"
+                      step="any"
+                      placeholder={t("payroll.settings.fields.geofenceLongitude")}
+                      value={form.geofenceLongitude}
+                      onChange={(e) =>
+                        setForm({ ...form, geofenceLongitude: e.target.value })
+                      }
+                    />
+                  </div>
+                  <input
+                    className={styles.field}
+                    type="number"
+                    min="25"
+                    step="1"
+                    placeholder={t("payroll.settings.fields.geofenceRadius")}
+                    value={form.geofenceRadiusMeters}
+                    onChange={(e) =>
+                      setForm({ ...form, geofenceRadiusMeters: e.target.value })
+                    }
+                  />
                 </FormField>
                 <div className={styles.formField}>
                   <label className={styles.toggleRow}>

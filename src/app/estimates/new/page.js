@@ -3,6 +3,8 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import ClientSearchAutocomplete from "@/components/clients/ClientSearchAutocomplete";
+import TradeEstimateWizard from "@/components/estimates/TradeEstimateWizard";
+import EstimateVisualPanel from "@/components/estimates/EstimateVisualPanel";
 import DocumentPdfActions from "@/components/workspace/DocumentPdfActions";
 import PlacesAutocomplete from "@/components/PlacesAutocomplete";
 import {
@@ -234,6 +236,7 @@ function NewEstimatePageInner() {
   const editId = searchParams.get("edit") || "";
   const aiDraftParam = searchParams.get("aiDraft") || "";
   const clientIdParam = searchParams.get("clientId") || "";
+  const tradeParam = searchParams.get("trade") || "";
 
   const [clientPrefix, setClientPrefix] = useState("");
   const [clientFirstName, setClientFirstName] = useState("");
@@ -253,6 +256,7 @@ function NewEstimatePageInner() {
   const [sameAsBilling, setSameAsBilling] = useState(true);
 
   const [workDescription, setWorkDescription] = useState("");
+  const [visualProposal, setVisualProposal] = useState(null);
   const [scopeOfWork, setScopeOfWork] = useState("");
   const [additionalNotes, setAdditionalNotes] = useState("");
   const [lineItems, setLineItems] = useState([createInvoiceLineItem("line-1")]);
@@ -327,6 +331,18 @@ function NewEstimatePageInner() {
     return Number(((subtotal * rate) / 100).toFixed(2));
   }, [subtotal, taxRate]);
   const estimateTotal = useMemo(() => Number((subtotal + taxAmount).toFixed(2)), [subtotal, taxAmount]);
+
+  const serviceAddress = useMemo(
+    () =>
+      [
+        streetName.trim(),
+        city.trim(),
+        [stateField.trim(), zipCode.trim()].filter(Boolean).join(" "),
+      ]
+        .filter(Boolean)
+        .join(", "),
+    [streetName, city, stateField, zipCode],
+  );
 
   const combinedDocumentText = useMemo(
     () =>
@@ -428,6 +444,7 @@ function NewEstimatePageInner() {
         setWorkDescription(parsedNotes.workDescription);
         setScopeOfWork(parsedNotes.scopeOfWork);
         setAdditionalNotes(parsedNotes.additionalNotes);
+        if (e.visualProposal) setVisualProposal(e.visualProposal);
         setLineItems(servicesToLineItems(e.services, e.subtotal));
         setEstimateCreatedAt(
           e.createdAt ? String(e.createdAt).slice(0, 10) : "",
@@ -578,6 +595,7 @@ function NewEstimatePageInner() {
     taxRate,
     sendViaEmail,
     sendViaText,
+    visualProposal,
   ]);
 
   // Compute live field errors. Surfaced visually only after the first submit
@@ -728,6 +746,7 @@ function NewEstimatePageInner() {
       notes: combinedNotes,
       serviceTitle: deriveServiceTitleFromScope(combinedNotes),
       clientUuid: selectedClientId || clientIdParam || "",
+      ...(visualProposal ? { visualProposal } : {}),
     };
 
     setSaving(true);
@@ -765,6 +784,12 @@ function NewEstimatePageInner() {
             `Estimate saved, but delivery failed for: ${failures.join(", ")}. Please retry from the estimate list.`,
           );
           setIsDirty(false);
+          const failedSaveId = String(json?.data?.id || editId || "").trim();
+          if (!editId && failedSaveId) {
+            router.push(
+              `/estimates/new?edit=${encodeURIComponent(failedSaveId)}`,
+            );
+          }
           setSaving(false);
           return;
         }
@@ -1077,6 +1102,30 @@ function NewEstimatePageInner() {
                 )}
               </div>
             </section>
+
+            <EstimateVisualPanel
+              serviceAddress={serviceAddress}
+              value={visualProposal}
+              onChange={setVisualProposal}
+              disabled={clientPrefillLoading || saving || editHydrating}
+            />
+
+            {!editId ? (
+              <TradeEstimateWizard
+                initialTradeKey={tradeParam}
+                disabled={clientPrefillLoading || saving}
+                onApply={({ services, scopeNotes }) => {
+                  setLineItems(servicesToLineItems(services));
+                  if (scopeNotes) {
+                    setScopeOfWork((prev) =>
+                      prev ? `${prev}\n\n${scopeNotes}` : scopeNotes,
+                    );
+                  }
+                  setIsDirty(true);
+                  setStatusMessage("Trade template applied to line items.");
+                }}
+              />
+            ) : null}
 
             <section className={`${styles.card} ${styles.cardCompact}`}>
               <h2 className={styles.cardTitle}>Estimate settings</h2>

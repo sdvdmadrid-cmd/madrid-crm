@@ -67,7 +67,7 @@ export const DEFAULT_PLATFORM_FEATURE_FLAGS = [
   },
   {
     key: "feature_cad_2d",
-    enabled: true,
+    enabled: false,
     description: "Enable CAD 2D drawing pages and APIs.",
   },
   {

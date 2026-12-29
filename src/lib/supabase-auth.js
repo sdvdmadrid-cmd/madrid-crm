@@ -1,14 +1,14 @@
 import "server-only";
 
 import { createClient } from "@supabase/supabase-js";
-import { normalizeAppRole } from "@/lib/access-control";
+import { resolveAuthorizedRole } from "@/lib/access-control";
 import {
   isPlatformOperatorEmail,
   isPlatformOperatorListConfigured,
 } from "@/lib/platform-operator";
 import { getSessionFromRequest } from "@/lib/auth";
 import { applyComplimentarySessionFields, isComplimentaryTenant } from "@/lib/complimentary-access";
-import { resolveSubscriptionAccess } from "@/lib/subscription-access-core";
+import { decideSubscriptionEntitlement } from "@/lib/subscription-access-core";
 import { ensureProfileForUser, getProfileByUserId } from "@/lib/profiles";
 
 let supabaseAdminClientPromise = null;
@@ -51,7 +51,11 @@ export function normalizeAuthUser(user, profile = null) {
       profile?.tenantId ||
       appMetadata.tenant_db_id ||
       appMetadata.tenantDbId ||
-      user?.id ||
+      null;
+  const tenantId =
+      profile?.tenantId ||
+      appMetadata.tenant_id ||
+      appMetadata.tenantId ||
       null;
 
   return {
@@ -59,19 +63,13 @@ export function normalizeAuthUser(user, profile = null) {
     email: user?.email || "",
     name: userMetadata.name || userMetadata.fullName || "",
     companyName: userMetadata.companyName || "",
-    tenantId:
-      appMetadata.tenant_id ||
-      appMetadata.tenantId ||
-      userMetadata.tenant_id ||
-      userMetadata.tenantId ||
-      "default",
+    tenantId,
     tenantDbId,
-    role: normalizeAppRole(
-      // Platform operator emails always resolve to super_admin (Mission Control).
-      appMetadata.role === "super_admin" || isPlatformOperatorEmail(user?.email)
-        ? "super_admin"
-        : profile?.role || appMetadata.role || userMetadata.role,
-    ),
+    role: resolveAuthorizedRole({
+      profileRole: profile?.role,
+      appRole: appMetadata.role,
+      isPlatformOperator: isPlatformOperatorEmail(user?.email),
+    }),
     businessType: userMetadata.businessType || userMetadata.industry || "",
     isSubscribed: userMetadata.isSubscribed === true,
     billPaymentsSubscribed: userMetadata.billPaymentsSubscribed === true,
@@ -131,10 +129,7 @@ export async function reconcileUserRoleOnLogin(user) {
     !shouldBeSuperAdmin &&
     currentRole === "super_admin"
   ) {
-    const fallbackRole =
-      String(user.user_metadata?.role || "").toLowerCase() === "owner"
-        ? "owner"
-        : "owner";
+    const fallbackRole = "owner";
     try {
       const supabaseAdmin = await getSupabaseAdminClient();
       const { data, error } = await supabaseAdmin.auth.admin.updateUserById(
@@ -176,7 +171,8 @@ export async function syncTenantDbIdToAppMetadata(user, profile = null) {
     profile?.tenant_id ||
     user.app_metadata?.tenant_db_id ||
     user.app_metadata?.tenantDbId ||
-    user.id;
+    null;
+  if (!tenantDbId) return user;
 
   const current =
     user.app_metadata?.tenant_db_id || user.app_metadata?.tenantDbId || null;
@@ -224,13 +220,13 @@ export async function resolveProfileForUser(user, fallback = {}) {
     fallback.tenantId ||
     user?.app_metadata?.tenant_db_id ||
     user?.app_metadata?.tenantDbId ||
-    user?.id;
+    null;
+  if (!fallbackTenantId) return null;
 
   const created = await ensureProfileForUser({
     userId: user.id,
     tenantId: fallbackTenantId,
-    role:
-      fallback.role || user?.app_metadata?.role || user?.user_metadata?.role,
+    role: fallback.role || user?.app_metadata?.role,
   });
   await syncTenantDbIdToAppMetadata(user, created);
   return created;
@@ -262,9 +258,22 @@ export function buildAppSessionFromSupabaseUser(
     supabaseRefreshToken: authSession?.refresh_token || null,
   });
 
-  const access = resolveSubscriptionAccess(base);
+  const access = decideSubscriptionEntitlement({
+    role: base.role,
+    isSubscribed: normalized.isSubscribed === true,
+    trialEndDate: base.trialEndDate,
+    complimentaryAccess: base.complimentaryAccess === true,
+    revocationOutcome: subscriptionFields.revocationOutcome || "none",
+    subscriptionOutcome:
+      subscriptionFields.subscriptionOutcome ||
+      (subscriptionFields.stripeSubscriptionStatus ? "found" : "none"),
+    stripeSubscriptionStatus: subscriptionFields.stripeSubscriptionStatus || "",
+    sessionStripeStatus: subscriptionFields.sessionStripeStatus || "",
+  });
   return {
     ...base,
+    isSubscribed: access.isSubscribed === true,
+    stripeSubscriptionStatus: access.stripeSubscriptionStatus || "",
     hasBusinessAccess: access.hasBusinessAccess,
     subscriptionState: access.state,
   };

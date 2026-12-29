@@ -24,10 +24,18 @@ async function ensureLegalAccepted(api) {
 }
 
 async function devLogin(page, { profile = 'admin', redirect = '/dashboard' } = {}) {
-  await page.goto(
-    `/api/auth/dev-login?profile=${encodeURIComponent(profile)}&redirect=${encodeURIComponent(redirect)}`,
-    { waitUntil: 'domcontentloaded' },
-  );
+  try {
+    await page.goto(
+      `/api/auth/dev-login?profile=${encodeURIComponent(profile)}&redirect=${encodeURIComponent(redirect)}`,
+      { waitUntil: 'domcontentloaded' },
+    );
+  } catch (err) {
+    // Server 302 / layout redirects can abort the initial document load in Chromium.
+    const message = String(err?.message || err);
+    if (!/ERR_ABORTED|interrupted|Navigation/i.test(message)) {
+      throw err;
+    }
+  }
   await ensureLegalAccepted(page.request);
 }
 

@@ -64,7 +64,7 @@ export async function POST(request) {
   );
 
   try {
-    const images = await generateWebsiteImagesBatch({
+    const batch = await generateWebsiteImagesBatch({
       tenantId: access.tenantDbId,
       websiteSlug,
       pack,
@@ -73,7 +73,32 @@ export async function POST(request) {
       style: styleHint,
       mediaKind,
       draft,
+      includeFailures: true,
     });
+
+    const images = Array.isArray(batch?.successes) ? batch.successes : [];
+    const failures = Array.isArray(batch?.failures) ? batch.failures : [];
+
+    if (images.length === 0 && failures.length > 0) {
+      const firstError = String(failures[0]?.error || "Image generation failed");
+      const code = normalizeAiErrorCode(null, 502, firstError);
+      return Response.json(
+        {
+          ...buildAiErrorPayload({
+            code,
+            language: getRequestLanguage(request, "en"),
+            status: 502,
+            technicalMessage: firstError,
+          }),
+          data: {
+            generated: 0,
+            requested: prompts.length,
+            failures: failures.slice(0, 5),
+          },
+        },
+        { status: 502 },
+      );
+    }
 
     return Response.json({
       success: true,

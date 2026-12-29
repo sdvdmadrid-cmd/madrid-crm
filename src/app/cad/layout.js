@@ -14,7 +14,7 @@ export default async function CadLayout({ children }) {
     redirect(buildLoginRedirectPath("/cad"));
   }
 
-  const enabled = await isPlatformFeatureEnabled("feature_cad_2d", true);
+  const enabled = await isPlatformFeatureEnabled("feature_cad_2d", false);
   if (!enabled) {
     redirect("/dashboard?feature=cad-disabled");
   }

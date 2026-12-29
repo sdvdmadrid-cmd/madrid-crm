@@ -3,12 +3,19 @@ import { verifyEdgeSessionToken, signEdgeSessionToken } from "./src/lib/auth-edg
 import { isLogoutGuardCookieSet } from "./src/lib/auth-logout-guard";
 import { createSupabaseMiddlewareClient } from "./src/lib/supabase-ssr";
 import {
+  decideSubscriptionEntitlement,
   isSubscriptionBypassPath,
-  resolveSubscriptionAccess,
   SUBSCRIPTION_ALLOWED_API_PREFIXES,
   SUBSCRIPTION_ALLOWED_PAGE_PREFIXES,
 } from "./src/lib/subscription-access-core";
-import { fetchStripeSubscriptionStatusEdge } from "./src/lib/subscription-access-edge.js";
+import {
+  fetchStripeSubscriptionStatusEdge,
+  fetchTenantAccessRevocationEdge,
+} from "./src/lib/subscription-access-edge.js";
+import {
+  csrfBlocksMutation,
+  resolveRequestTrustedOrigin,
+} from "./src/lib/csrf-origin.js";
 import {
   SESSION_COOKIE_NAME,
   expireLegacySessionCookies,
@@ -188,6 +195,7 @@ const PUBLIC_PATHS = [
   "/api/public",
   "/quote",
   "/estimate",
+  "/progress",
   "/site",
   "/sites",
   "/api/site",
@@ -204,10 +212,12 @@ const AUTH_ENTRY_PREFIXES = [
 ];
 
 const PUBLIC_FAST_PATH_PREFIXES = [
+  "/connect-ai",
   "/sites/",
   "/site/",
   "/quote/",
   "/estimate/",
+  "/progress/",
   "/legal",
   "/public/",
   "/api/site/",
@@ -225,6 +235,7 @@ const PUBLIC_FAST_PATH_PREFIXES = [
   "/api/auth/verify-email",
   "/api/auth/resend-verification",
   "/api/auth/dev-login",
+  "/api/connect-ai",
   "/_next/",
   "/favicon.ico",
   "/robots.txt",
@@ -476,8 +487,35 @@ function notFoundResponse() {
   });
 }
 
+function csrfResponseForApi(request, pathname) {
+  if (!pathname.startsWith("/api/")) return null;
+  const authorization = String(request.headers.get("authorization") || "");
+  const decision = csrfBlocksMutation({
+    method: request.method,
+    hasSessionCookie: Boolean(readRequestSessionCookie(request)),
+    hasBearerToken: authorization.toLowerCase().startsWith("bearer "),
+    trustedOrigin: resolveRequestTrustedOrigin(
+      request.url,
+      process.env.APP_BASE_URL,
+    ),
+    originHeader: request.headers.get("origin"),
+    refererHeader: request.headers.get("referer"),
+  });
+  if (!decision) return null;
+  return NextResponse.json(
+    { success: false, error: decision.error },
+    {
+      status: decision.status,
+      headers: { "Cache-Control": "private, no-store" },
+    },
+  );
+}
+
 export async function middleware(request) {
   const { pathname } = request.nextUrl;
+
+  const csrfResponse = csrfResponseForApi(request, pathname);
+  if (csrfResponse) return csrfResponse;
 
   if (pathname === "/estimate-builder" || pathname.startsWith("/estimate-builder/")) {
     const redirectUrl = request.nextUrl.clone();
@@ -818,45 +856,50 @@ export async function middleware(request) {
 
   // ── Subscription / trial enforcement ──
   if (sessionRole !== "super_admin" && !isSubscriptionBypassPathname(pathname)) {
-    let stripeSubscriptionStatus = String(session?.stripeSubscriptionStatus || "");
-    let isSubscribed = session?.isSubscribed === true;
-    let liveStatusGranted = false;
-
-    let subscriptionAccess = resolveSubscriptionAccess({
+    const tenantDbId = String(session?.tenantDbId || session?.userId || "").trim();
+    const revocationLookup = await fetchTenantAccessRevocationEdge(tenantDbId);
+    const subscriptionLookup =
+      revocationLookup.outcome === "revoke"
+        ? { outcome: "none", status: null, granting: false, rowId: null }
+        : await fetchStripeSubscriptionStatusEdge(tenantDbId);
+    const subscriptionAccess = decideSubscriptionEntitlement({
       role: sessionRole,
-      isSubscribed,
+      isSubscribed: session?.isSubscribed === true,
       trialEndDate: session?.trialEndDate || null,
       complimentaryAccess: session?.complimentaryAccess === true,
-      stripeSubscriptionStatus,
+      revocationOutcome: revocationLookup.outcome,
+      subscriptionOutcome: subscriptionLookup.outcome,
+      stripeSubscriptionStatus: subscriptionLookup.status || "",
+      sessionStripeStatus: session?.stripeSubscriptionStatus || "",
     });
 
-    if (!subscriptionAccess.hasBusinessAccess) {
-      const tenantDbId = String(session?.tenantDbId || session?.userId || "").trim();
-      const liveStatus = tenantDbId
-        ? await fetchStripeSubscriptionStatusEdge(tenantDbId)
-        : null;
-
-      if (liveStatus) {
-        console.log("Subscription status:", liveStatus);
-        console.log("User ID:", session?.userId || "unknown");
-        console.log("Updating subscription to ACTIVE");
-        liveStatusGranted = true;
-        stripeSubscriptionStatus = liveStatus;
-        isSubscribed = true;
-        subscriptionAccess = resolveSubscriptionAccess({
-          role: sessionRole,
-          isSubscribed: true,
-          trialEndDate: session?.trialEndDate || null,
-          complimentaryAccess: session?.complimentaryAccess === true,
-          stripeSubscriptionStatus: liveStatus,
+    const applySubscriptionCookie = async (response) => {
+      if (!sessionVerified || !subscriptionAccess.cookieWritable) return response;
+      try {
+        const refreshedToken = await signEdgeSessionToken({
+          ...session,
+          isSubscribed: subscriptionAccess.isSubscribed === true,
+          stripeSubscriptionStatus: subscriptionAccess.stripeSubscriptionStatus || "",
+          hasBusinessAccess: subscriptionAccess.hasBusinessAccess === true,
+          subscriptionState: subscriptionAccess.state,
         });
-        console.log("Access granted");
+        response.cookies.set(SESSION_COOKIE_NAME, refreshedToken, {
+          path: "/",
+          httpOnly: true,
+          sameSite: "lax",
+          secure: process.env.NODE_ENV === "production",
+          maxAge: SESSION_TTL_SECONDS,
+        });
+        expireLegacySessionCookies(response);
+      } catch (cookieError) {
+        console.warn("[middleware] subscription cookie refresh failed", cookieError);
       }
-    }
+      return response;
+    };
 
     if (!subscriptionAccess.hasBusinessAccess) {
       if (isApiPath(pathname)) {
-        return subscriptionRequiredApiResponse();
+        return applySubscriptionCookie(subscriptionRequiredApiResponse());
       }
       const url = request.nextUrl.clone();
       url.pathname = "/subscribe";
@@ -871,31 +914,11 @@ export async function middleware(request) {
       console.log("Trial expired:", session?.userId || session?.sub || "unknown");
       console.log("Subscription active:", subscriptionAccess.hasBusinessAccess);
       console.log("Redirecting to /subscribe");
-      return NextResponse.redirect(url);
+      return applySubscriptionCookie(NextResponse.redirect(url));
     }
 
-    if (sessionVerified && liveStatusGranted && stripeSubscriptionStatus) {
-      try {
-        const refreshedToken = await signEdgeSessionToken({
-          ...session,
-          isSubscribed: true,
-          stripeSubscriptionStatus,
-          hasBusinessAccess: true,
-          subscriptionState: "active",
-        });
-        const response = attachDeployHeaders(NextResponse.next());
-        response.cookies.set(SESSION_COOKIE_NAME, refreshedToken, {
-          path: "/",
-          httpOnly: true,
-          sameSite: "lax",
-          secure: process.env.NODE_ENV === "production",
-          maxAge: SESSION_TTL_SECONDS,
-        });
-        expireLegacySessionCookies(response);
-        return response;
-      } catch (cookieError) {
-        console.warn("[middleware] subscription cookie refresh failed", cookieError);
-      }
+    if (sessionVerified && subscriptionAccess.cookieWritable) {
+      return applySubscriptionCookie(attachDeployHeaders(NextResponse.next()));
     }
   }
 

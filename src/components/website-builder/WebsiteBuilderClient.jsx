@@ -20,6 +20,7 @@ import {
 import {
   buildPublicWebsitePath,
 } from "@/lib/public-website-routing";
+import { resolvePublicSiteLocale } from "@/lib/public-site-copy";
 import { analyzeWebsiteCompleteness } from "@/lib/website-builder-generation";
 import {
   enhanceWebsiteCopyParallel,
@@ -50,10 +51,21 @@ import { useWebsiteBuilderAi } from "@/contexts/WebsiteBuilderAiContext";
 import { resolveCompanyLogoUrl } from "@/lib/resolve-company-logo-url";
 import {
   getCompanyDisplayName,
+  normalizeWebsiteCompanyProfile,
   shouldLockWebsiteIndustry,
 } from "@/lib/website-builder-company";
 import { purifyWebsiteForm, sanitizeWebsiteTestimonials } from "@/lib/website-content-purity";
 import WebsiteBuilderFloatingBar from "./WebsiteBuilderFloatingBar";
+import WebsiteBuilderLookPicker from "./WebsiteBuilderLookPicker";
+import WebsiteBuilderHeroBackdropPicker from "./WebsiteBuilderHeroBackdropPicker";
+import {
+  HERO_BACKDROP_SOLID_BLACK,
+  resolveHeroBackdropMode,
+} from "@/lib/public-site-hero-backdrop";
+import {
+  suggestAccentForVisualTheme,
+  suggestVisualThemeForIndustry,
+} from "@/lib/public-site-visual-themes";
 import WebsiteBuilderPreview, { SECTION_REGEN_MAP } from "./WebsiteBuilderPreview";
 import { WEBSITE_BUILDER_UI } from "./website-builder-ui";
 import styles from "./website-builder.module.css";
@@ -113,7 +125,8 @@ function useUiLanguage() {
   useEffect(() => {
     try {
       const stored = localStorage.getItem("ui_language") || "en";
-      if (stored in WEBSITE_BUILDER_UI) setLang(stored);
+      const normalized = ["en", "es", "pl"].includes(stored) ? stored : "en";
+      if (normalized in WEBSITE_BUILDER_UI) setLang(normalized);
     } catch {
       /* noop */
     }
@@ -144,7 +157,8 @@ export default function WebsiteBuilderClient() {
   const isEditingRef = useRef(false);
   const [activeSection, setActiveSection] = useState("all");
   const [completenessScore, setCompletenessScore] = useState(0);
-  const [showAdvancedPanel, setShowAdvancedPanel] = useState(true);
+  /** Owner-only edit drawer — hidden by default so preview matches the public site. */
+  const [showAdvancedPanel, setShowAdvancedPanel] = useState(false);
   const [selectedPreviewSection, setSelectedPreviewSection] = useState(null);
   const [aiConfigOk, setAiConfigOk] = useState(true);
   const [siteMeta, setSiteMeta] = useState({
@@ -245,7 +259,8 @@ export default function WebsiteBuilderClient() {
     setOpenSections((prev) => ({ ...prev, [key]: !prev[key] }));
   }, []);
 
-  const applyApiPayload = useCallback((data, meta = null) => {
+  const applyApiPayload = useCallback((data, meta = null, options = {}) => {
+    const companyOnly = options.companyOnly === true;
     const nextSlug = data.slug || "";
     setSlug(nextSlug);
     setSlugDraft(nextSlug);
@@ -256,9 +271,13 @@ export default function WebsiteBuilderClient() {
       setHasUnpublishedChanges(Boolean(meta.hasUnpublishedChanges));
       setLastPublishedAt(meta.lastPublishedAt || null);
     }
-    setCompanyProfile(data.companyProfile || null);
+    const normalizedCompany = normalizeWebsiteCompanyProfile(
+      data.companyProfile || null,
+    );
+    setCompanyProfile(normalizedCompany);
     setCompanyLocked(
-      data.companyLocked === true || shouldLockWebsiteIndustry(data.companyProfile),
+      data.companyLocked === true ||
+        shouldLockWebsiteIndustry(normalizedCompany),
     );
     setIndustryKey(data.industry || "general");
     setProfileIndustry(data.profileIndustry || data.industry || "general");
@@ -268,6 +287,10 @@ export default function WebsiteBuilderClient() {
     );
     setIndustryLabel(data.industryLabel || "");
     setIndustryIcon(data.industryIcon || "🏗️");
+    if (companyOnly) {
+      setIndustryMismatch(data.industryMismatch === true);
+      return;
+    }
     setThemePresets(Array.isArray(data.themePresets) ? data.themePresets : []);
     setImagePresets(Array.isArray(data.imagePresets) ? data.imagePresets : []);
     setRequestServices(
@@ -303,7 +326,7 @@ export default function WebsiteBuilderClient() {
     };
     const purified = purifyWebsiteForm(
       rawForm,
-      data.companyProfile,
+      normalizedCompany,
       data.industry || "general",
     );
     setIndustryMismatch(data.industryMismatch === true);
@@ -313,6 +336,10 @@ export default function WebsiteBuilderClient() {
       footerTagline: sm.footerTagline || "",
       serviceAreas: Array.isArray(sm.serviceAreas) ? sm.serviceAreas : [],
       portfolio: normalizePortfolio(sm.portfolio),
+      visualTheme:
+        String(sm.visualTheme || "").trim() ||
+        suggestVisualThemeForIndustry(data.industry || "general"),
+      heroBackdrop: String(sm.heroBackdrop || "").trim() || HERO_BACKDROP_SOLID_BLACK,
     });
     const completeness = analyzeWebsiteCompleteness(
       {
@@ -351,7 +378,7 @@ export default function WebsiteBuilderClient() {
         requestServices,
         industryKey,
         industry: industryKey,
-        businessType: companyProfile?.business_type || companyProfile?.businessType || "",
+        businessType: companyProfile?.businessType || "",
       }),
     [form.services, requestServices, industryKey, companyProfile],
   );
@@ -433,9 +460,10 @@ export default function WebsiteBuilderClient() {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        services: catalogServices,
+        services: [],
         currentForm: formRef.current || form,
         enhanceCopy: false,
+        fullRebuild: true,
       }),
       timeoutMs: WEBSITE_FULL_GENERATE_TIMEOUT_MS,
       signal: abort.signal,
@@ -560,8 +588,10 @@ export default function WebsiteBuilderClient() {
 
   const handlePreviewSectionSelect = useCallback((sectionId) => {
     setSelectedPreviewSection(sectionId);
-    if (sectionId === "gallery") {
+    if (sectionId) {
       setShowAdvancedPanel(true);
+    }
+    if (sectionId === "gallery") {
       setActiveSection("images");
       setOpenSections((prev) => ({ ...prev, gallery: true }));
       window.setTimeout(() => {
@@ -818,7 +848,14 @@ export default function WebsiteBuilderClient() {
           errorMessage: t.errorGenerateImage,
         });
 
-        if (combinedSignal.aborted || images.length === 0) return;
+        if (combinedSignal.aborted) return;
+        if (images.length === 0) {
+          showNotice(
+            `${t.errorGenerateImage} Check OPENAI_IMAGE_MODEL in .env.local (your API key must support that image model).`,
+            true,
+          );
+          return;
+        }
 
         const working = formRef.current || current;
         const updatedHero = [...(working.heroPhotos || [])];
@@ -863,7 +900,7 @@ export default function WebsiteBuilderClient() {
         void handleSave({ ...withImages, siteMeta }, { silent: true });
       } catch (err) {
         if (err?.name !== "AbortError") {
-          /* optional — site already usable with stock images */
+          showNotice(err.message || t.errorGenerateImage, true);
         }
       } finally {
         setGeneratingSlotId("");
@@ -889,10 +926,6 @@ export default function WebsiteBuilderClient() {
     setGenProgress(t.genStepInstant || t.genStepCopy);
     setError("");
 
-    const catalogServices = (form.services || []).slice(0, 20).map((s) => ({
-      name: s?.name || "",
-      description: s?.description || "",
-    }));
     const currentForm = formRef.current || form;
 
     try {
@@ -909,9 +942,10 @@ export default function WebsiteBuilderClient() {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            services: catalogServices,
+            services: [],
             currentForm,
             enhanceCopy: false,
+            fullRebuild: true,
           }),
           timeoutMs: WEBSITE_FULL_GENERATE_TIMEOUT_MS,
           signal: abort.signal,
@@ -924,6 +958,7 @@ export default function WebsiteBuilderClient() {
         form: currentForm,
         siteMeta,
         data: d,
+        fullRebuild: true,
       });
 
       formRef.current = nextForm;
@@ -934,7 +969,7 @@ export default function WebsiteBuilderClient() {
       setCompletenessScore(completeness.score);
       setEditorMode("edit");
       setBuilderStep(3);
-      setShowAdvancedPanel(true);
+      setShowAdvancedPanel(false);
       setSelectedPreviewSection(null);
       setMobileTab("preview");
 
@@ -958,6 +993,10 @@ export default function WebsiteBuilderClient() {
               let workingForm = formRef.current || nextForm;
               let workingMeta = nextSiteMeta;
 
+              const catalogServices = (nextForm.services || []).slice(0, 20).map((s) => ({
+                name: s?.name || "",
+                description: s?.description || "",
+              }));
               await enhanceWebsiteCopyParallel({
                 apiFetch,
                 getJsonOrThrow,
@@ -1256,6 +1295,7 @@ export default function WebsiteBuilderClient() {
           ...formPatch
         } = patches;
 
+        const pack = getWebsiteBuilderPack(industryKey);
         setForm((prev) => {
           let next = { ...prev, ...formPatch };
           if (Array.isArray(servicesPatch)) {
@@ -1267,6 +1307,17 @@ export default function WebsiteBuilderClient() {
               description: String(s?.description || "").trim(),
             }));
           }
+          const purified = purifyWebsiteForm(
+            next,
+            companyProfile || {},
+            industryKey,
+          );
+          const sanitized = sanitizeIndustryWebsiteContent(
+            purified,
+            pack,
+            companyProfile || {},
+          );
+          next = { ...next, ...sanitized };
           formRef.current = next;
           return next;
         });
@@ -1305,6 +1356,7 @@ export default function WebsiteBuilderClient() {
     removeHeroImageForAgent,
     showNotice,
     t.aiPatchesApplied,
+    companyProfile,
   ]);
 
   const handleGenerateHeroSlot = useCallback(
@@ -1621,10 +1673,60 @@ export default function WebsiteBuilderClient() {
       ? `${window.location.origin}${sitePath}`
       : sitePath || null);
   const theme = form.themeColor || "#3b82f6";
-  const siteLocale =
-    companyProfile?.documentLanguage === "es" ? "es" : "en";
+  const heroBackdropResolved = resolveHeroBackdropMode(
+    siteMeta,
+    form.heroPhotos || [],
+  );
+  const siteLocale = resolvePublicSiteLocale(companyProfile?.documentLanguage);
+
+  const workflowStepLabels = useMemo(
+    () => ({
+      setup: t.workflowStepSetup,
+      draft: t.workflowStepDraft,
+      edit: t.workflowStepEdit,
+      preview: t.workflowStepPreview,
+      publish: t.workflowStepPublish,
+    }),
+    [
+      t.workflowStepSetup,
+      t.workflowStepDraft,
+      t.workflowStepEdit,
+      t.workflowStepPreview,
+      t.workflowStepPublish,
+    ],
+  );
   const siteHasDraft =
     editorMode === "edit" || completenessScore >= 40 || Boolean(String(form.headline || "").trim());
+
+  const toggleEditorSettings = useCallback(() => {
+    setShowAdvancedPanel((open) => !open);
+    if (builderStep < 3) {
+      setBuilderStep(3);
+      setEditorMode("edit");
+    }
+  }, [builderStep]);
+
+  const closeEditorSettings = useCallback(() => {
+    setShowAdvancedPanel(false);
+  }, []);
+
+  const customerServicesUrl =
+    sitePath && typeof window !== "undefined"
+      ? `${window.location.origin}${sitePath}#services`
+      : sitePath
+        ? `${sitePath}#services`
+        : null;
+
+  useEffect(() => {
+    if (builderStep !== 3 || showAdvancedPanel) return undefined;
+    const root = document.querySelector("[data-preview-root]");
+    const section = root?.querySelector("#services");
+    if (!section) return undefined;
+    const timer = window.setTimeout(() => {
+      section.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 200);
+    return () => window.clearTimeout(timer);
+  }, [builderStep, showAdvancedPanel]);
 
   const handleOpenWorkspaceAgent = useCallback(() => {
     if (typeof window !== "undefined") {
@@ -1649,7 +1751,7 @@ export default function WebsiteBuilderClient() {
     }
     if (stepId === 3) {
       setEditorMode("edit");
-      setShowAdvancedPanel(true);
+      setShowAdvancedPanel(false);
       setMobileTab("preview");
       return;
     }
@@ -1661,9 +1763,9 @@ export default function WebsiteBuilderClient() {
     }
     if (stepId === 5) {
       setEditorMode("edit");
-      setShowAdvancedPanel(true);
+      setShowAdvancedPanel(false);
       setActiveSection("advanced");
-      setMobileTab("edit");
+      setMobileTab("preview");
     }
   }, []);
 
@@ -1697,12 +1799,26 @@ export default function WebsiteBuilderClient() {
 
   if (loading) {
     return (
-      <div style={{ padding: 48, textAlign: "center", color: "#94a3b8" }}>Loading…</div>
+      <div className={styles.loadingShell} role="status">
+        <div className={styles.loadingCard}>
+          <p className={styles.loadingTitle}>{t.title}</p>
+          <p className={styles.loadingSub}>Loading your company website…</p>
+        </div>
+      </div>
     );
   }
 
-  const stepSubtitle =
-    builderStep === 1
+  const compactLiveChrome =
+    published &&
+    !hasUnpublishedChanges &&
+    siteHasDraft &&
+    builderStep === 3 &&
+    !generating &&
+    !copyEnhancing;
+
+  const stepSubtitle = compactLiveChrome
+    ? t.stepLiveSub || t.stepCustomizeSub
+    : builderStep === 1
       ? t.stepSetupSub
       : builderStep === 2
         ? t.stepGenerateSub
@@ -1743,7 +1859,9 @@ export default function WebsiteBuilderClient() {
                 </div>
               )}
               <div>
-                <p className={styles.workspaceBrandEyebrow}>{t.editingCompanyWebsite}</p>
+                <p className={styles.workspaceBrandEyebrow}>
+                  {compactLiveChrome ? t.liveCompanyWebsite || t.editingCompanyWebsite : t.editingCompanyWebsite}
+                </p>
                 <h1 className={styles.workspaceBrandTitle}>{companyName}</h1>
               </div>
             </div>
@@ -1755,27 +1873,55 @@ export default function WebsiteBuilderClient() {
           </p>
         </div>
         <div className={styles.actions}>
-          <button
-            type="button"
-            className={styles.btnAiPrimary}
-            disabled={generating || copyEnhancing}
-            onClick={handleLaunchGenerate}
-            data-testid="website-builder-ai-build"
-          >
-            {generating || copyEnhancing
-              ? genProgress || t.generatingFull
-              : siteHasDraft
-                ? t.generateFullRebuild || t.generateFull
-                : t.generateFull}
-          </button>
-          <button
-            type="button"
-            className={styles.btnAiGhost}
-            onClick={handleOpenWorkspaceAgent}
-            data-testid="website-builder-ai-chat"
-          >
-            {t.aiCommandChat || t.launchOpenAi}
-          </button>
+          {builderStep >= 3 && siteHasDraft ? (
+            <button
+              type="button"
+              className={`${styles.btn} ${
+                showAdvancedPanel ? styles.btnSave : styles.btnGhost
+              }`}
+              onClick={toggleEditorSettings}
+              data-testid="website-builder-settings-toggle"
+              aria-expanded={showAdvancedPanel}
+            >
+              {showAdvancedPanel ? t.editorSettingsClose : t.editorSettingsOpen}
+            </button>
+          ) : null}
+          {!compactLiveChrome && customerServicesUrl && published && builderStep >= 3 ? (
+            <a
+              href={customerServicesUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={`${styles.btn} ${styles.btnGhost}`}
+              data-testid="website-view-as-customer"
+            >
+              {t.viewAsCustomer} ↗
+            </a>
+          ) : null}
+          {!compactLiveChrome ? (
+            <>
+              <button
+                type="button"
+                className={styles.btnAiPrimary}
+                disabled={generating || copyEnhancing}
+                onClick={handleLaunchGenerate}
+                data-testid="website-builder-ai-build"
+              >
+                {generating || copyEnhancing
+                  ? genProgress || t.generatingFull
+                  : siteHasDraft
+                    ? t.generateFullRebuild || t.generateFull
+                    : t.generateFull}
+              </button>
+              <button
+                type="button"
+                className={styles.btnAiGhost}
+                onClick={handleOpenWorkspaceAgent}
+                data-testid="website-builder-ai-chat"
+              >
+                {t.aiCommandChat || t.launchOpenAi}
+              </button>
+            </>
+          ) : null}
           {(() => {
             const dirty = hasUnpublishedChanges;
             const liveAndSynced = published && !dirty;
@@ -1844,6 +1990,43 @@ export default function WebsiteBuilderClient() {
               {t.viewLeads}
             </Link>
           ) : null}
+          {compactLiveChrome ? (
+            <details className={styles.builderToolsMenu} data-testid="website-builder-adjust-menu">
+              <summary
+                className={`${styles.btn} ${styles.btnGhost}`}
+                title={t.builderToolsMenuHint || ""}
+              >
+                {t.moreBuilderTools}
+              </summary>
+              <div className={styles.builderToolsPanel}>
+                {customerServicesUrl ? (
+                  <a
+                    href={customerServicesUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    {t.viewAsCustomer} ↗
+                  </a>
+                ) : null}
+                <button
+                  type="button"
+                  disabled={generating || copyEnhancing}
+                  onClick={handleLaunchGenerate}
+                >
+                  {t.generateFullRebuild || t.generateFull}
+                </button>
+                <button type="button" onClick={handleOpenWorkspaceAgent}>
+                  {t.aiCommandChat || t.launchOpenAi}
+                </button>
+                <button type="button" onClick={() => handleWorkflowStep(5)}>
+                  {t.builderMenuSeo || t.stepPublishSub}
+                </button>
+                <button type="button" onClick={() => handleWorkflowStep(1)}>
+                  {t.backToLaunch}
+                </button>
+              </div>
+            </details>
+          ) : null}
           {builderStep === 5 ? (
             <button
               type="button"
@@ -1867,38 +2050,23 @@ export default function WebsiteBuilderClient() {
         </div>
       </div>
 
-      <BuilderWorkflowStepper activeStep={builderStep} onStepClick={handleWorkflowStep} />
+      {!compactLiveChrome ? (
+        <BuilderWorkflowStepper
+          activeStep={builderStep}
+          onStepClick={handleWorkflowStep}
+          labels={workflowStepLabels}
+        />
+      ) : null}
 
-      <div className={styles.aiCommandBar} data-testid="website-builder-ai-bar">
-        <div className={styles.aiCommandBarCopy}>
-          <p className={styles.aiCommandBarTitle}>{t.aiCommandBarTitle}</p>
-          <p className={styles.aiCommandBarHint}>{t.aiCommandBarHint}</p>
-        </div>
-        <div className={styles.aiCommandBarActions}>
-          <button
-            type="button"
-            className={styles.btnAiPrimary}
-            disabled={generating || copyEnhancing}
-            onClick={handleLaunchGenerate}
-          >
-            {generating || copyEnhancing
-              ? genProgress || t.generatingFull
-              : siteHasDraft
-                ? t.generateFullRebuild || t.generateFull
-                : t.generateFull}
-          </button>
-          <button
-            type="button"
-            className={styles.btnAiGhost}
-            onClick={handleOpenWorkspaceAgent}
-          >
-            {t.aiCommandChat || t.launchOpenAi}
-          </button>
-        </div>
-      </div>
       </div>
 
-      <div className={styles.workspaceVisual}>
+      <div
+        className={`${styles.workspaceVisual} ${
+          !showAdvancedPanel || builderStep === 2
+            ? styles.workspaceVisualPublic
+            : ""
+        }`}
+      >
         <div className={styles.visualStage} aria-label="Website preview">
           {(notice || error || autoSaved || copyEnhancing) && (
             <div className={styles.visualToast}>
@@ -1926,7 +2094,7 @@ export default function WebsiteBuilderClient() {
               {t.publishDirtyHint}
             </div>
           ) : null}
-          {builderStep === 3 ? (
+          {builderStep === 3 && !compactLiveChrome ? (
             <p
               style={{
                 margin: "8px 16px 0",
@@ -1949,7 +2117,7 @@ export default function WebsiteBuilderClient() {
                 completenessScore={completenessScore}
                 hasExistingDraft={siteHasDraft}
                 onGenerate={handleLaunchGenerate}
-                onOpenAssistant={handleOpenWorkspaceAgent}
+                onOpenAssistant={null}
                 onCancel={generating ? handleCancelGeneration : undefined}
               />
             </div>
@@ -1966,7 +2134,7 @@ export default function WebsiteBuilderClient() {
                 slug={slug}
                 locale={siteLocale}
                 onQuoteClick={handleOpenQuoteForm}
-                editable={builderStep === 3}
+                editable={builderStep === 3 && showAdvancedPanel}
                 selectedSection={selectedPreviewSection}
                 onSelectSection={handlePreviewSectionSelect}
                 onGalleryUploadClick={triggerGalleryUpload}
@@ -1974,7 +2142,15 @@ export default function WebsiteBuilderClient() {
                 onServiceChange={handleServiceFieldChange}
                 reviewsEmptyTitle={t.reviewsEmptyTitle}
                 reviewsEmptyBody={t.reviewsEmptyBody}
+                previewCtaHeading={t.previewCtaHeading}
+                previewCtaSub={t.previewCtaSub}
+                previewRequestEyebrow={t.previewRequestEyebrow}
+                previewRequestTitle={t.previewRequestTitle}
+                previewRequestSub={t.previewRequestSub}
+                previewFormPlaceholder={t.previewFormPlaceholder}
                 portfolio={siteMeta.portfolio}
+                visualTheme={siteMeta.visualTheme}
+                heroBackdrop={heroBackdropResolved}
               />
             </div>
           </div>
@@ -1983,7 +2159,7 @@ export default function WebsiteBuilderClient() {
             builderStep={builderStep}
             device={device}
             onDeviceChange={setDevice}
-            onOpenSettings={() => setShowAdvancedPanel(true)}
+            onOpenSettings={toggleEditorSettings}
             onPublish={handlePublishToggle}
             publishing={publishing}
             published={published}
@@ -1994,8 +2170,8 @@ export default function WebsiteBuilderClient() {
           />
         </div>
 
-        {showAdvancedPanel && builderStep !== 4 ? (
-          <aside className={styles.advancedDrawer}>
+        {showAdvancedPanel && builderStep !== 2 ? (
+          <aside className={styles.advancedDrawer} data-testid="website-builder-editor-drawer">
             {builderStep === 1 ? (
               <div className={styles.editorPanelBody}>
                 <WebsiteBuilderSetupPanel
@@ -2006,14 +2182,24 @@ export default function WebsiteBuilderClient() {
                   logoUrl={logoUrl}
                   onContinue={() => handleWorkflowStep(2)}
                   onCompanyProfileChange={(nextProfile) =>
-                    setCompanyProfile(nextProfile)
+                    setCompanyProfile(normalizeWebsiteCompanyProfile(nextProfile))
                   }
                 />
               </div>
             ) : (
               <>
                 <div className={styles.editorPanelHeader}>
-                  <p className={styles.editorPanelTitle}>{t.editLabel}</p>
+                  <div className={styles.editorPanelHeaderRow}>
+                    <p className={styles.editorPanelTitle}>{t.editLabel}</p>
+                    <button
+                      type="button"
+                      className={`${styles.btn} ${styles.btnGhost} ${styles.editorPanelClose}`}
+                      onClick={closeEditorSettings}
+                    >
+                      {t.editorSettingsClose}
+                    </button>
+                  </div>
+                  <p className={styles.editorOwnerHint}>{t.editorOwnerOnlyHint}</p>
                   <div className={styles.editorAiRow}>
                     <button
                       type="button"
@@ -2022,14 +2208,6 @@ export default function WebsiteBuilderClient() {
                       onClick={handleRegenerateWithConfirm}
                     >
                       {t.regenerateCopy}
-                    </button>
-                    <button
-                      type="button"
-                      className={`${styles.btn} ${styles.btnGhost}`}
-                      disabled={generating || saving}
-                      onClick={handleOpenWorkspaceAgent}
-                    >
-                      {t.launchOpenAi}
                     </button>
                   </div>
                   <div className={styles.sectionNav}>
@@ -2188,6 +2366,45 @@ export default function WebsiteBuilderClient() {
                   <option key={opt} value={opt} />
                 ))}
               </datalist>
+            </div>
+            <div className={styles.field}>
+              <label className={styles.label}>{t.sectionHeroBackdrop}</label>
+              <WebsiteBuilderHeroBackdropPicker
+                t={t}
+                locale={siteLocale}
+                visualTheme={siteMeta.visualTheme}
+                value={siteMeta.heroBackdrop}
+                heroPhotos={form.heroPhotos}
+                disabled={saving || generating}
+                onChange={(mode) => {
+                  setSiteMeta((prev) => {
+                    const next = { ...prev, heroBackdrop: mode };
+                    void handleSave({ siteMeta: next }, { silent: true });
+                    return next;
+                  });
+                }}
+              />
+            </div>
+            <div className={styles.field}>
+              <label className={styles.label}>{t.sectionSiteLook}</label>
+              <WebsiteBuilderLookPicker
+                t={t}
+                value={siteMeta.visualTheme}
+                disabled={saving || generating}
+                onChange={(key) => {
+                  const accent = suggestAccentForVisualTheme(key);
+                  setSiteMeta((prev) => {
+                    const next = { ...prev, visualTheme: key };
+                    const savePayload = { siteMeta: next };
+                    if (accent) {
+                      setField("themeColor", accent);
+                      savePayload.themeColor = accent;
+                    }
+                    void handleSave(savePayload, { silent: true });
+                    return next;
+                  });
+                }}
+              />
             </div>
             <div className={styles.field}>
               <label className={styles.label}>{t.sectionTheme}</label>

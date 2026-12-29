@@ -81,8 +81,11 @@ export function getJobFileValidationError(fileType, file) {
     if (fileType === "video") {
       return "Videos must be MP4, WebM, or MOV";
     }
-    if (fileType === "photo" || fileType === "receipt") {
-      return "Photos/receipts must be JPG, PNG, or WebP (PDF also allowed for receipts)";
+    if (fileType === "photo") {
+      return "Photos must be JPG, PNG, or WebP";
+    }
+    if (fileType === "receipt") {
+      return "Receipts must be JPG, PNG, WebP, or PDF";
     }
     return "Documents must be PDF";
   }

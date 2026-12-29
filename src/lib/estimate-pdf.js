@@ -3,6 +3,7 @@ import "server-only";
 import {
   bufferFromPdfDocument,
   createLetterPdfDocument,
+  decodeDataUrlImage,
   formatDateUtc,
   formatMoney,
   renderBrandedPdfHeader,
@@ -10,6 +11,7 @@ import {
 import {
   buildPaymentSchedule,
   displayServiceLineName,
+  estimateServiceLineAmounts,
   formatPdfMetaLines,
   mergeTermsSections,
   parseScopeOfWorkBlocks,
@@ -58,6 +60,32 @@ function renderCompanyContact(doc, branding, pageWidth) {
     doc.text(line, { width: pageWidth, align: "left" });
   }
   doc.moveDown(0.5);
+}
+
+function renderVisualProposal(doc, estimate, pageWidth) {
+  const visual = estimate?.visualProposal;
+  const dataUrl =
+    visual?.resultImageDataUrl || visual?.sourceImageDataUrl || "";
+  const decoded = decodeDataUrlImage(dataUrl);
+  if (!decoded?.buffer) return;
+
+  drawSectionTitle(doc, "Project visualization", pageWidth);
+  const left = doc.page.margins.left;
+  const y = doc.y;
+  doc.image(decoded.buffer, left, y, {
+    fit: [pageWidth, 240],
+    align: "center",
+    valign: "top",
+  });
+  doc.y = y + 248;
+  if (visual?.prompt) {
+    doc
+      .font("Helvetica")
+      .fontSize(9)
+      .fillColor(SLATE_600)
+      .text(String(visual.prompt), { width: pageWidth, lineGap: 2 });
+    doc.moveDown(0.5);
+  }
 }
 
 function renderClientAndProject(doc, estimate, pageWidth) {
@@ -146,9 +174,7 @@ function renderLineItemsTable(doc, estimate, pageWidth) {
     for (const service of services) {
       ensureSpace(doc, 28);
       const rowY = doc.y;
-      const qty = Number(service.qty ?? 1) || 1;
-      const unit = Number(service.unitPrice ?? service.price ?? 0) || 0;
-      const lineTotal = Number(service.price ?? unit * qty) || 0;
+      const { qty, unit, lineTotal } = estimateServiceLineAmounts(service);
       const isDiscount =
         String(service.id || "").toLowerCase() === "discount" || lineTotal < 0;
       const label = displayServiceLineName(service, estimate);
@@ -377,6 +403,7 @@ export async function buildEstimatePdfBuffer({ estimate, branding = {} }) {
 
   renderCompanyContact(doc, branding, pageWidth);
   renderClientAndProject(doc, estimate, pageWidth);
+  renderVisualProposal(doc, estimate, pageWidth);
   renderLineItemsTable(doc, estimate, pageWidth);
   renderTotalsBlock(doc, estimate, pageWidth);
   renderScopeSection(doc, estimate, pageWidth);

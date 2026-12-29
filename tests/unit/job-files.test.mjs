@@ -60,6 +60,26 @@ describe("job-files media capacity", () => {
     assert.equal(isJobTimelineMediaType("video"), true);
     assert.equal(isJobTimelineMediaType("document"), false);
   });
+
+  it("rejects PDF as photo and clarifies photo vs receipt MIME errors", () => {
+    const photoPdf = getJobFileValidationError("photo", {
+      size: 1024,
+      type: "application/pdf",
+    });
+    assert.match(photoPdf, /Photos must be JPG, PNG, or WebP/i);
+
+    const receiptPdf = getJobFileValidationError("receipt", {
+      size: 1024,
+      type: "application/pdf",
+    });
+    assert.equal(receiptPdf, "");
+
+    const receiptDocx = getJobFileValidationError("receipt", {
+      size: 1024,
+      type: "application/msword",
+    });
+    assert.match(receiptDocx, /Receipts must be JPG, PNG, WebP, or PDF/i);
+  });
 });
 
 describe("job progress tokens", () => {

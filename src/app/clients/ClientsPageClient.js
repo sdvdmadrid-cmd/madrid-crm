@@ -29,6 +29,11 @@ const ClientCsvImportWizard = dynamic(
   { ssr: false, loading: () => null },
 );
 
+const JobberIntegrationPanel = dynamic(
+  () => import("@/components/clients/JobberIntegrationPanel"),
+  { ssr: false, loading: () => null },
+);
+
 export default function ClientsPageClient({ initialList = null }) {
   const searchParams = useSearchParams();
   const { t } = useTranslation();
@@ -390,6 +395,7 @@ export default function ClientsPageClient({ initialList = null }) {
         onClose={() => setImportOpen(false)}
         onComplete={fetchClients}
       />
+      <JobberIntegrationPanel onSyncComplete={() => fetchClients()} />
       {error ? <div className={ws.noticeErrorBlock}>{error}</div> : null}
 
       <section className={pageStyles.listSection}>

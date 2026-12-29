@@ -1,12 +1,6 @@
-function toTenantId(value) {
-  return String(value || "default").trim() || "default";
-}
-
-/** Role from Supabase auth user row (app_metadata preferred). */
+/** Role from server-controlled app_metadata. user_metadata.role is client-writable. */
 export function parseAccountRole(user) {
-  return String(
-    user?.app_metadata?.role || user?.user_metadata?.role || "viewer",
-  ).toLowerCase();
+  return String(user?.app_metadata?.role || "viewer").toLowerCase();
 }
 
 /** Tenant accounts visible in owner command center (everyone except platform operators). */
@@ -25,12 +19,9 @@ export function tenantDbIdFromUser(user) {
 }
 
 export function tenantSlugFromUser(user) {
-  return toTenantId(
-    user?.app_metadata?.tenant_id ||
-      user?.app_metadata?.tenantId ||
-      user?.user_metadata?.tenant_id ||
-      user?.user_metadata?.tenantId,
-  );
+  return String(
+    user?.app_metadata?.tenant_id || user?.app_metadata?.tenantId || "",
+  ).trim();
 }
 
 export function computeTenantAccountStatus(user) {
