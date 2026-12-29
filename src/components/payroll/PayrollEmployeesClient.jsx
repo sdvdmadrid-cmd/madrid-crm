@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import PayrollNav from "@/components/payroll/PayrollNav";
 import PayrollEmployeeForm from "@/components/payroll/PayrollEmployeeForm";
@@ -78,6 +79,56 @@ function buildSavePayload(form) {
   }
 
   return body;
+}
+
+function WorkerCredentialsModal({ open, credentials, employeeName, onDismiss, t }) {
+  if (!open || !credentials?.initialPassword) return null;
+
+  const dialog = (
+    <div
+      className={styles.modalOverlay}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="payroll-worker-login-title"
+      data-testid="payroll-worker-credentials-modal"
+    >
+      <div className={styles.modalPanel}>
+        <h2 id="payroll-worker-login-title" className={styles.modalTitle}>
+          {t("payroll.employees.workerLoginTitle")}
+        </h2>
+        <p className={styles.modalMessage}>
+          {t("payroll.employees.workerLoginIntro", { name: employeeName })}
+        </p>
+        <p className={styles.muted}>{t("payroll.employees.workerLoginCopyHint")}</p>
+        <div className={styles.grid2} style={{ marginTop: "1rem" }}>
+          <div>
+            <div className={styles.statLabel}>{t("payroll.employees.workerLoginEmail")}</div>
+            <code data-testid="payroll-worker-login-email">{credentials.email}</code>
+          </div>
+          <div>
+            <div className={styles.statLabel}>{t("payroll.employees.workerLoginPassword")}</div>
+            <code data-testid="payroll-worker-login-password">{credentials.initialPassword}</code>
+          </div>
+        </div>
+        <div className={styles.modalActions}>
+          <button
+            type="button"
+            className={styles.modalBtnConfirm}
+            onClick={onDismiss}
+            data-testid="payroll-worker-login-dismiss"
+          >
+            {t("payroll.employees.workerLoginDismiss")}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+
+  if (typeof document !== "undefined") {
+    return createPortal(dialog, document.body);
+  }
+
+  return dialog;
 }
 
 function DeleteEmployeeModal({
@@ -181,6 +232,9 @@ export default function PayrollEmployeesClient() {
   const [duplicateGroups, setDuplicateGroups] = useState([]);
   const [duplicatesLoading, setDuplicatesLoading] = useState(false);
   const [cleanupBusy, setCleanupBusy] = useState(false);
+  const [workerCredentials, setWorkerCredentials] = useState(null);
+  const [workerCredentialsName, setWorkerCredentialsName] = useState("");
+  const [formInstanceKey, setFormInstanceKey] = useState(0);
 
   const resetCreateIdempotencyKey = useCallback(() => {
     const nextKey = createIdempotencyKey();
@@ -189,6 +243,18 @@ export default function PayrollEmployeesClient() {
       sessionStorage.setItem(IDEMPOTENCY_STORAGE_KEY, nextKey);
     }
   }, []);
+
+  const resetCreateForm = useCallback(() => {
+    setForm({
+      ...initialEmployee,
+      addressState: payrollSettings.defaultWorkState || initialEmployee.addressState,
+      workState: payrollSettings.defaultWorkState || initialEmployee.workState,
+    });
+    setSelectedId("");
+    setHistory([]);
+    setFormInstanceKey((value) => value + 1);
+    resetCreateIdempotencyKey();
+  }, [payrollSettings.defaultWorkState, resetCreateIdempotencyKey]);
 
   useEffect(() => {
     if (selectedId) return;
@@ -265,11 +331,16 @@ export default function PayrollEmployeesClient() {
       return;
     }
 
+    const isCreate = !selectedId;
+    if (isCreate && !String(form.email || "").trim()) {
+      setError(t("payroll.employees.errors.emailRequired"));
+      return;
+    }
+
     saveInFlightRef.current = true;
     setSaving(true);
     try {
       const body = buildSavePayload(form);
-      const isCreate = !selectedId;
       const headers = { "Content-Type": "application/json" };
       if (isCreate && idempotencyKeyRef.current) {
         headers["Idempotency-Key"] = idempotencyKeyRef.current;
@@ -290,16 +361,28 @@ export default function PayrollEmployeesClient() {
         return;
       }
 
+      const savedName =
+        `${form.firstName} ${form.lastName}`.trim() || payload.data?.fullName || "";
+      const credentials = payload.workerCredentials;
+
       setNotice(t("payroll.employees.saved"));
       if (isCreate) {
+        if (credentials?.initialPassword) {
+          setWorkerCredentialsName(savedName);
+          setWorkerCredentials({
+            email: credentials.email || payload.data?.email || form.email,
+            initialPassword: credentials.initialPassword,
+            linkedExistingAuth: credentials.linkedExistingAuth === true,
+          });
+        }
         if (typeof window !== "undefined") {
           sessionStorage.removeItem(IDEMPOTENCY_STORAGE_KEY);
         }
-        resetCreateIdempotencyKey();
+        resetCreateForm();
+      } else {
+        setSelectedId("");
+        setHistory([]);
       }
-      setForm(initialEmployee);
-      setSelectedId("");
-      setHistory([]);
       await loadEmployees();
     } finally {
       saveInFlightRef.current = false;
@@ -342,10 +425,7 @@ export default function PayrollEmployeesClient() {
   };
 
   const clearForm = () => {
-    setSelectedId("");
-    setForm(initialEmployee);
-    setHistory([]);
-    resetCreateIdempotencyKey();
+    resetCreateForm();
   };
 
   const employeeDisplayName = (employee) =>
@@ -499,6 +579,7 @@ export default function PayrollEmployeesClient() {
       <PayrollNav />
 
       <PayrollEmployeeForm
+        key={formInstanceKey}
         form={form}
         setForm={setForm}
         selectedId={selectedId}
@@ -719,6 +800,14 @@ export default function PayrollEmployeesClient() {
           </div>
         </section>
       ) : null}
+
+      <WorkerCredentialsModal
+        open={Boolean(workerCredentials)}
+        credentials={workerCredentials}
+        employeeName={workerCredentialsName}
+        onDismiss={() => setWorkerCredentials(null)}
+        t={t}
+      />
 
       <DeleteEmployeeModal
         open={deleteModal.open}

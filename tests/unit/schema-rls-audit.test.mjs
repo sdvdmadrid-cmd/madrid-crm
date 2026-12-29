@@ -63,5 +63,6 @@ test("evaluateRlsAuditRows flags anon policies without approval", () => {
 test("loadRlsExceptions reads repo allowlist", () => {
   const ex = loadRlsExceptions(process.cwd());
   assert.ok(ex.serviceRoleOnly.has("estimate_revisions"));
-  assert.ok(ex.publicAccessApproved.has("contractor_websites"));
+  assert.equal(ex.publicAccessApproved.has("contractor_websites"), false);
+  assert.ok(ex.publicAccessApproved.has("contractor_website_leads"));
 });

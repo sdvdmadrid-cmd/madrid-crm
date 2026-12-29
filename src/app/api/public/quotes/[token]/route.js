@@ -16,20 +16,32 @@ function isValidQuoteToken(value) {
   return token.length >= 24 && /^[a-zA-Z0-9_-]+$/.test(token);
 }
 
+function lineTotal(item) {
+  const explicitTotal = Number(item?.total);
+  if (Number.isFinite(explicitTotal)) return explicitTotal;
+  const qty = Number(item?.qty || item?.quantity || 0);
+  const unitPrice = Number(item?.unitPrice || item?.price || 0);
+  if (Number.isFinite(qty) && Number.isFinite(unitPrice)) return qty * unitPrice;
+  return 0;
+}
+
 function computeQuoteTotal(lineItems) {
   if (!Array.isArray(lineItems)) return 0;
   return lineItems.reduce((sum, item) => {
-    const qty = Number(item?.qty || 0);
-    const unitPrice = Number(item?.unitPrice || 0);
-    const explicitTotal = Number(item?.total);
-    if (Number.isFinite(explicitTotal)) {
-      return sum + explicitTotal;
-    }
-    if (Number.isFinite(qty) && Number.isFinite(unitPrice)) {
-      return sum + qty * unitPrice;
-    }
-    return sum;
+    if (item?.clientDecision === "declined") return sum;
+    return sum + lineTotal(item);
   }, 0);
+}
+
+function publicLineItems(lineItems) {
+  if (!Array.isArray(lineItems)) return [];
+  return lineItems.map((item, index) => ({
+    index,
+    name: String(item?.name || item?.description || "Service").slice(0, 300),
+    qty: Number(item?.qty || item?.quantity || 0) || 0,
+    total: lineTotal(item),
+    decision: item?.clientDecision === "declined" ? "declined" : "accepted",
+  }));
 }
 
 export async function GET(_request, { params }) {
@@ -103,6 +115,7 @@ export async function GET(_request, { params }) {
         service: "",
         status: quoteStatus === "signed" ? "Active" : quoteRow.status || "Pending",
         price: quoteTotal,
+        line_items: publicLineItems(lineItems),
         due_date: "",
         scope_details: quoteRow.scope_of_work || "",
         tax_state: quoteRow.state || "TX",
@@ -198,6 +211,7 @@ export async function GET(_request, { params }) {
             service: job.service || "",
             status: job.status || "Pending",
             price: job.price || "",
+            lineItems: publicLineItems(job.line_items),
             dueDate: job.due_date || "",
             scopeDetails: job.scope_details || "",
             taxState: job.tax_state || "TX",

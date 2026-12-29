@@ -1,16 +1,13 @@
 import { verifySessionToken } from "@/lib/auth";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { cookies } from "next/headers";
+import { readCookieStoreSession } from "@/lib/session-cookie";
 
-const SESSION_COOKIE_NAME =
-  process.env.NODE_ENV === "production"
-    ? "__Host-madrid_session"
-    : "madrid_session";
 
 export async function GET(request) {
   try {
     const cookieStore = await cookies();
-    const sessionToken = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+    const sessionToken = readCookieStoreSession(cookieStore);
 
     if (!sessionToken) {
       return Response.json(
@@ -65,7 +62,7 @@ export async function GET(request) {
 export async function POST(request) {
   try {
     const cookieStore = await cookies();
-    const sessionToken = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+    const sessionToken = readCookieStoreSession(cookieStore);
 
     if (!sessionToken) {
       return Response.json(

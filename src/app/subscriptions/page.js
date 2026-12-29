@@ -298,9 +298,8 @@ function SubscriptionsPageInner() {
         {isComplimentary && (
           <div className={styles.card} style={{ marginBottom: "1rem" }}>
             <p>
-              <strong>Cuenta del propietario de la plataforma.</strong> Madrid
-              Landscaping tiene acceso completo y gratuito de por vida. No
-              necesitas activar ni pagar la suscripción SaaS de FieldBase.
+              <strong>Complimentary FieldBase access.</strong> This company has
+              full access without a paid subscription.
             </p>
           </div>
         )}

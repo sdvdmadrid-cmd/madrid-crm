@@ -18,6 +18,7 @@ import {
   unauthenticatedResponse,
 } from "@/lib/tenant";
 import { getListPaginationParams, scopeByTenant } from "@/lib/tenant-scope";
+import { cookieHeaderHasSession } from "@/lib/session-cookie";
 
 const TABLE = "clients";
 
@@ -29,8 +30,7 @@ function hasAuthCredentials(request) {
 
   const cookieHeader = String(request.headers.get("cookie") || "");
   return (
-    cookieHeader.includes("__Host-madrid_session=") ||
-    cookieHeader.includes("madrid_session=")
+    cookieHeaderHasSession(cookieHeader)
   );
 }
 

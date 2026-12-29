@@ -6,7 +6,7 @@ import { computeInvoicePaymentState } from "../../src/lib/invoice-payments.js";
 
 loadEnvLocal(process.cwd());
 
-const MADRID_TENANT = "d38fec7b-adac-4b7f-a46d-2ccadab6e452";
+const TENANT_ID = String(process.env.FIELD_BASE_INVOICE_TENANT_ID || "").trim();
 
 function getSupabase() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -17,46 +17,43 @@ function getSupabase() {
   });
 }
 
-test("Madrid tenant has clients and company profile in production DB", async (t) => {
+test("configured company has clients and a company profile", async (t) => {
   const supabase = getSupabase();
-  if (!supabase) {
-    t.skip("Supabase env not configured");
+  if (!supabase || !TENANT_ID) {
+    t.skip("Set FIELD_BASE_INVOICE_TENANT_ID to run this check");
     return;
   }
 
   const { count } = await supabase
     .from("clients")
     .select("id", { count: "exact", head: true })
-    .eq("tenant_id", MADRID_TENANT);
+    .eq("tenant_id", TENANT_ID);
 
   assert.ok((count || 0) >= 50, `expected ~61 clients, got ${count}`);
 
   const { data: company } = await supabase
     .from("company_profiles")
     .select("company_name")
-    .eq("tenant_id", MADRID_TENANT)
+    .eq("tenant_id", TENANT_ID)
     .maybeSingle();
 
-  assert.match(
-    String(company?.company_name || "").toLowerCase(),
-    /madrid/,
-  );
+  assert.ok(String(company?.company_name || "").trim());
 });
 
-test("Madrid invoice rows compute unpaid balance correctly", async (t) => {
+test("invoice rows compute a balance for the configured company", async (t) => {
   const supabase = getSupabase();
-  if (!supabase) {
-    t.skip("Supabase env not configured");
+  if (!supabase || !TENANT_ID) {
+    t.skip("Set FIELD_BASE_INVOICE_TENANT_ID to run this check");
     return;
   }
 
   const { data: rows } = await supabase
     .from("invoices")
     .select("amount, balance_due, status, total_cents")
-    .eq("tenant_id", MADRID_TENANT)
+    .eq("tenant_id", TENANT_ID)
     .limit(5);
 
-  assert.ok(rows?.length, "expected at least one Madrid invoice");
+  assert.ok(rows?.length, "expected at least one invoice");
 
   for (const row of rows) {
     const state = computeInvoicePaymentState({

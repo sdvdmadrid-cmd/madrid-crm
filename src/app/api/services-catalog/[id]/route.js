@@ -1,5 +1,6 @@
 import { sanitizePayloadDeep } from "@/lib/input-sanitizer";
 import { supabaseAdmin } from "@/lib/supabase-admin";
+import { cookieHeaderHasSession } from "@/lib/session-cookie";
 import {
   canDelete,
   canWrite,
@@ -18,8 +19,7 @@ function hasAuthCredentials(request) {
   if (authHeader.toLowerCase().startsWith("bearer ")) return true;
   const cookieHeader = String(request.headers.get("cookie") || "");
   return (
-    cookieHeader.includes("__Host-madrid_session=") ||
-    cookieHeader.includes("madrid_session=")
+    cookieHeaderHasSession(cookieHeader)
   );
 }
 

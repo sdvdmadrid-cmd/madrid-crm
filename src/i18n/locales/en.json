@@ -499,6 +499,7 @@
     "revenueOverview": "Revenue overview",
     "clients": "Clients",
     "estimates": "Estimates",
+    "cad": "CAD 2D",
     "contracts": "Contracts",
     "jobs": "Jobs",
     "invoices": "Invoices",
@@ -640,8 +641,15 @@
       "hasPayrollHistory": "Has payroll history",
       "rosterCount": "{{count}} employees on roster",
       "formIntro": "Enter the basics first. You can skip tax and direct-deposit details until you're ready to run payroll.",
+      "workerLoginTitle": "Employee punch login",
+      "workerLoginIntro": "Share this email and temporary password with {{name}} so they can clock in and out. This password is shown only once.",
+      "workerLoginEmail": "Login email",
+      "workerLoginPassword": "Temporary password",
+      "workerLoginDismiss": "I've saved the password",
+      "workerLoginCopyHint": "Copy and send it securely — you won't be able to view it again here.",
       "errors": {
         "nameRequired": "First and last name are required.",
+        "emailRequired": "Email is required so FieldBase can create punch login for this employee.",
         "deleteFailed": "Unable to delete employee."
       },
       "sections": {
@@ -652,7 +660,7 @@
         "advanced": "Advanced payroll settings"
       },
       "hints": {
-        "email": "Used for pay stubs and tax documents.",
+        "email": "Required — used for punch login, pay stubs, and tax documents.",
         "phone": "Optional — helpful for scheduling and emergencies.",
         "dateOfBirth": "Required for some tax forms and age verification.",
         "socialSecurityNumber": "Encrypted and stored securely. Needed for W-2 and tax filing.",
@@ -688,6 +696,18 @@
         "perWeekly": "Est. weekly pay period",
         "perSemimonthly": "Est. semi-monthly pay",
         "perMonthly": "Est. monthly pay"
+      },
+      "withholdingPreview": {
+        "title": "Estimated withholding (this pay period)",
+        "note": "Server-side estimate for {{hours}} regular hours on a {{schedule}} schedule. Not a filed payroll calculation.",
+        "loading": "Calculating withholding…",
+        "error": "Unable to estimate withholding right now.",
+        "grossPeriod": "Gross this period",
+        "federal": "Federal income tax",
+        "socialSecurity": "Social Security",
+        "medicare": "Medicare",
+        "state": "State income tax",
+        "net": "Est. net pay"
       }
     },
     "runs": {
@@ -742,7 +762,8 @@
       "pto": "PTO",
       "sick": "Sick",
       "gpsEnabled": "GPS location captured on clock-in",
-      "gpsDenied": "Location unavailable — clock-in saved without GPS"
+      "gpsDenied": "Location unavailable — clock-in saved without GPS",
+      "totalHours": "Hours this week"
     },
     "calendar": {
       "title": "Payroll calendar",
@@ -776,7 +797,7 @@
         "autoSplitOvertime": "When enabled, hours above your standard weekly threshold are moved to overtime on import and calculate. Turn off to keep all hours as regular unless marked overtime in time tracking."
       },
       "placeholders": {
-        "employerLegalName": "Madrid Landscaping LLC"
+        "employerLegalName": "Your Company LLC"
       },
       "schedules": {
         "weekly": "Every week",
@@ -1348,6 +1369,38 @@
     },
     "messages": {
       "confirmDelete": "Delete this client?"
+    },
+    "jobber": {
+      "title": "Import from Jobber",
+      "description": "Connect your Jobber account once — FieldBase imports clients, jobs, quotes, invoices, and related records automatically.",
+      "loading": "Checking Jobber connection…",
+      "connect": "Connect Jobber",
+      "syncNow": "Import / sync now",
+      "syncing": "Importing from Jobber…",
+      "resume": "Resume import",
+      "disconnect": "Disconnect",
+      "confirmDisconnect": "Disconnect Jobber? Your FieldBase data stays; only the Jobber link is removed.",
+      "connectedAs": "Connected as {{name}}",
+      "account": "Jobber account",
+      "lastSync": "Last import {{date}}",
+      "notConfigured": "Jobber OAuth is not configured on this server. Ask your admin to set JOBBER_CLIENT_ID and JOBBER_CLIENT_SECRET.",
+      "mockMode": "isolated mock mode",
+      "connectedToast": "Jobber connected. Starting import…",
+      "denied": "Jobber connection was cancelled.",
+      "disconnected": "Jobber disconnected.",
+      "importStarted": "Import started. This can take a few minutes for large accounts.",
+      "syncComplete": "Import finished: {{clients}} clients, {{jobs}} jobs, {{quotes}} quotes, {{invoices}} invoices ({{properties}} properties, {{notes}} notes, {{visits}} visits, {{requests}} requests, {{products}} services). Errors: {{errors}}.",
+      "stage": "Importing {{stage}}…",
+      "progressCounts": "{{clients}} clients · {{jobs}} jobs · {{quotes}} quotes · {{invoices}} invoices",
+      "errors": {
+        "status": "Unable to load Jobber status",
+        "statusFallback": "Could not check Jobber connection",
+        "sync": "Unable to import from Jobber",
+        "syncFallback": "Jobber import failed",
+        "disconnect": "Unable to disconnect Jobber",
+        "disconnectFallback": "Disconnect failed",
+        "connectFallback": "Jobber connection failed"
+      }
     },
     "details": {
       "title": "Client profile",

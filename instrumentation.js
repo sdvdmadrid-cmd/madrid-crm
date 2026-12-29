@@ -6,5 +6,7 @@ export async function register() {
   if (process.env.NEXT_RUNTIME === "nodejs") {
     const { runStartupValidation } = await import("./src/lib/startup-config.js");
     runStartupValidation();
+    const { ensureOllamaReady } = await import("./src/lib/ollama-supervisor.js");
+    void ensureOllamaReady().catch(() => {});
   }
 }

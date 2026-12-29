@@ -9,6 +9,7 @@ import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
 import { loadEnvLocal } from "../load-env-local.mjs";
+import { fieldbaseDbHost } from "../fieldbase-project.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const root = resolve(__dirname, "../..");
@@ -58,7 +59,7 @@ function buildConfig() {
   const password = process.env.SUPABASE_DB_PASSWORD;
   if (!password) throw new Error("SUPABASE_DB_PASSWORD missing");
   return {
-    host: "db.fhcbnupmdpphzdafmmgd.supabase.co",
+    host: fieldbaseDbHost(),
     port: 5432,
     database: "postgres",
     user: "postgres",

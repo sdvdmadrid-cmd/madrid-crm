@@ -16,10 +16,10 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
 import { loadEnvLocal } from "../load-env-local.mjs";
+import { fieldbaseProjectRef } from "../fieldbase-project.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const root = resolve(__dirname, "../..");
-const PROJECT_REF = "fhcbnupmdpphzdafmmgd";
 const REAL_TENANT_MARKERS = [
   "d38fec7b-adac-4b7f-a46d-2ccadab6e452",
   "ebb368d8-248d-4986-8fdd-56a4da7a33d8",
@@ -32,7 +32,7 @@ function buildConnectionConfig() {
     throw new Error("SUPABASE_DB_PASSWORD missing from .env.local");
   }
   return {
-    host: `db.${PROJECT_REF}.supabase.co`,
+    host: `db.${fieldbaseProjectRef()}.supabase.co`,
     port: 5432,
     database: "postgres",
     user: "postgres",
@@ -72,7 +72,7 @@ async function createBackup(outPath) {
   const tables = await listPublicTables(client);
   const meta = {
     generated_at: new Date().toISOString(),
-    project_ref: PROJECT_REF,
+    project_ref: fieldbaseProjectRef(),
     schema: "public",
     tables: {},
   };
@@ -85,7 +85,7 @@ async function createBackup(outPath) {
 
   await write("-- FieldBase pre-Stage1 logical backup (public schema data)");
   await write(`-- Generated: ${meta.generated_at}`);
-  await write(`-- Project: ${PROJECT_REF}`);
+  await write(`-- Project: ${fieldbaseProjectRef()}`);
   await write("BEGIN;");
   await write("SET session_replication_role = replica;");
 

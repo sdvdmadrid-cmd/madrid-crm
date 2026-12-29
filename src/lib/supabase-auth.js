@@ -2,7 +2,10 @@ import "server-only";
 
 import { createClient } from "@supabase/supabase-js";
 import { normalizeAppRole } from "@/lib/access-control";
-import { isPlatformOperatorEmail } from "@/lib/platform-operator";
+import {
+  isPlatformOperatorEmail,
+  isPlatformOperatorListConfigured,
+} from "@/lib/platform-operator";
 import { getSessionFromRequest } from "@/lib/auth";
 import { applyComplimentarySessionFields, isComplimentaryTenant } from "@/lib/complimentary-access";
 import { resolveSubscriptionAccess } from "@/lib/subscription-access-core";
@@ -93,7 +96,9 @@ export async function reconcileUserRoleOnLogin(user) {
 
   const email = String(user.email).trim().toLowerCase();
   const currentRole = String(user.app_metadata?.role || "").toLowerCase();
-  const shouldBeSuperAdmin = isPlatformOperatorEmail(email);
+  const operatorListConfigured = isPlatformOperatorListConfigured();
+  const shouldBeSuperAdmin =
+    operatorListConfigured && isPlatformOperatorEmail(email);
 
   if (shouldBeSuperAdmin && currentRole !== "super_admin") {
     try {
@@ -121,7 +126,11 @@ export async function reconcileUserRoleOnLogin(user) {
     }
   }
 
-  if (!shouldBeSuperAdmin && currentRole === "super_admin") {
+  if (
+    operatorListConfigured &&
+    !shouldBeSuperAdmin &&
+    currentRole === "super_admin"
+  ) {
     const fallbackRole =
       String(user.user_metadata?.role || "").toLowerCase() === "owner"
         ? "owner"

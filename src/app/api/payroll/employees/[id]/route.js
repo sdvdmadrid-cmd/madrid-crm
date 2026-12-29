@@ -19,6 +19,7 @@ import { scopeByTenant } from "@/lib/tenant-scope";
 import {
   canDelete,
   canManageSensitive,
+  canRead,
   canWrite,
   forbiddenResponse,
   getAuthenticatedTenantContext,
@@ -39,6 +40,7 @@ export async function GET(request, { params }) {
     if (subscriptionBlocked) return subscriptionBlocked;
     const { authenticated, tenantDbId, role  } = context;
         if (!authenticated) return unauthenticatedResponse();
+    if (!canRead(role)) return forbiddenResponse();
 
     const { id } = await params;
     const url = new URL(request.url);
@@ -91,7 +93,7 @@ export async function PATCH(request, { params }) {
 
     const { id } = await params;
     const body = await request.json();
-    const row = buildEmployeeInsertRow(body, tenantDbId, userId);
+    const row = buildEmployeeInsertRow(body, tenantDbId, { createdByUserId: userId });
     delete row.created_by;
     delete row.tenant_id;
     delete row.user_id;

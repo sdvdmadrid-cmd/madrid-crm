@@ -1,5 +1,6 @@
 import "server-only";
 import crypto from "node:crypto";
+import { cookieHeaderHasSession } from "@/lib/session-cookie";
 
 function toBuffer(value) {
   return Buffer.from(String(value || ""));
@@ -17,8 +18,7 @@ export function timingSafeEqualString(left, right) {
 function hasSessionCookie(request) {
   const cookieHeader = String(request.headers.get("cookie") || "");
   return (
-    cookieHeader.includes("__Host-madrid_session=") ||
-    cookieHeader.includes("madrid_session=")
+    cookieHeaderHasSession(cookieHeader)
   );
 }
 

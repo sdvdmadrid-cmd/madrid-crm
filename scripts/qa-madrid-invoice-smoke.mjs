@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 /**
- * Pre-promo smoke check for Madrid Landscaping invoice workflow (read-only DB + env).
- * Usage: npm run qa:madrid-invoices
+ * Read-only invoice check for one FieldBase company.
+ * Usage: FIELD_BASE_INVOICE_TENANT_ID=<tenant uuid> node scripts/qa-madrid-invoice-smoke.mjs
  */
 import { createClient } from "@supabase/supabase-js";
 import { loadEnvLocal } from "./load-env-local.mjs";
 import { computeInvoicePaymentState } from "../src/lib/invoice-payments.js";
 
-const MADRID_TENANT = "d38fec7b-adac-4b7f-a46d-2ccadab6e452";
+const TENANT_ID = String(process.env.FIELD_BASE_INVOICE_TENANT_ID || "").trim();
 
 const loaded = loadEnvLocal(process.cwd());
 if (!loaded.ok) {
@@ -40,7 +40,11 @@ function warn(label, detail = "") {
 }
 
 async function main() {
-  console.log("[qa:madrid-invoices] Madrid Landscaping invoice readiness\n");
+  if (!TENANT_ID) {
+    console.error("Set FIELD_BASE_INVOICE_TENANT_ID to the FieldBase company you want to check.");
+    process.exit(1);
+  }
+  console.log("[qa:invoices] FieldBase invoice readiness\n");
 
   const stripeKey = String(process.env.STRIPE_SECRET_KEY || "");
   if (stripeKey.startsWith("sk_live")) {
@@ -68,7 +72,7 @@ async function main() {
     .select(
       "tenant_id, company_name, public_display_name, stripe_connect_account_id, stripe_connect_charges_enabled",
     )
-    .eq("tenant_id", MADRID_TENANT)
+    .eq("tenant_id", TENANT_ID)
     .maybeSingle();
 
   if (companyErr || !company) {
@@ -80,7 +84,7 @@ async function main() {
   const { count: clientCount } = await supabase
     .from("clients")
     .select("id", { count: "exact", head: true })
-    .eq("tenant_id", MADRID_TENANT);
+    .eq("tenant_id", TENANT_ID);
 
   if ((clientCount || 0) >= 1) {
     pass("Clients for tenant", String(clientCount));
@@ -91,7 +95,7 @@ async function main() {
   const { data: sub } = await supabase
     .from("contractor_subscriptions")
     .select("status, trial_ends_at, stripe_customer_id")
-    .eq("tenant_id", MADRID_TENANT)
+    .eq("tenant_id", TENANT_ID)
     .maybeSingle();
 
   if (sub && ["trialing", "active"].includes(sub.status)) {
@@ -121,7 +125,7 @@ async function main() {
   const { data: clients } = await supabase
     .from("clients")
     .select("id, name, email")
-    .eq("tenant_id", MADRID_TENANT)
+    .eq("tenant_id", TENANT_ID)
     .not("email", "is", null)
     .limit(3);
 
@@ -135,7 +139,7 @@ async function main() {
   const { data: recentInvoices } = await supabase
     .from("invoices")
     .select("id, invoice_number, client_name, amount, status, balance_due, total_cents")
-    .eq("tenant_id", MADRID_TENANT)
+    .eq("tenant_id", TENANT_ID)
     .order("created_at", { ascending: false })
     .limit(5);
 
@@ -159,12 +163,12 @@ async function main() {
   const { count: crossTenant } = await supabase
     .from("clients")
     .select("id", { count: "exact", head: true })
-    .neq("tenant_id", MADRID_TENANT);
+    .neq("tenant_id", TENANT_ID);
 
-  pass("Tenant isolation", `${clientCount} Madrid / ${crossTenant || 0} other tenants' clients`);
+  pass("Tenant isolation", `${clientCount} this company / ${crossTenant || 0} other companies' clients`);
 
-  console.log("\n[qa:madrid-invoices] Manual UI checklist (fieldbaseapp.net):");
-  console.log("  1. Login as Madrid → Invoices → New invoice → pick client (autocomplete)");
+  console.log("\n[qa:invoices] Manual UI checklist (fieldbaseapp.net):");
+  console.log("  1. Login as that company → Invoices → New invoice → pick client (autocomplete)");
   console.log("  2. Save → Send by email (use your email first)");
   console.log("  3. Register payment (cash/Zelle) on same invoice");
   console.log("  4. Optional: Settings → Payments → Connect Stripe → resend for card link");

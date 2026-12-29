@@ -1,19 +1,15 @@
 import { normalizeAppRole } from "@/lib/access-control";
-import { isPlatformOperatorEmail } from "@/lib/platform-operator";
-import { buildSessionCookie, createSessionToken } from "@/lib/auth";
 import { getSessionFromRequest } from "@/lib/auth";
 import { upsertCompanyProfileForTenant } from "@/lib/company-profile-store";
 import { logEmailAttempt, sendEmail } from "@/lib/email";
 import { countProfilesInTenant, upsertProfile } from "@/lib/profiles";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import {
-  buildAppSessionFromSupabaseUser,
   findAuthUserByEmail,
   generateSignupVerificationLink,
   generateUniqueTenantId,
   getRequestOrigin,
 } from "@/lib/supabase-auth";
-import { trialEndFromNow } from "@/lib/trial-config";
 
 const ALLOWED_ROLES = new Set(["admin", "owner", "worker", "contractor", "viewer"]);
 
@@ -34,6 +30,15 @@ function sanitizeBusinessType(value) {
     .trim()
     .replace(/\s+/g, " ")
     .slice(0, 80);
+}
+
+function escapeHtml(value) {
+  return String(value || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 
 function sanitizeTenantSlug(value) {
@@ -161,7 +166,7 @@ export async function POST(request) {
             const emailResult = await sendEmail({
               to: email,
               subject: "Verify your FieldBase account",
-              html: `<p>Hi there,</p><p>Click the link below to verify your email:</p><p><a href="${verifyUrl}">${verifyUrl}</a></p><p>This link expires in 24 hours.</p>`,
+              html: `<p>Hi there,</p><p>Click the link below to verify your email:</p><p><a href="${escapeHtml(verifyUrl)}">${escapeHtml(verifyUrl)}</a></p><p>This link expires in 24 hours.</p>`,
               text: `Hi there,\n\nVerify your account:\n${verifyUrl}\n\nThis link expires in 24 hours.`,
               metadata: { tenantId: existingUser.id },
             });
@@ -288,16 +293,12 @@ export async function POST(request) {
       : 0;
     const finalRole =
       isSelfSignup || usersInTenant === 0 ? "owner" : normalizeAppRole(role);
-    const isSuperAdmin = isPlatformOperatorEmail(email);
-    const assignedRole = isSuperAdmin
-      ? "super_admin"
-      : normalizeAppRole(finalRole);
-    const now = new Date();
-    const trialEnd = trialEndFromNow(now);
+    const normalizedRole = normalizeAppRole(finalRole);
+    const assignedRole = normalizedRole === "super_admin" ? "owner" : normalizedRole;
     const authPayload = {
       email,
       password,
-      email_confirm: isSuperAdmin,
+      email_confirm: false,
       app_metadata: {
         tenant_id: tenantId,
         role: assignedRole,
@@ -306,10 +307,10 @@ export async function POST(request) {
         name,
         companyName,
         businessType,
-        status: isSuperAdmin ? "active" : "pending_verification",
-        isSubscribed: isSuperAdmin,
-        trialStartDate: isSuperAdmin ? now.toISOString() : null,
-        trialEndDate: isSuperAdmin ? trialEnd.toISOString() : null,
+        status: "pending_verification",
+        isSubscribed: false,
+        trialStartDate: null,
+        trialEndDate: null,
       },
     };
 
@@ -335,49 +336,13 @@ export async function POST(request) {
       throw new Error("Supabase did not return the created user");
     }
 
-    const profileTenantId = isSuperAdmin
-      ? createdUser.id
-      : isSelfSignup
-        ? createdUser.id
-        : sharedTenantDbId;
+    const profileTenantId = isSelfSignup ? createdUser.id : sharedTenantDbId;
 
-    const profile = await upsertProfile({
+    await upsertProfile({
       id: createdUser.id,
       tenantId: profileTenantId,
       role: assignedRole,
     });
-
-    // Super admin skips email verification — they own the server config.
-    if (isSuperAdmin) {
-      if (companyName) {
-        await upsertCompanyProfileForTenant({
-          tenantId: profileTenantId,
-          profile: { companyName, businessType },
-          userId: createdUser.id,
-        });
-      }
-
-      const sessionUser = buildAppSessionFromSupabaseUser(
-        createdUser,
-        null,
-        profile,
-      );
-      const token = createSessionToken(sessionUser);
-
-      return new Response(
-        JSON.stringify({
-          success: true,
-          data: sessionUser,
-        }),
-        {
-          status: 200,
-          headers: {
-            "Content-Type": "application/json",
-            "Set-Cookie": buildSessionCookie(token),
-          },
-        },
-      );
-    }
 
     if (companyName || businessType) {
       try {
@@ -409,7 +374,7 @@ export async function POST(request) {
     const emailResult = await sendEmail({
       to: email,
       subject: "Verify your FieldBase account",
-      html: `<p>Hi ${name},</p><p>Click the link below to verify your email and activate your account:</p><p><a href="${verifyUrl}">${verifyUrl}</a></p><p>This link expires in 24 hours.</p>`,
+      html: `<p>Hi ${escapeHtml(name)},</p><p>Click the link below to verify your email and activate your account:</p><p><a href="${escapeHtml(verifyUrl)}">${escapeHtml(verifyUrl)}</a></p><p>This link expires in 24 hours.</p>`,
       text: `Hi ${name},\n\nVerify your account:\n${verifyUrl}\n\nThis link expires in 24 hours.`,
       metadata: { tenantId: profileTenantId },
     });
@@ -440,51 +405,19 @@ export async function POST(request) {
       console.error("Failed to send verification email after registration", {
         provider: emailResult?.provider || "unknown",
         error: emailResult?.error || "Unknown email provider error",
-        email,
         tenantId: profileTenantId,
       });
 
-      const activatedMetadata = {
-        ...(createdUser.user_metadata || {}),
-        status: "active",
-        trialStartDate: now.toISOString(),
-        trialEndDate: trialEnd.toISOString(),
-      };
-
-      const { data: activatedUserData, error: activateError } =
-        await supabaseAdmin.auth.admin.updateUserById(createdUser.id, {
-          email_confirm: true,
-          user_metadata: activatedMetadata,
-        });
-
-      if (activateError) {
-        throw new Error(
-          `Signup succeeded but activation fallback failed: ${activateError.message}`,
-        );
-      }
-
-      const activatedUser = activatedUserData?.user || createdUser;
-      const sessionUser = buildAppSessionFromSupabaseUser(
-        activatedUser,
-        null,
-        profile,
-      );
-      const token = createSessionToken(sessionUser);
-
       return new Response(
         JSON.stringify({
-          success: true,
-          data: {
-            ...sessionUser,
-            activatedWithoutEmailVerification: true,
-          },
+          success: false,
+          error:
+            "Unable to send verification email right now. The account still needs verification before it can be used.",
+          code: "EMAIL_DELIVERY_FAILED",
         }),
         {
-          status: 200,
-          headers: {
-            "Content-Type": "application/json",
-            "Set-Cookie": buildSessionCookie(token),
-          },
+          status: 503,
+          headers: { "Content-Type": "application/json" },
         },
       );
     }

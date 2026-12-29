@@ -123,10 +123,19 @@ export function serializePayrollSettings(row = {}) {
   };
 }
 
-export function buildEmployeeInsertRow(body = {}, tenantId, userId) {
+export function buildEmployeeInsertRow(body = {}, tenantId, options = {}) {
+  const legacyCreatorId =
+    typeof options === "string" || options == null ? options : null;
+  const createdByUserId =
+    legacyCreatorId ||
+    (typeof options === "object" ? options.createdByUserId : null) ||
+    null;
+  const workerUserId =
+    typeof options === "object" && options?.workerUserId ? options.workerUserId : null;
+
   return {
     tenant_id: tenantId,
-    user_id: userId || null,
+    user_id: workerUserId || null,
     first_name: toText(body.firstName),
     last_name: toText(body.lastName),
     email: toText(body.email).toLowerCase(),
@@ -157,7 +166,7 @@ export function buildEmployeeInsertRow(body = {}, tenantId, userId) {
     hire_date: body.hireDate || null,
     termination_date: body.terminationDate || null,
     metadata: body.metadata && typeof body.metadata === "object" ? body.metadata : {},
-    created_by: userId || null,
+    created_by: createdByUserId || null,
     updated_at: new Date().toISOString(),
   };
 }

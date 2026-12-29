@@ -30,7 +30,10 @@ function isTestEstimate(estimate) {
   return (
     /^(E2E|EB Lock)\b/i.test(name) ||
     /\be2e\b/i.test(name) ||
-    /e2e\.client\+/i.test(email)
+    /e2e\.client\+/i.test(email) ||
+    /^(Est (Client Only|Audit Client|Close|Edit Link|Kanban|Editor|Decline)|UX Est Client)\b/i.test(
+      name,
+    )
   );
 }
 

@@ -1,7 +1,7 @@
 # Owner Command Center — Production Data Cleanup Report
 
 **Date:** 2026-06-11  
-**Environment:** Supabase production (`fhcbnupmdpphzdafmmgd`) / fieldbaseapp.net  
+**Environment:** FieldBase production / fieldbaseapp.net  
 **Scope:** Remove E2E/QA/demo/mock pollution from platform metrics without touching real businesses.
 
 ---

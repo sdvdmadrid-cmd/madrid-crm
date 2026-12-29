@@ -1,8 +1,14 @@
-import { resolveSessionSecret } from "@/lib/session-secret";
+import { resolveSessionSecret } from "./session-secret.js";
+import {
+  sessionAudienceAccepted,
+  sessionIssuerAccepted,
+  sessionJwtAudience,
+  sessionJwtIssuer,
+} from "./session-cookie.js";
 
 const MIN_SECRET_LENGTH = Number(process.env.SESSION_SECRET_MIN_LENGTH || 32);
-const JWT_ISSUER = process.env.SESSION_JWT_ISSUER || "madrid-app";
-const JWT_AUDIENCE = process.env.SESSION_JWT_AUDIENCE || "madrid-app-users";
+const JWT_ISSUER = sessionJwtIssuer();
+const JWT_AUDIENCE = sessionJwtAudience();
 const SESSION_VERSION = process.env.SESSION_VERSION || "2026-05-05-global-logout-1";
 
 const encoder = new TextEncoder();
@@ -28,21 +34,6 @@ function decodeBase64UrlJson(input) {
   } catch {
     return null;
   }
-}
-
-/** Decode JWT payload without signature verification (middleware fallback only). */
-export function decodeSessionPayloadUnsafe(token) {
-  if (!token || typeof token !== "string") {
-    return null;
-  }
-
-  const parts = token.split(".");
-  if (parts.length !== 3) {
-    return null;
-  }
-
-  const payload = decodeBase64UrlJson(parts[1]);
-  return payload && typeof payload === "object" ? payload : null;
 }
 
 export async function verifyEdgeSessionToken(token) {
@@ -109,16 +100,11 @@ export async function verifyEdgeSessionToken(token) {
     return null;
   }
 
-  if (payload.iss !== JWT_ISSUER) {
+  if (!sessionIssuerAccepted(payload.iss)) {
     return null;
   }
 
-  const audience = payload.aud;
-  const hasAudience = Array.isArray(audience)
-    ? audience.includes(JWT_AUDIENCE)
-    : audience === JWT_AUDIENCE;
-
-  if (!hasAudience) {
+  if (!sessionAudienceAccepted(payload.aud)) {
     return null;
   }
 

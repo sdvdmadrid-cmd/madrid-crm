@@ -58,6 +58,6 @@ export function guardAiToolExecution(toolName, args = {}) {
     toolName,
     args: stripSensitiveArgs(args),
     preview,
-    message: `${preview}. Tap **Confirm** in the assistant to proceed, or ask again with explicit approval.`,
+    message: `${preview}. Press **Apply plan** to confirm, or ask again with explicit approval.`,
   };
 }

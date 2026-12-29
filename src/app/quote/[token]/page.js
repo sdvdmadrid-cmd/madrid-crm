@@ -17,6 +17,13 @@ const UI_I18N = {
     loading: "Loading your quote…",
     projectQuote: "Project Quote",
     priceBreakdown: "Price Breakdown",
+    chooseServices: "Choose the services you want",
+    chooseServicesHint: "Keep the work you want. Decline a line and it comes off the total.",
+    acceptLine: "Keep",
+    declineLine: "Decline",
+    kept: "Kept",
+    declined: "Declined",
+    acceptedTotal: "Accepted total",
     subtotal: "Subtotal",
     tax: "Tax",
     total: "Total",
@@ -99,6 +106,7 @@ const UI_I18N = {
       signatureRequired: "Please type your signature.",
       consentRequired: "Electronic signature consent is required.",
       describeChanges: "Please describe the changes you'd like.",
+      keepOne: "Keep at least one service, or decline the whole quote.",
       submit: "Something went wrong. Please try again.",
     },
     footer: "Sent via FieldBase",
@@ -111,6 +119,13 @@ const UI_I18N = {
     loading: "Cargando tu cotización…",
     projectQuote: "Cotización",
     priceBreakdown: "Desglose de precio",
+    chooseServices: "Elige los servicios que quieres",
+    chooseServicesHint: "Deja el trabajo que quieres. Si rechazas una partida, sale del total.",
+    acceptLine: "Quedarme",
+    declineLine: "Rechazar",
+    kept: "Incluido",
+    declined: "Rechazado",
+    acceptedTotal: "Total aceptado",
     subtotal: "Subtotal",
     tax: "Impuesto",
     total: "Total",
@@ -191,6 +206,7 @@ const UI_I18N = {
       signatureRequired: "Por favor escribe tu firma.",
       consentRequired: "Wymagana jest zgoda na podpis elektroniczny.",
       describeChanges: "Por favor describe los cambios que deseas.",
+      keepOne: "Deja al menos un servicio, o rechaza toda la cotización.",
       submit: "Algo salió mal. Intenta de nuevo.",
     },
     footer: "Enviado con FieldBase",
@@ -204,6 +220,13 @@ const UI_I18N = {
     loading: "Ładowanie wyceny…",
     projectQuote: "Wycena projektu",
     priceBreakdown: "Zestawienie cen",
+    chooseServices: "Wybierz usługi",
+    chooseServicesHint: "Zostaw pracę, którą chcesz. Odrzucona pozycja schodzi z sumy.",
+    acceptLine: "Zostaw",
+    declineLine: "Odrzuć",
+    kept: "Zostaje",
+    declined: "Odrzucone",
+    acceptedTotal: "Przyjęta suma",
     subtotal: "Suma częściowa",
     tax: "Podatek",
     total: "Łącznie",
@@ -285,6 +308,7 @@ const UI_I18N = {
       signatureRequired: "Proszę wpisać podpis.",
       consentRequired: "Wymagana jest zgoda na podpis elektroniczny.",
       describeChanges: "Proszę opisać żądane zmiany.",
+      keepOne: "Zostaw co najmniej jedną usługę albo odrzuć całą wycenę.",
       submit: "Coś poszło nie tak. Spróbuj ponownie.",
     },
     footer: "Wysłane przez FieldBase",
@@ -363,6 +387,7 @@ export default function QuoteClientPage() {
     contactPhone: "",
   });
   const [printSignedMode, setPrintSignedMode] = useState(false);
+  const [lineChoices, setLineChoices] = useState([]);
 
   const approveRef = useRef(null);
   const changesRef = useRef(null);
@@ -424,14 +449,31 @@ export default function QuoteClientPage() {
   const job = payload?.job || {};
   const signatureEvidence = payload?.signatureEvidence || null;
   const signedPdfUrl = payload?.signedPdfUrl || "";
+  const quoteLines = Array.isArray(job.lineItems) ? job.lineItems : [];
+  useEffect(() => {
+    setLineChoices(
+      quoteLines.map((item) => ({
+        index: item.index,
+        decision: item.decision === "declined" ? "declined" : "accepted",
+      })),
+    );
+  }, [payload]);
+  const acceptedBase = useMemo(() => {
+    if (!quoteLines.length) return Number(job.price) || 0;
+    return quoteLines.reduce((sum, item) => {
+      const choice = lineChoices.find((entry) => entry.index === item.index);
+      if (choice?.decision === "declined") return sum;
+      return sum + Number(item.total || 0);
+    }, 0);
+  }, [quoteLines, lineChoices, job.price]);
   const financials = useMemo(
     () =>
       computeEstimateFinancials({
-        baseAmount: job.price,
+        baseAmount: acceptedBase,
         taxState: job.taxState,
         downPaymentPercent: job.downPaymentPercent,
       }),
-    [job.price, job.taxState, job.downPaymentPercent],
+    [acceptedBase, job.taxState, job.downPaymentPercent],
   );
 
   const quoteStatus = String(job.quoteStatus || "sent").toLowerCase();
@@ -467,6 +509,15 @@ export default function QuoteClientPage() {
       setFormError(t.errors.consentRequired);
       return;
     }
+    if (
+      (action === "approve" || action === "sign") &&
+      quoteLines.length > 0 &&
+      lineChoices.length > 0 &&
+      lineChoices.every((entry) => entry.decision === "declined")
+    ) {
+      setFormError(t.errors.keepOne);
+      return;
+    }
     setSubmitting(true);
     try {
       const res = await fetch(
@@ -474,7 +525,11 @@ export default function QuoteClientPage() {
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action, ...approvalForm }),
+          body: JSON.stringify({
+            action,
+            ...approvalForm,
+            lineDecisions: lineChoices,
+          }),
         },
       );
       const data = await res.json();
@@ -1071,6 +1126,97 @@ export default function QuoteClientPage() {
                 </div>
               )}
             </div>
+
+            {quoteLines.length > 0 && (
+              <div className="q-sec">
+                <div className="q-label">{t.chooseServices}</div>
+                <p style={{ margin: "0 0 12px", color: "#64748b", fontSize: 14, lineHeight: 1.5 }}>
+                  {t.chooseServicesHint}
+                </p>
+                <div style={{ display: "grid", gap: 10 }}>
+                  {quoteLines.map((item) => {
+                    const choice = lineChoices.find((entry) => entry.index === item.index);
+                    const declined = choice?.decision === "declined";
+                    return (
+                      <div
+                        key={item.index}
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          gap: 12,
+                          alignItems: "center",
+                          padding: "12px 14px",
+                          borderRadius: 10,
+                          border: `1px solid ${declined ? "#fecaca" : "#bbf7d0"}`,
+                          background: declined ? "#fff7f7" : "#f0fdf4",
+                          opacity: isFinalized && declined ? 0.7 : 1,
+                        }}
+                      >
+                        <div>
+                          <div style={{ fontWeight: 700, color: "#0f172a" }}>{item.name}</div>
+                          <div style={{ fontSize: 13, color: "#64748b", marginTop: 2 }}>
+                            {item.qty ? `${item.qty} · ` : ""}
+                            {money(item.total)}
+                            {" · "}
+                            {declined ? t.declined : t.kept}
+                          </div>
+                        </div>
+                        {!isFinalized && (
+                          <div style={{ display: "flex", gap: 8 }}>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setLineChoices((current) =>
+                                  current.map((entry) =>
+                                    entry.index === item.index
+                                      ? { ...entry, decision: "accepted" }
+                                      : entry,
+                                  ),
+                                )
+                              }
+                              style={{
+                                border: 0,
+                                borderRadius: 8,
+                                padding: "8px 10px",
+                                background: declined ? "#e2e8f0" : "#16a34a",
+                                color: declined ? "#0f172a" : "white",
+                                fontWeight: 700,
+                                cursor: "pointer",
+                              }}
+                            >
+                              {t.acceptLine}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setLineChoices((current) =>
+                                  current.map((entry) =>
+                                    entry.index === item.index
+                                      ? { ...entry, decision: "declined" }
+                                      : entry,
+                                  ),
+                                )
+                              }
+                              style={{
+                                border: 0,
+                                borderRadius: 8,
+                                padding: "8px 10px",
+                                background: declined ? "#dc2626" : "#e2e8f0",
+                                color: declined ? "white" : "#0f172a",
+                                fontWeight: 700,
+                                cursor: "pointer",
+                              }}
+                            >
+                              {t.declineLine}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             {/* ── Price breakdown ──────────────────────────────────────────── */}
             <div className="q-sec">

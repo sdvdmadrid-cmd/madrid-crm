@@ -1,7 +1,7 @@
 -- =============================================================================
 -- Stage 1: E2E tenant CRM cleanup — DRY-RUN SCRIPT
 -- =============================================================================
--- Project:     fieldbaseapp (fhcbnupmdpphzdafmmgd)
+-- Project:     FieldBase (set SUPABASE_PROJECT_REF; do not use a retired project)
 -- Target ONLY: 8354b6d2-0c6c-4a95-a16d-3bbb6908c943  (admin@fieldbase.local)
 -- Owner:       E2E / Playwright dev-login tenant (confirmed 2026-06-11)
 --

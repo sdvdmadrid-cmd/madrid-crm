@@ -191,6 +191,35 @@ export async function POST(request, { params }) {
         );
       }
 
+      const rawLines = Array.isArray(quoteRow.line_items) ? quoteRow.line_items : [];
+      const requested = Array.isArray(body.lineDecisions) ? body.lineDecisions : [];
+      const decisionByIndex = new Map();
+      for (const choice of requested) {
+        const index = Number(choice?.index);
+        const decision = choice?.decision === "declined" ? "declined" : "accepted";
+        if (Number.isInteger(index) && index >= 0 && index < rawLines.length) {
+          decisionByIndex.set(index, decision);
+        }
+      }
+      const lineItems = rawLines.map((item, index) => ({
+        ...item,
+        clientDecision: decisionByIndex.has(index)
+          ? decisionByIndex.get(index)
+          : item?.clientDecision === "declined"
+            ? "declined"
+            : "accepted",
+      }));
+      const acceptedCount = lineItems.filter((item) => item.clientDecision !== "declined").length;
+      if ((action === "approve" || action === "sign") && lineItems.length > 0 && acceptedCount === 0) {
+        return new Response(
+          JSON.stringify({
+            success: false,
+            error: "Choose at least one service, or decline the quote.",
+          }),
+          { status: 400, headers: { "Content-Type": "application/json" } },
+        );
+      }
+
       const nowIso = new Date().toISOString();
       const nextStatus = action === "sign"
         ? "signed"
@@ -199,6 +228,7 @@ export async function POST(request, { params }) {
           : "approved";
       const update = {
         status: nextStatus,
+        line_items: lineItems,
         approved_at: action === "decline" ? quoteRow.approved_at || null : quoteRow.approved_at || nowIso,
         quote_approved_by_name: action === "decline"
           ? quoteRow.quote_approved_by_name || ""

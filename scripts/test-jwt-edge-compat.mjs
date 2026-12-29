@@ -13,8 +13,11 @@ const env = Object.fromEntries(
 
 const SECRET = env.SESSION_SECRET || env.SUPABASE_SERVICE_ROLE_KEY;
 const SESSION_VERSION = env.SESSION_VERSION || "2026-05-05-global-logout-1";
-const JWT_ISSUER = env.SESSION_JWT_ISSUER || "madrid-app";
-const JWT_AUDIENCE = env.SESSION_JWT_AUDIENCE || "madrid-app-users";
+const rawIssuer = String(env.SESSION_JWT_ISSUER || "").trim();
+const rawAudience = String(env.SESSION_JWT_AUDIENCE || "").trim();
+const JWT_ISSUER = !rawIssuer || rawIssuer === "madrid-app" ? "fieldbase" : rawIssuer;
+const JWT_AUDIENCE =
+  !rawAudience || rawAudience === "madrid-app-users" ? "fieldbase-users" : rawAudience;
 
 console.log("SECRET hint:", SECRET ? SECRET.slice(0, 8) + "..." : "(missing)");
 console.log("SESSION_VERSION:", SESSION_VERSION);

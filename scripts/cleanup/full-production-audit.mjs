@@ -12,6 +12,7 @@ import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
 import { loadEnvLocal } from "../load-env-local.mjs";
+import { fieldbaseDbHost } from "../fieldbase-project.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const root = resolve(__dirname, "../..");
@@ -19,7 +20,7 @@ const writeReport = process.argv.includes("--write-report");
 
 /** Confirmed real businesses — NEVER classify for removal */
 const PROTECTED_TENANT_IDS = new Set([
-  "d38fec7b-adac-4b7f-a46d-2ccadab6e452", // Madrid Landscaping
+  "d38fec7b-adac-4b7f-a46d-2ccadab6e452", // platform owner company
   "ebb368d8-248d-4986-8fdd-56a4da7a33d8", // JMS ENTERPRICES LLC
   "6785ddd8-d0a7-4afd-a97e-1ad9f8e377a4", // Susy cleaning services
   // Legacy slug tenant_ids tied to real auth users (zero CRM but protected)
@@ -97,7 +98,7 @@ function buildConfig() {
   const password = process.env.SUPABASE_DB_PASSWORD;
   if (!password) throw new Error("SUPABASE_DB_PASSWORD missing");
   return {
-    host: "db.fhcbnupmdpphzdafmmgd.supabase.co",
+    host: fieldbaseDbHost(),
     port: 5432,
     database: "postgres",
     user: "postgres",

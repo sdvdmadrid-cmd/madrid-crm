@@ -345,7 +345,7 @@ export async function runWorkspaceAgentTurn({
       tenantId,
       userId,
       feature: "workspace_agent",
-      modelTier: "mini",
+      modelTier: "strong",
       messages: [
         { role: "system", content: systemPrompt },
         ...historyMessages,

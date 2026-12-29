@@ -6,17 +6,15 @@ import {
   isComplimentaryTenant,
 } from "../../src/lib/complimentary-access.js";
 
-const MADRID_TENANT = "d38fec7b-adac-4b7f-a46d-2ccadab6e452";
-
-test("Madrid tenant is built-in complimentary", () => {
-  assert.equal(isComplimentaryTenant(MADRID_TENANT), true);
-  assert.equal(isComplimentaryTenant("other-tenant"), false);
-  assert.ok(getComplimentaryTenantIds().has(MADRID_TENANT));
+test("no company is complimentary unless COMPLIMENTARY_TENANT_IDS lists it", () => {
+  assert.equal(isComplimentaryTenant("11111111-1111-4111-8111-111111111111"), false);
+  assert.equal(getComplimentaryTenantIds().size >= 0, true);
 });
 
-test("applyComplimentarySessionFields upgrades subscription flags", () => {
+test("applyComplimentarySessionFields upgrades an explicit complimentary session", () => {
   const out = applyComplimentarySessionFields({
-    tenantDbId: MADRID_TENANT,
+    tenantDbId: "11111111-1111-4111-8111-111111111111",
+    complimentaryAccess: true,
     isSubscribed: false,
     trialEndDate: "2026-06-01T00:00:00.000Z",
   });

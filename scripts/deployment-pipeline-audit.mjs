@@ -184,7 +184,8 @@ async function main() {
   }
 
   try {
-    const vercelOut = execSync("vercel ls madrid-app --prod", {
+    const vercelProject = process.env.VERCEL_PROJECT_NAME || "fieldbase";
+    const vercelOut = execSync(`vercel ls ${vercelProject} --prod`, {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
     });

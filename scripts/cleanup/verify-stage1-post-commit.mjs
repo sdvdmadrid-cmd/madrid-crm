@@ -3,12 +3,13 @@ import pg from "pg";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadEnvLocal } from "../load-env-local.mjs";
+import { fieldbaseDbHost } from "../fieldbase-project.mjs";
 
 const STAGE1 = "8354b6d2-0c6c-4a95-a16d-3bbb6908c943";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 loadEnvLocal(root);
 const c = new pg.Client({
-  host: "db.fhcbnupmdpphzdafmmgd.supabase.co",
+  host: fieldbaseDbHost(),
   port: 5432,
   database: "postgres",
   user: "postgres",

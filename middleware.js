@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { verifyEdgeSessionToken, decodeSessionPayloadUnsafe, signEdgeSessionToken } from "./src/lib/auth-edge";
+import { verifyEdgeSessionToken, signEdgeSessionToken } from "./src/lib/auth-edge";
 import { isLogoutGuardCookieSet } from "./src/lib/auth-logout-guard";
 import { createSupabaseMiddlewareClient } from "./src/lib/supabase-ssr";
 import {
@@ -9,10 +9,13 @@ import {
   SUBSCRIPTION_ALLOWED_PAGE_PREFIXES,
 } from "./src/lib/subscription-access-core";
 import { fetchStripeSubscriptionStatusEdge } from "./src/lib/subscription-access-edge.js";
+import {
+  SESSION_COOKIE_NAME,
+  expireLegacySessionCookies,
+  readRequestSessionCookie,
+} from "./src/lib/session-cookie.js";
 
 const AUTH_DEBUG = process.env.NEXT_PUBLIC_AUTH_DEBUG === "1";
-const SESSION_COOKIE_NAME =
-  process.env.NODE_ENV === "production" ? "__Host-madrid_session" : "madrid_session";
 const SESSION_TTL_SECONDS = Number(process.env.SESSION_TTL_SECONDS || 60 * 60 * 24 * 7);
 
 function attachDeployHeaders(response) {
@@ -563,21 +566,21 @@ export async function middleware(request) {
   const response = attachDeployHeaders(NextResponse.next());
 
   const sessionCookie =
-    request.cookies.get("__Host-madrid_session")?.value ||
-    request.cookies.get("madrid_session")?.value;
+    readRequestSessionCookie(request);
 
   let edgeSession = null;
+  let sessionVerified = false;
   if (sessionCookie) {
     try {
       edgeSession = await verifyEdgeSessionToken(sessionCookie);
+      sessionVerified = Boolean(edgeSession);
     } catch (edgeVerifyError) {
+      edgeSession = null;
+      sessionVerified = false;
       console.warn("[middleware] edge session verify threw", {
         pathname,
         error: edgeVerifyError?.message || String(edgeVerifyError),
       });
-    }
-    if (!edgeSession) {
-      edgeSession = decodeSessionPayloadUnsafe(sessionCookie);
     }
   }
 
@@ -871,7 +874,7 @@ export async function middleware(request) {
       return NextResponse.redirect(url);
     }
 
-    if (liveStatusGranted && stripeSubscriptionStatus) {
+    if (sessionVerified && liveStatusGranted && stripeSubscriptionStatus) {
       try {
         const refreshedToken = await signEdgeSessionToken({
           ...session,
@@ -888,6 +891,7 @@ export async function middleware(request) {
           secure: process.env.NODE_ENV === "production",
           maxAge: SESSION_TTL_SECONDS,
         });
+        expireLegacySessionCookies(response);
         return response;
       } catch (cookieError) {
         console.warn("[middleware] subscription cookie refresh failed", cookieError);
@@ -895,7 +899,21 @@ export async function middleware(request) {
     }
   }
 
-  return attachDeployHeaders(NextResponse.next());
+  if (
+    sessionVerified &&
+    sessionCookie &&
+    !request.cookies.get(SESSION_COOKIE_NAME)?.value
+  ) {
+    response.cookies.set(SESSION_COOKIE_NAME, sessionCookie, {
+      path: "/",
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      maxAge: SESSION_TTL_SECONDS,
+    });
+    expireLegacySessionCookies(response);
+  }
+  return response;
 }
 
 export const config = {

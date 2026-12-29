@@ -47,6 +47,9 @@ export function useCachedApiFetch(
   });
   const [error, setError] = useState("");
   const inflightRef = useRef(null);
+  const fetchedKeyRef = useRef("");
+  const fetchOptionsRef = useRef(fetchOptions);
+  fetchOptionsRef.current = fetchOptions;
 
   const fetchFresh = useCallback(
     async ({ background = false } = {}) => {
@@ -66,7 +69,7 @@ export function useCachedApiFetch(
           const res = await apiFetch(url, {
             cache: "no-store",
             suppressUnauthorizedEvent: true,
-            ...fetchOptions,
+            ...fetchOptionsRef.current,
           });
           if (!res.ok) {
             throw new Error(`Request failed (${res.status})`);
@@ -90,7 +93,7 @@ export function useCachedApiFetch(
       inflightRef.current = promise;
       return promise;
     },
-    [enabled, fetchOptions, key, parseJson, ttlMs, url],
+    [enabled, key, parseJson, ttlMs, url],
   );
 
   useEffect(() => {
@@ -102,14 +105,17 @@ export function useCachedApiFetch(
 
     const cached = readEntry(key);
     if (cached) {
-      setData(cached.data);
-      setLoading(false);
-      if (revalidate) {
+      setData((prev) => (prev === cached.data ? prev : cached.data));
+      setLoading((prev) => (prev ? false : prev));
+      if (revalidate && fetchedKeyRef.current !== key) {
+        fetchedKeyRef.current = key;
         void fetchFresh({ background: true });
       }
       return;
     }
 
+    if (fetchedKeyRef.current === key) return;
+    fetchedKeyRef.current = key;
     void fetchFresh({ background: false });
   }, [enabled, fetchFresh, key, revalidate, url]);
 

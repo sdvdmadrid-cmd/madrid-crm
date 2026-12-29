@@ -1,5 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { externalAiFallbackAllowed, isLoopbackAiUrl } from "../../src/lib/ollama-policy.js";
+import { preferListedRecords } from "../../src/lib/local-ai-answer.js";
+import { pickLocalModel } from "../../src/lib/local-ai-model.js";
+import { isBrowseQuery } from "../../src/lib/workspace-agent/tools/browse-query.js";
 import { shouldRunOperationsAgent } from "../../src/lib/workspace-agent/operations-intent.js";
 import { resolveDateRange } from "../../src/lib/workspace-agent/tools/date-range.js";
 
@@ -56,6 +60,41 @@ test("shouldRunOperationsAgent requires agent mode", () => {
     }),
     false,
   );
+});
+
+test("local workspace traffic stays on loopback unless fallback is authorized", () => {
+  assert.equal(isLoopbackAiUrl("http://127.0.0.1:11434/v1"), true);
+  assert.equal(isLoopbackAiUrl("http://localhost:11434/v1"), true);
+  assert.equal(isLoopbackAiUrl("https://api.openai.com/v1"), false);
+  assert.equal(externalAiFallbackAllowed({ AI_EXTERNAL_FALLBACK: "true" }), true);
+  assert.equal(externalAiFallbackAllowed({ AI_EXTERNAL_FALLBACK: "" }), false);
+  assert.equal(externalAiFallbackAllowed({}), false);
+});
+
+test("preferListedRecords replaces a schema explanation with names", () => {
+  const answer = preferListedRecords(
+    "es",
+    [{ result: { ok: true, clients: [{ name: "Maria Lopez", city: "Austin" }] } }],
+    "The provided JSON represents a list of lead records.",
+  );
+  assert.match(answer, /Maria Lopez/);
+  assert.match(answer, /Esto es lo que hay/);
+});
+
+test("pickLocalModel uses the installed small model", () => {
+  assert.equal(pickLocalModel(["qwen2.5:3b"], "qwen2.5:3b"), "qwen2.5:3b");
+  assert.equal(pickLocalModel(["qwen2.5:7b"], "qwen2.5:3b"), "qwen2.5:7b");
+  assert.equal(pickLocalModel(["llama3.2:3b"], "qwen2.5:3b"), null);
+  assert.equal(pickLocalModel([], "qwen2.5:3b"), null);
+});
+
+test("isBrowseQuery treats list requests as recent records", () => {
+  assert.equal(isBrowseQuery(""), true);
+  assert.equal(isBrowseQuery("show my jobs"), true);
+  assert.equal(isBrowseQuery("muéstrame los clientes"), true);
+  assert.equal(isBrowseQuery("facturas sin pagar"), true);
+  assert.equal(isBrowseQuery("Maria Lopez"), false);
+  assert.equal(isBrowseQuery("Est Kanban"), false);
 });
 
 test("resolveDateRange defaults to this week", () => {

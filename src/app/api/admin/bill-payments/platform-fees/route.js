@@ -2,13 +2,10 @@ import { NextResponse } from "next/server";
 import { verifySessionToken } from "@/lib/auth";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { cookies } from "next/headers";
+import { readCookieStoreSession } from "@/lib/session-cookie";
 
 export const dynamic = "force-dynamic";
 
-const SESSION_COOKIE_NAME =
-  process.env.NODE_ENV === "production"
-    ? "__Host-madrid_session"
-    : "madrid_session";
 
 function normalizeRole(session) {
   return String(session?.role || "").toLowerCase();
@@ -17,7 +14,7 @@ function normalizeRole(session) {
 export async function GET(request) {
   try {
     const cookieStore = await cookies();
-    const token = cookieStore.get(SESSION_COOKIE_NAME)?.value || "";
+    const token = readCookieStoreSession(cookieStore);
     const session = verifySessionToken(token);
 
     if (!session || normalizeRole(session) !== "super_admin") {

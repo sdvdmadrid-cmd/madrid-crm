@@ -1,8 +1,9 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import AddressFieldsGroup from "@/components/AddressFieldsGroup";
+import { apiFetch } from "@/lib/client-auth";
 import { computePayPreview } from "@/lib/payroll-pay-preview";
 import styles from "@/app/payroll/payroll.module.css";
 
@@ -54,6 +55,10 @@ export default function PayrollEmployeeForm({
 }) {
   const { t } = useTranslation();
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [withholdingPreview, setWithholdingPreview] = useState(null);
+  const [withholdingLoading, setWithholdingLoading] = useState(false);
+  const [withholdingError, setWithholdingError] = useState("");
+  const withholdingRequestRef = useRef(0);
 
   const preview = useMemo(
     () =>
@@ -71,6 +76,82 @@ export default function PayrollEmployeeForm({
   );
 
   const directDepositEnabled = Boolean(form.directDepositEnabled);
+
+  useEffect(() => {
+    const payType = String(form.payType || "hourly").toLowerCase();
+    const hourly = Number(form.hourlyRate || 0);
+    const salary = Number(form.annualSalary || 0);
+    const canEstimate =
+      (payType === "hourly" && hourly > 0) || (payType === "salary" && salary > 0);
+
+    if (!canEstimate) {
+      setWithholdingPreview(null);
+      setWithholdingError("");
+      setWithholdingLoading(false);
+      return undefined;
+    }
+
+    const requestId = withholdingRequestRef.current + 1;
+    withholdingRequestRef.current = requestId;
+    const timer = setTimeout(async () => {
+      setWithholdingLoading(true);
+      setWithholdingError("");
+      try {
+        const res = await apiFetch("/api/payroll/calculate-withholding", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            payType: form.payType,
+            hourlyRate: hourly,
+            annualSalary: salary,
+            filingStatus: form.filingStatus,
+            taxForm: form.taxForm,
+            workState: form.workState || form.addressState,
+            addressState: form.addressState,
+            addressCity: form.addressCity,
+            paySchedule: payrollSettings.defaultPaySchedule,
+            w4ExtraWithholding: Number(form.w4ExtraWithholding || 0),
+            stateWithholdingExtra: Number(form.stateWithholdingExtra || 0),
+            federalExempt: form.federalExempt,
+            stateExempt: form.stateExempt,
+          }),
+        });
+        const payload = await res.json();
+        if (withholdingRequestRef.current !== requestId) return;
+        if (!res.ok || !payload.success) {
+          setWithholdingPreview(null);
+          setWithholdingError(payload.error || "Unable to estimate withholding.");
+          return;
+        }
+        setWithholdingPreview(payload.data);
+      } catch {
+        if (withholdingRequestRef.current !== requestId) return;
+        setWithholdingPreview(null);
+        setWithholdingError(t("payroll.employees.withholdingPreview.error"));
+      } finally {
+        if (withholdingRequestRef.current === requestId) {
+          setWithholdingLoading(false);
+        }
+      }
+    }, 400);
+
+    return () => clearTimeout(timer);
+  }, [
+    form.payType,
+    form.hourlyRate,
+    form.annualSalary,
+    form.filingStatus,
+    form.taxForm,
+    form.workState,
+    form.addressState,
+    form.addressCity,
+    form.w4ExtraWithholding,
+    form.stateWithholdingExtra,
+    form.federalExempt,
+    form.stateExempt,
+    payrollSettings.defaultPaySchedule,
+    t,
+  ]);
 
   return (
     <section className={styles.card} data-testid="payroll-employee-form">
@@ -121,6 +202,7 @@ export default function PayrollEmployeeForm({
               id="employee-email"
               className={styles.field}
               type="email"
+              required
               autoComplete="email"
               placeholder="maria@example.com"
               value={form.email}
@@ -366,6 +448,78 @@ export default function PayrollEmployeeForm({
               </strong>
             </div>
           </div>
+        </div>
+
+        <div className={styles.payPreview} data-testid="payroll-withholding-preview">
+          <h4 className={styles.payPreviewTitle}>
+            {t("payroll.employees.withholdingPreview.title")}
+          </h4>
+          <p className={styles.sectionHint}>
+            {t("payroll.employees.withholdingPreview.note", {
+              hours: withholdingPreview?.hoursRegular ?? preview.standardWeeklyHours,
+              schedule: withholdingPreview?.paySchedule || preview.defaultPaySchedule,
+            })}
+          </p>
+          {withholdingLoading ? (
+            <p className={styles.muted}>{t("payroll.employees.withholdingPreview.loading")}</p>
+          ) : null}
+          {withholdingError ? (
+            <p className={styles.error} role="alert">
+              {withholdingError}
+            </p>
+          ) : null}
+          {withholdingPreview && !withholdingLoading ? (
+            <div className={styles.payPreviewGrid}>
+              <div className={styles.payPreviewItem}>
+                <span className={styles.payPreviewLabel}>
+                  {t("payroll.employees.withholdingPreview.grossPeriod")}
+                </span>
+                <strong className={styles.payPreviewValue}>
+                  {money(withholdingPreview.grossPay)}
+                </strong>
+              </div>
+              <div className={styles.payPreviewItem}>
+                <span className={styles.payPreviewLabel}>
+                  {t("payroll.employees.withholdingPreview.federal")}
+                </span>
+                <strong className={styles.payPreviewValue}>
+                  {money(withholdingPreview.withholding?.federalIncome)}
+                </strong>
+              </div>
+              <div className={styles.payPreviewItem}>
+                <span className={styles.payPreviewLabel}>
+                  {t("payroll.employees.withholdingPreview.socialSecurity")}
+                </span>
+                <strong className={styles.payPreviewValue}>
+                  {money(withholdingPreview.withholding?.socialSecurity)}
+                </strong>
+              </div>
+              <div className={styles.payPreviewItem}>
+                <span className={styles.payPreviewLabel}>
+                  {t("payroll.employees.withholdingPreview.medicare")}
+                </span>
+                <strong className={styles.payPreviewValue}>
+                  {money(withholdingPreview.withholding?.medicare)}
+                </strong>
+              </div>
+              <div className={styles.payPreviewItem}>
+                <span className={styles.payPreviewLabel}>
+                  {t("payroll.employees.withholdingPreview.state")}
+                </span>
+                <strong className={styles.payPreviewValue}>
+                  {money(withholdingPreview.withholding?.stateIncome)}
+                </strong>
+              </div>
+              <div className={styles.payPreviewItem}>
+                <span className={styles.payPreviewLabel}>
+                  {t("payroll.employees.withholdingPreview.net")}
+                </span>
+                <strong className={styles.payPreviewValue}>
+                  {money(withholdingPreview.netPay)}
+                </strong>
+              </div>
+            </div>
+          ) : null}
         </div>
       </div>
 

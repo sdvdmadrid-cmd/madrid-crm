@@ -4,7 +4,7 @@ Migration file: `supabase/migrations/20260523100000_payments_hardening_connect_p
 
 ## Option A — Supabase Dashboard (recommended if CLI fails)
 
-1. Open [Supabase Dashboard](https://supabase.com/dashboard/project/fhcbnupmdpphzdafmmgd/sql/new) → SQL Editor.
+1. Open the live FieldBase project in the Supabase Dashboard → SQL Editor.
 2. Paste the full contents of the migration file above.
 3. Run. You should see success and `notify pgrst, 'reload schema'` at the end.
 
@@ -14,7 +14,7 @@ Migration file: `supabase/migrations/20260523100000_payments_hardening_connect_p
 # In .env.local (not committed):
 SUPABASE_DB_PASSWORD=<Database password from Project Settings → Database>
 
-npx supabase link --project-ref fhcbnupmdpphzdafmmgd
+npx supabase link --project-ref "$SUPABASE_PROJECT_REF"
 npx supabase db push
 ```
 

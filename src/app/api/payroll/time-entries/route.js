@@ -1,3 +1,8 @@
+import { isWorkerRole } from "@/lib/access-control.js";
+import {
+  getPayrollEmployeeByUserId,
+  resolvePayrollEmployeeForTimeAction,
+} from "@/lib/payroll-employee-resolve.js";
 import {
   approveTimeEntry,
   clockIn,
@@ -7,6 +12,7 @@ import {
 } from "@/lib/payroll-time-service";
 import { applyMutationCsrfGuard } from "@/lib/mutation-guard";
 import {
+  canRead,
   canWrite,
   forbiddenResponse,
   getAuthenticatedTenantContext,
@@ -25,11 +31,28 @@ export async function GET(request) {
     const context = await getAuthenticatedTenantContext(request);
     const subscriptionBlocked = getSubscriptionBlockedResponse(context);
     if (subscriptionBlocked) return subscriptionBlocked;
-    const { authenticated, tenantDbId  } = context;
-        if (!authenticated) return unauthenticatedResponse();
+    const { authenticated, tenantDbId, role, userId } = context;
+    if (!authenticated) return unauthenticatedResponse();
+    if (!canRead(role)) return forbiddenResponse();
 
     const url = new URL(request.url);
-    const employeeId = url.searchParams.get("employeeId") || undefined;
+    let employeeId = url.searchParams.get("employeeId") || undefined;
+
+    let restrictToEmployeeId;
+    if (isWorkerRole(role)) {
+      const linked = await getPayrollEmployeeByUserId({ tenantDbId, userId });
+      if (!linked) {
+        return json(
+          { success: false, error: "No payroll profile linked to your account." },
+          404,
+        );
+      }
+      restrictToEmployeeId = linked.id;
+      if (employeeId && String(employeeId) !== String(linked.id)) {
+        return forbiddenResponse();
+      }
+      employeeId = linked.id;
+    }
     const jobId = url.searchParams.get("jobId") || undefined;
     const status = url.searchParams.get("status") || undefined;
     const limit = Number(url.searchParams.get("limit") || 100);
@@ -42,6 +65,7 @@ export async function GET(request) {
       status,
       limit,
       offset,
+      restrictToEmployeeId,
     });
 
     return json({ success: true, data: result });
@@ -73,6 +97,7 @@ export async function POST(request) {
         jobId: body.jobId,
         hourlyRate: body.hourlyRate,
         userId,
+        role,
         metadata: body.metadata || {},
       });
       return json({ success: true, data: entry });
@@ -83,6 +108,8 @@ export async function POST(request) {
         tenantDbId,
         employeeId: body.employeeId,
         notes: body.notes || "",
+        userId,
+        role,
       });
       return json({ success: true, data: entry });
     }
@@ -94,6 +121,17 @@ export async function POST(request) {
       });
       return json({ success: true, data: entry });
     }
+
+    if (isWorkerRole(role)) {
+      return forbiddenResponse();
+    }
+
+    await resolvePayrollEmployeeForTimeAction({
+      tenantDbId,
+      userId,
+      role,
+      requestedEmployeeId: body.employeeId,
+    });
 
     const entry = await createManualTimeEntry({
       tenantDbId,
