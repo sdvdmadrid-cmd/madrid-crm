@@ -557,8 +557,15 @@
       "historyTitle": "Historial de nomina",
       "saved": "Empleado guardado.",
       "formIntro": "Empieza con lo basico. Puedes omitir impuestos y deposito directo hasta que ejecutes nomina.",
+      "workerLoginTitle": "Acceso de fichaje del empleado",
+      "workerLoginIntro": "Comparte este correo y contrasena temporal con {{name}} para que pueda fichar. Esta contrasena solo se muestra una vez.",
+      "workerLoginEmail": "Correo de acceso",
+      "workerLoginPassword": "Contrasena temporal",
+      "workerLoginDismiss": "Ya guarde la contrasena",
+      "workerLoginCopyHint": "Copiala y enviala de forma segura; no podras verla aqui de nuevo.",
       "errors": {
-        "nameRequired": "Nombre y apellido son obligatorios."
+        "nameRequired": "Nombre y apellido son obligatorios.",
+        "emailRequired": "El correo es obligatorio para crear el acceso de fichaje."
       },
       "sections": {
         "personal": "Informacion personal",
@@ -604,6 +611,18 @@
         "perWeekly": "Pago semanal est.",
         "perSemimonthly": "Pago quincenal est.",
         "perMonthly": "Pago mensual est."
+      },
+      "withholdingPreview": {
+        "title": "Retenciones estimadas (este periodo)",
+        "note": "Estimado en el servidor para {{hours}} horas regulares con calendario {{schedule}}. No es un calculo de nomina presentado.",
+        "loading": "Calculando retenciones…",
+        "error": "No se pudieron estimar las retenciones.",
+        "grossPeriod": "Bruto del periodo",
+        "federal": "Impuesto federal",
+        "socialSecurity": "Seguro Social",
+        "medicare": "Medicare",
+        "state": "Impuesto estatal",
+        "net": "Neto est."
       }
     },
     "runs": {
@@ -619,6 +638,38 @@
       "finalized": "Corrida finalizada.",
       "notFound": "Corrida no encontrada.",
       "backToList": "Volver a corridas"
+    },
+    "time": {
+      "title": "Control de tiempo",
+      "subtitle": "Ficha entrada y salida, horas manuales y seguimiento de PTO y enfermedad.",
+      "clockTitle": "Fichar entrada / salida",
+      "manualTitle": "Entrada manual",
+      "recentTitle": "Entradas recientes",
+      "clockIn": "Fichar entrada",
+      "clockOut": "Fichar salida",
+      "saveEntry": "Guardar entrada",
+      "saved": "Entrada de tiempo guardada.",
+      "jobIdOptional": "ID de trabajo (opcional)",
+      "entryType": "Tipo",
+      "regular": "Regular",
+      "overtime": "Horas extra",
+      "pto": "PTO",
+      "sick": "Enfermedad",
+      "gpsEnabled": "Ubicacion GPS capturada al fichar entrada",
+      "gpsDenied": "Ubicacion no disponible — fichaje guardado sin GPS",
+      "totalHours": "Horas esta semana"
+    },
+    "calendar": {
+      "title": "Calendario de nomina",
+      "subtitle": "Proximos periodos de pago y fechas de pago segun tu calendario."
+    },
+    "portal": {
+      "title": "Mi nomina",
+      "address": "Direccion postal",
+      "payStubs": "Recibos de pago",
+      "saveProfile": "Guardar perfil",
+      "saved": "Perfil actualizado.",
+      "taxForms": "Formularios fiscales"
     },
     "settings": {
       "title": "Configuracion de nomina",
@@ -1169,6 +1220,38 @@
     },
     "messages": {
       "confirmDelete": "Eliminar este cliente?"
+    },
+    "jobber": {
+      "title": "Importar desde Jobber",
+      "description": "Conecta Jobber una vez — FieldBase importa clientes, trabajos, cotizaciones, facturas y registros relacionados automáticamente.",
+      "loading": "Comprobando conexión con Jobber…",
+      "connect": "Conectar Jobber",
+      "syncNow": "Importar / sincronizar",
+      "syncing": "Importando desde Jobber…",
+      "resume": "Reanudar importación",
+      "disconnect": "Desconectar",
+      "confirmDisconnect": "¿Desconectar Jobber? Tus datos en FieldBase se quedan; solo se quita el enlace.",
+      "connectedAs": "Conectado como {{name}}",
+      "account": "cuenta Jobber",
+      "lastSync": "Última importación {{date}}",
+      "notConfigured": "OAuth de Jobber no está configurado en este servidor. Pide a tu admin JOBBER_CLIENT_ID y JOBBER_CLIENT_SECRET.",
+      "mockMode": "modo mock aislado",
+      "connectedToast": "Jobber conectado. Iniciando importación…",
+      "denied": "Se canceló la conexión con Jobber.",
+      "disconnected": "Jobber desconectado.",
+      "importStarted": "Importación iniciada. Puede tardar unos minutos en cuentas grandes.",
+      "syncComplete": "Importación terminada: {{clients}} clientes, {{jobs}} trabajos, {{quotes}} cotizaciones, {{invoices}} facturas ({{properties}} propiedades, {{notes}} notas, {{visits}} visitas, {{requests}} solicitudes, {{products}} servicios). Errores: {{errors}}.",
+      "stage": "Importando {{stage}}…",
+      "progressCounts": "{{clients}} clientes · {{jobs}} trabajos · {{quotes}} cotizaciones · {{invoices}} facturas",
+      "errors": {
+        "status": "No se pudo cargar el estado de Jobber",
+        "statusFallback": "No se pudo comprobar la conexión con Jobber",
+        "sync": "No se pudo importar desde Jobber",
+        "syncFallback": "Falló la importación de Jobber",
+        "disconnect": "No se pudo desconectar Jobber",
+        "disconnectFallback": "Falló la desconexión",
+        "connectFallback": "Falló la conexión con Jobber"
+      }
     },
     "details": {
       "title": "Perfil del cliente",

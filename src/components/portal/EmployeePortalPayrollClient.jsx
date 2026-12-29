@@ -19,7 +19,16 @@ export default function EmployeePortalPayrollClient() {
   const [notice, setNotice] = useState("");
   const [routingNumber, setRoutingNumber] = useState("");
   const [accountNumber, setAccountNumber] = useState("");
+  const [timeData, setTimeData] = useState(null);
   const taxYear = new Date().getFullYear();
+
+  const loadTime = useCallback(async () => {
+    const res = await apiFetch("/api/portal/payroll/time");
+    const payload = await res.json();
+    if (res.ok && payload.success) {
+      setTimeData(payload.data);
+    }
+  }, []);
 
   const load = useCallback(async () => {
     setError("");
@@ -30,7 +39,8 @@ export default function EmployeePortalPayrollClient() {
       return;
     }
     setData(payload.data);
-  }, []);
+    await loadTime();
+  }, [loadTime]);
 
   useEffect(() => {
     load();
@@ -55,6 +65,23 @@ export default function EmployeePortalPayrollClient() {
     } else {
       setError(payload.error || "Save failed");
     }
+  };
+
+  const punch = async (action) => {
+    setError("");
+    setNotice("");
+    const res = await apiFetch("/api/portal/payroll/time", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action }),
+    });
+    const payload = await res.json();
+    if (!res.ok || !payload.success) {
+      setError(payload.error || "Punch failed");
+      return;
+    }
+    setNotice(t("payroll.time.saved"));
+    await loadTime();
   };
 
   const saveDirectDeposit = async () => {
@@ -98,6 +125,44 @@ export default function EmployeePortalPayrollClient() {
     <main className={styles.page} data-testid="employee-payroll-portal">
       <h1 className={styles.title}>{t("payroll.portal.title")}</h1>
       <p className={styles.subtitle}>{profile.fullName}</p>
+
+      {notice ? <p className={styles.muted}>{notice}</p> : null}
+
+      <section className={styles.card} data-testid="portal-time-punch">
+        <h2 className={styles.cardTitle}>{t("payroll.time.clockTitle")}</h2>
+        {timeData?.openClock ? (
+          <p className={styles.muted}>
+            {t("payroll.time.clockIn")}:{" "}
+            {new Date(timeData.openClock.clock_in).toLocaleString()}
+          </p>
+        ) : (
+          <p className={styles.muted}>{t("payroll.time.clockOut")}</p>
+        )}
+        {timeData?.weekAggregation ? (
+          <p className={styles.muted}>
+            {t("payroll.time.totalHours")}: {timeData.weekAggregation.totalHours}h (
+            {timeData.period?.periodStart} – {timeData.period?.periodEnd})
+          </p>
+        ) : null}
+        <div className={styles.formActions}>
+          <button
+            type="button"
+            className={styles.btnPrimary}
+            disabled={Boolean(timeData?.openClock)}
+            onClick={() => punch("clock_in")}
+          >
+            {t("payroll.time.clockIn")}
+          </button>
+          <button
+            type="button"
+            className={styles.btnGhost}
+            disabled={!timeData?.openClock}
+            onClick={() => punch("clock_out")}
+          >
+            {t("payroll.time.clockOut")}
+          </button>
+        </div>
+      </section>
 
       <div className={styles.statGrid}>
         <div className={styles.statCard}>

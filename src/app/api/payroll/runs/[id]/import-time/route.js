@@ -18,8 +18,8 @@ export async function POST(request, { params }) {
     const context = await getAuthenticatedTenantContext(request);
     const subscriptionBlocked = getSubscriptionBlockedResponse(context);
     if (subscriptionBlocked) return subscriptionBlocked;
-    const { authenticated, tenantDbId, role  } = context;
-        if (!authenticated) return unauthenticatedResponse();
+    const { authenticated, tenantDbId, role, userId } = context;
+    if (!authenticated) return unauthenticatedResponse();
     if (!canWrite(role)) return forbiddenResponse();
 
     const { id } = await params;
@@ -27,6 +27,7 @@ export async function POST(request, { params }) {
       tenantDbId,
       role,
       runId: id,
+      actorUserId: userId,
     });
 
     return Response.json({ success: true, data: result });

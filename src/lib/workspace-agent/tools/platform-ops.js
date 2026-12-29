@@ -5,7 +5,12 @@ import { getCalendarEventsForRange } from "@/lib/calendar-events-server";
 import { buildJobInsertFromEstimate } from "@/lib/estimate-to-job";
 import { normalizeEstimateStatusToken } from "@/lib/estimate-serializer";
 import { normalizeRecipients, sendEmail } from "@/lib/email";
+import { escapeHtml } from "@/lib/html-text";
 import { PAYROLL_TABLES } from "@/lib/payroll-constants";
+import {
+  deletePayrollWorkerAuthUser,
+  provisionPayrollWorkerAuth,
+} from "@/lib/payroll-employee-auth.js";
 import {
   findDuplicateEmployeeGroups,
 } from "@/lib/payroll-employee-duplicates";
@@ -107,7 +112,7 @@ export async function aiSendInvoice(tenantId, userId, role, args = {}) {
     to: recipientEmail,
     subject,
     text,
-    html: `<p>${text.replace(/\n/g, "<br />")}</p>`,
+    html: `<p>${escapeHtml(text).replace(/\n/g, "<br />")}</p>`,
     metadata: {
       tenantId,
       invoiceId: invoice.id,
@@ -504,7 +509,16 @@ export async function aiCreatePayrollEmployee(tenantId, userId, role, args = {})
   }
 
   const settings = await getPayrollSettingsForTenant({ tenantDbId: tenantId, role });
-  const row = buildEmployeeInsertRow(args, tenantId, userId);
+  const workerAuth = await provisionPayrollWorkerAuth({
+    email: args.email,
+    firstName: args.firstName,
+    lastName: args.lastName,
+    tenantDbId: tenantId,
+  });
+  const row = buildEmployeeInsertRow(args, tenantId, {
+    createdByUserId: userId,
+    workerUserId: workerAuth.userId,
+  });
   if (!row.work_state && settings.defaultWorkState) {
     row.work_state = String(settings.defaultWorkState).toUpperCase();
   }
@@ -515,11 +529,18 @@ export async function aiCreatePayrollEmployee(tenantId, userId, role, args = {})
     .insert(row)
     .select("*")
     .single();
-  if (error) throw new Error(error.message);
+  if (error) {
+    await deletePayrollWorkerAuthUser(workerAuth.userId);
+    throw new Error(error.message);
+  }
 
   return {
     ok: true,
     employee: serializePayrollEmployee(data),
+    workerCredentials: {
+      email: data.email,
+      initialPassword: workerAuth.initialPassword,
+    },
   };
 }
 

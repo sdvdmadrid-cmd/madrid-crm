@@ -9,6 +9,11 @@ import {
   serializePayrollEmployee,
 } from "@/lib/payroll-serializer";
 import {
+  attachWorkerAuthToPayrollEmployee,
+  deletePayrollWorkerAuthUser,
+  provisionPayrollWorkerAuth,
+} from "@/lib/payroll-employee-auth.js";
+import {
   findEmployeeByCreateIdempotencyKey,
 } from "@/lib/payroll-service";
 import { applyMutationCsrfGuard } from "@/lib/mutation-guard";
@@ -17,6 +22,7 @@ import { supabaseAdmin } from "@/lib/supabase-admin";
 import { scopeByTenant } from "@/lib/tenant-scope";
 import {
   canManageSensitive,
+  canRead,
   canWrite,
   forbiddenResponse,
   getAuthenticatedTenantContext,
@@ -37,6 +43,7 @@ export async function GET(request) {
     if (subscriptionBlocked) return subscriptionBlocked;
     const { authenticated, tenantDbId, role  } = context;
         if (!authenticated) return unauthenticatedResponse();
+    if (!canRead(role)) return forbiddenResponse();
 
     const url = new URL(request.url);
     const status = url.searchParams.get("status") || "active";
@@ -92,12 +99,51 @@ export async function POST(request) {
         idempotencyKey,
       });
       if (existing) {
+        if (!existing.userId) {
+          try {
+            const { row, workerAuth } = await attachWorkerAuthToPayrollEmployee({
+              tenantDbId,
+              employeeId: existing.id,
+              email: existing.email || body.email,
+              firstName: existing.firstName || body.firstName,
+              lastName: existing.lastName || body.lastName,
+            });
+            return json({
+              success: true,
+              data: serializePayrollEmployee(row),
+              idempotentReplay: true,
+              workerCredentials: {
+                email: row.email,
+                initialPassword: workerAuth.initialPassword,
+                linkedExistingAuth: workerAuth.linkedExistingAuth === true,
+              },
+            });
+          } catch (authError) {
+            return json({ success: false, error: authError.message }, 400);
+          }
+        }
         return json({ success: true, data: existing, idempotentReplay: true });
       }
     }
 
     const settings = await getPayrollSettingsForTenant({ tenantDbId, role });
-    const row = buildEmployeeInsertRow(body, tenantDbId, userId);
+
+    let workerAuth = null;
+    try {
+      workerAuth = await provisionPayrollWorkerAuth({
+        email: body.email,
+        firstName: body.firstName,
+        lastName: body.lastName,
+        tenantDbId,
+      });
+    } catch (authError) {
+      return json({ success: false, error: authError.message }, 400);
+    }
+
+    const row = buildEmployeeInsertRow(body, tenantDbId, {
+      createdByUserId: userId,
+      workerUserId: workerAuth.userId,
+    });
     if (idempotencyKey) {
       row.create_idempotency_key = idempotencyKey;
     }
@@ -145,6 +191,7 @@ export async function POST(request) {
       .single();
 
     if (error) {
+      await deletePayrollWorkerAuthUser(workerAuth.userId);
       if (
         idempotencyKey &&
         /duplicate key|unique constraint/i.test(error.message || "")
@@ -161,7 +208,15 @@ export async function POST(request) {
       throw new Error(error.message);
     }
 
-    return json({ success: true, data: serializePayrollEmployee(data) });
+    return json({
+      success: true,
+      data: serializePayrollEmployee(data),
+      workerCredentials: {
+        email: data.email,
+        initialPassword: workerAuth.initialPassword,
+        linkedExistingAuth: workerAuth.linkedExistingAuth === true,
+      },
+    });
   } catch (error) {
     console.error("[api/payroll/employees][POST]", error);
     return json({ success: false, error: error.message }, 500);

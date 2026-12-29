@@ -5,7 +5,6 @@ import { PAYROLL_TABLES } from "@/lib/payroll-constants.js";
 import { serializePayrollEmployee } from "@/lib/payroll-serializer.js";
 import { listEmployeePayrollHistory } from "@/lib/payroll-service.js";
 import { applyMutationCsrfGuard } from "@/lib/mutation-guard";
-import { buildEmployeeInsertRow } from "@/lib/payroll-serializer.js";
 import { encryptDirectDeposit } from "@/lib/payroll-pii.js";
 
 export const dynamic = "force-dynamic";
@@ -76,16 +75,45 @@ export async function PATCH(request) {
       return Response.json({ success: false, error: "Employee profile not found." }, { status: 404 });
     }
 
-    const body = await request.json();
-    const row = buildEmployeeInsertRow(body, tenantDbId, userId);
-    delete row.tenant_id;
-    delete row.created_by;
-    delete row.tax_form;
-    delete row.pay_type;
-    delete row.hourly_rate;
-    delete row.annual_salary;
-    delete row.federal_exempt;
-    delete row.state_exempt;
+    const body = await request.json().catch(() => ({}));
+    // Self-service allowlist only — never status, pay rates, tax form, balances, or hire/term.
+    const row = {
+      first_name: body.firstName != null ? String(body.firstName).trim() : undefined,
+      last_name: body.lastName != null ? String(body.lastName).trim() : undefined,
+      email: body.email != null ? String(body.email).trim().toLowerCase() : undefined,
+      phone: body.phone != null ? String(body.phone).trim() : undefined,
+      address_street:
+        body.addressStreet != null ? String(body.addressStreet).trim() : undefined,
+      address_city: body.addressCity != null ? String(body.addressCity).trim() : undefined,
+      address_state:
+        body.addressState != null
+          ? String(body.addressState).trim().toUpperCase()
+          : undefined,
+      address_zip: body.addressZip != null ? String(body.addressZip).trim() : undefined,
+      filing_status:
+        body.filingStatus != null
+          ? String(body.filingStatus).trim().toLowerCase()
+          : undefined,
+      w4_extra_withholding:
+        body.w4ExtraWithholding != null ? Number(body.w4ExtraWithholding) : undefined,
+      w4_data:
+        body.w4Data && typeof body.w4Data === "object" ? body.w4Data : undefined,
+      state_withholding_extra:
+        body.stateWithholdingExtra != null
+          ? Number(body.stateWithholdingExtra)
+          : undefined,
+      state_withholding_data:
+        body.stateWithholdingData && typeof body.stateWithholdingData === "object"
+          ? body.stateWithholdingData
+          : undefined,
+      date_of_birth: body.dateOfBirth != null ? body.dateOfBirth : undefined,
+      updated_at: new Date().toISOString(),
+    };
+    for (const key of Object.keys(row)) {
+      if (row[key] === undefined || (typeof row[key] === "number" && !Number.isFinite(row[key]))) {
+        delete row[key];
+      }
+    }
 
     if (body.directDeposit) {
       const dd = encryptDirectDeposit(body.directDeposit);
@@ -95,8 +123,10 @@ export async function PATCH(request) {
 
     const { data, error } = await supabaseAdmin
       .from(PAYROLL_TABLES.EMPLOYEES)
-      .update({ ...row, updated_at: new Date().toISOString() })
+      .update(row)
       .eq("id", employee.id)
+      .eq("tenant_id", tenantDbId)
+      .eq("user_id", userId)
       .select("*")
       .single();
 

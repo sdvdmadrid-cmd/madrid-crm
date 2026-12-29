@@ -1,16 +1,19 @@
 import "server-only";
 
 import { PAYROLL_TABLES, MUTABLE_RUN_STATUSES } from "./payroll-constants.js";
+import { logPayrollAudit } from "./payroll-corrections.js";
+import { resolvePayrollEmployeeForTimeAction } from "./payroll-employee-resolve.js";
 import { roundMoney } from "./payroll-money.js";
 import { getPayrollSettingsForTenant } from "./payroll-settings-service.js";
+import { fetchTenantTimeRowsForPeriod } from "./payroll-time-period-queries.js";
+import { buildPayPeriodRunLineFromRows } from "./payroll-time-aggregation-core.js";
 import {
-  aggregateTimeForPayRun,
-  buildRunLineFromTimeEntries,
   computeHoursFromClock,
   groupTimeEntriesByEmployee,
 } from "./payroll-time-utils.js";
 import { supabaseAdmin } from "./supabase-admin.js";
 import { scopeByTenant } from "./tenant-scope.js";
+import { isWorkerRole } from "./access-control.js";
 
 export {
   aggregateTimeForPayRun,
@@ -44,15 +47,27 @@ export async function clockIn({
   jobId,
   hourlyRate,
   userId,
+  role,
   metadata = {},
 }) {
+  const employee = await resolvePayrollEmployeeForTimeAction({
+    tenantDbId,
+    userId,
+    role,
+    requestedEmployeeId: employeeId,
+  });
+  const resolvedEmployeeId = employee.id;
+  const serverHourlyRate = Number(employee.hourly_rate || 0);
+  const stampedRate =
+    serverHourlyRate > 0 ? serverHourlyRate : Number(hourlyRate || 0);
+
   const now = new Date().toISOString();
 
   const { data: openEntry } = await supabaseAdmin
     .from(PAYROLL_TABLES.TIME_ENTRIES)
     .select("id")
     .eq("tenant_id", tenantDbId)
-    .eq("employee_id", employeeId)
+    .eq("employee_id", resolvedEmployeeId)
     .eq("status", "open")
     .is("clock_out", null)
     .maybeSingle();
@@ -63,14 +78,14 @@ export async function clockIn({
 
   const row = {
     tenant_id: tenantDbId,
-    employee_id: employeeId,
+    employee_id: resolvedEmployeeId,
     job_id: jobId || null,
     entry_type: "regular",
     status: "open",
     clock_in: now,
     clock_out: null,
     hours: 0,
-    hourly_rate: Number(hourlyRate || 0),
+    hourly_rate: stampedRate,
     metadata,
     created_by: userId || null,
     created_at: now,
@@ -84,15 +99,39 @@ export async function clockIn({
     .single();
 
   if (error) throw new Error(error.message);
+
+  await logPayrollAudit({
+    tenantDbId,
+    actorId: userId,
+    entityType: "payroll_time_entry",
+    entityId: data.id,
+    action: "clock_in",
+    afterSnapshot: serializeTimeEntry(data),
+    notes: isWorkerRole(role) ? "worker_self_clock_in" : "admin_clock_in",
+  });
+
   return serializeTimeEntry(data);
 }
 
-export async function clockOut({ tenantDbId, employeeId, notes = "" }) {
+export async function clockOut({
+  tenantDbId,
+  employeeId,
+  notes = "",
+  userId,
+  role,
+}) {
+  const employee = await resolvePayrollEmployeeForTimeAction({
+    tenantDbId,
+    userId,
+    role,
+    requestedEmployeeId: employeeId,
+  });
+  const resolvedEmployeeId = employee.id;
   const { data: openEntry, error: findError } = await supabaseAdmin
     .from(PAYROLL_TABLES.TIME_ENTRIES)
     .select("*")
     .eq("tenant_id", tenantDbId)
-    .eq("employee_id", employeeId)
+    .eq("employee_id", resolvedEmployeeId)
     .eq("status", "open")
     .is("clock_out", null)
     .maybeSingle();
@@ -102,12 +141,17 @@ export async function clockOut({ tenantDbId, employeeId, notes = "" }) {
 
   const now = new Date().toISOString();
   const hours = computeHoursFromClock(openEntry.clock_in, now);
+  const stampedRate =
+    Number(openEntry.hourly_rate || 0) > 0
+      ? Number(openEntry.hourly_rate)
+      : Number(employee.hourly_rate || 0);
 
   const { data, error } = await supabaseAdmin
     .from(PAYROLL_TABLES.TIME_ENTRIES)
     .update({
       clock_out: now,
       hours,
+      hourly_rate: stampedRate,
       status: "submitted",
       notes: notes || openEntry.notes || "",
       updated_at: now,
@@ -117,6 +161,18 @@ export async function clockOut({ tenantDbId, employeeId, notes = "" }) {
     .single();
 
   if (error) throw new Error(error.message);
+
+  await logPayrollAudit({
+    tenantDbId,
+    actorId: userId,
+    entityType: "payroll_time_entry",
+    entityId: data.id,
+    action: "clock_out",
+    beforeSnapshot: serializeTimeEntry(openEntry),
+    afterSnapshot: serializeTimeEntry(data),
+    notes: isWorkerRole(role) ? "worker_self_clock_out" : "admin_clock_out",
+  });
+
   return serializeTimeEntry(data);
 }
 
@@ -164,6 +220,7 @@ export async function listTimeEntries({
   status,
   limit = 100,
   offset = 0,
+  restrictToEmployeeId,
 }) {
   let query = supabaseAdmin
     .from(PAYROLL_TABLES.TIME_ENTRIES)
@@ -172,7 +229,8 @@ export async function listTimeEntries({
     .order("created_at", { ascending: false })
     .range(offset, offset + limit - 1);
 
-  if (employeeId) query = query.eq("employee_id", employeeId);
+  const scopedEmployeeId = restrictToEmployeeId || employeeId;
+  if (scopedEmployeeId) query = query.eq("employee_id", scopedEmployeeId);
   if (jobId) query = query.eq("job_id", jobId);
   if (status) query = query.eq("status", status);
 
@@ -201,7 +259,12 @@ export async function approveTimeEntry({ tenantDbId, entryId }) {
   return serializeTimeEntry(data);
 }
 
-export async function importTimeEntriesForRun({ tenantDbId, role, runId }) {
+export async function importTimeEntriesForRun({
+  tenantDbId,
+  role,
+  runId,
+  actorUserId,
+}) {
   const { data: run, error: runError } = await scopeByTenant(
     supabaseAdmin.from(PAYROLL_TABLES.RUNS).select("*").eq("id", runId).maybeSingle(),
     { tenantDbId, role },
@@ -217,15 +280,12 @@ export async function importTimeEntriesForRun({ tenantDbId, role, runId }) {
   const periodStart = run.period_start;
   const periodEnd = run.period_end;
 
-  const { data: timeEntries, error: entriesError } = await supabaseAdmin
-    .from(PAYROLL_TABLES.TIME_ENTRIES)
-    .select("*")
-    .eq("tenant_id", tenantDbId)
-    .in("status", ["submitted", "approved"])
-    .gte("created_at", `${periodStart}T00:00:00Z`)
-    .lte("created_at", `${periodEnd}T23:59:59Z`);
-
-  if (entriesError) throw new Error(entriesError.message);
+  const timeEntries = await fetchTenantTimeRowsForPeriod({
+    tenantDbId,
+    periodStart,
+    periodEnd,
+    unlinkedOnly: true,
+  });
 
   const { data: employees, error: employeesError } = await supabaseAdmin
     .from(PAYROLL_TABLES.EMPLOYEES)
@@ -241,10 +301,13 @@ export async function importTimeEntriesForRun({ tenantDbId, role, runId }) {
 
   const grouped = groupTimeEntriesByEmployee(
     (timeEntries || []).map((entry) => ({
+      employee_id: entry.employee_id,
       employeeId: entry.employee_id,
       hours: entry.hours,
       entryType: entry.entry_type,
+      entry_type: entry.entry_type,
       hourlyRate: entry.hourly_rate,
+      hourly_rate: entry.hourly_rate,
     })),
   );
 
@@ -253,8 +316,24 @@ export async function importTimeEntriesForRun({ tenantDbId, role, runId }) {
   let autoSplitCount = 0;
   const lines = [];
 
+  const entryIdsByEmployee = new Map();
+  for (const row of timeEntries || []) {
+    const list = entryIdsByEmployee.get(row.employee_id) || [];
+    list.push(row.id);
+    entryIdsByEmployee.set(row.employee_id, list);
+  }
+
   for (const [employeeId, entries] of grouped) {
-    const line = buildRunLineFromTimeEntries(entries, settings, scheduleType);
+    const line = buildPayPeriodRunLineFromRows(
+      entries.map((e) => ({
+        employee_id: employeeId,
+        hours: e.hours,
+        entry_type: e.entryType || e.entry_type,
+        hourly_rate: e.hourlyRate || e.hourly_rate,
+      })),
+      settings,
+      scheduleType,
+    );
     const totalHours =
       line.hoursRegular + line.hoursOvertime + line.ptoHours + line.sickHours;
     if (totalHours <= 0) continue;
@@ -273,9 +352,25 @@ export async function importTimeEntriesForRun({ tenantDbId, role, runId }) {
       created_at: now,
     };
 
-    await supabaseAdmin.from(PAYROLL_TABLES.RUN_ITEMS).upsert(itemRow, {
-      onConflict: "run_id,employee_id",
-    });
+    const { data: upsertedItem } = await supabaseAdmin
+      .from(PAYROLL_TABLES.RUN_ITEMS)
+      .upsert(itemRow, { onConflict: "run_id,employee_id" })
+      .select("id")
+      .single();
+
+    if (upsertedItem?.id) {
+      const entryIds = entryIdsByEmployee.get(employeeId) || [];
+      if (entryIds.length) {
+        await supabaseAdmin
+          .from(PAYROLL_TABLES.TIME_ENTRIES)
+          .update({
+            pay_run_item_id: upsertedItem.id,
+            updated_at: now,
+          })
+          .eq("tenant_id", tenantDbId)
+          .in("id", entryIds);
+      }
+    }
 
     importedCount += 1;
     if (line.autoSplitApplied) autoSplitCount += 1;
@@ -291,10 +386,24 @@ export async function importTimeEntriesForRun({ tenantDbId, role, runId }) {
     .update({ updated_at: now })
     .eq("id", runId);
 
-  return {
+  const summary = {
     importedCount,
     autoSplitCount,
     autoSplitOvertime: settings.autoSplitOvertime !== false,
+    periodStart,
+    periodEnd,
     lines,
   };
+
+  await logPayrollAudit({
+    tenantDbId,
+    actorId: actorUserId,
+    entityType: "payroll_run",
+    entityId: runId,
+    action: "import_time_entries",
+    afterSnapshot: summary,
+    notes: `Imported ${importedCount} employee line(s) from time tracking.`,
+  });
+
+  return summary;
 }
