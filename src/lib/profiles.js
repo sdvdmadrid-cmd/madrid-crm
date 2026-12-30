@@ -16,10 +16,11 @@ async function getSupabaseAdmin() {
 
 const PROFILES = "profiles";
 
-function toPersistedProfileRole(role) {
+export function toPersistedProfileRole(role) {
   const normalized = normalizeAppRole(role);
   if (normalized === "super_admin") return "admin";
   if (normalized === "admin") return "admin";
+  if (normalized === "owner") return "owner";
   return "worker";
 }
 
@@ -83,7 +84,6 @@ export async function upsertProfile({ id, tenantId, role }) {
       {
         id,
         tenant_id: tenantId,
-        // profiles.role only supports admin/worker in current DB constraint.
         role: toPersistedProfileRole(role),
       },
       { onConflict: "id" },
