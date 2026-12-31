@@ -1,7 +1,7 @@
 import "server-only";
 
 import { createClient } from "@supabase/supabase-js";
-import { normalizeAppRole } from "@/lib/access-control";
+import { resolveAuthorizedRole } from "@/lib/access-control";
 import { isPlatformOperatorEmail } from "@/lib/platform-operator";
 import { getSessionFromRequest } from "@/lib/auth";
 import { applyComplimentarySessionFields, isComplimentaryTenant } from "@/lib/complimentary-access";
@@ -63,12 +63,14 @@ export function normalizeAuthUser(user, profile = null) {
       userMetadata.tenantId ||
       "default",
     tenantDbId,
-    role: normalizeAppRole(
-      // Platform operator emails always resolve to super_admin (Mission Control).
-      appMetadata.role === "super_admin" || isPlatformOperatorEmail(user?.email)
-        ? "super_admin"
-        : profile?.role || appMetadata.role || userMetadata.role,
-    ),
+    role: resolveAuthorizedRole({
+      profileRole: profile?.role,
+      appRole: appMetadata.role,
+      userRole: userMetadata.role,
+      isPlatformOperator: isPlatformOperatorEmail(user?.email),
+      profileId: profile?.id,
+      profileTenantId: profile?.tenantId,
+    }),
     businessType: userMetadata.businessType || userMetadata.industry || "",
     isSubscribed: userMetadata.isSubscribed === true,
     billPaymentsSubscribed: userMetadata.billPaymentsSubscribed === true,
