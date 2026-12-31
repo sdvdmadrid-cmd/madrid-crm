@@ -6,6 +6,18 @@ const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
 const SUPABASE_PUBLISHABLE_KEY =
   process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || "";
 
+/** Lets account-creating tests refuse a hosted database. Not reported in production. */
+function databaseLocation() {
+  if (process.env.NODE_ENV === "production") return {};
+  let host = "";
+  try {
+    host = new URL(SUPABASE_URL).hostname;
+  } catch {
+    host = "";
+  }
+  return { databaseLocal: ["127.0.0.1", "localhost", "[::1]"].includes(host) };
+}
+
 async function checkSupabase() {
   if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY) {
     return {
@@ -124,6 +136,7 @@ export async function GET() {
           String(process.env.STRIPE_CONNECT_ENABLED || "").toLowerCase() ===
           "true",
         turnstile: getTurnstileStatus(),
+        ...databaseLocation(),
         uptimeSeconds: Math.floor(process.uptime()),
         responseMs: Date.now() - startedAt,
         timestamp: new Date().toISOString(),

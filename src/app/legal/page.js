@@ -12,6 +12,7 @@ const VERSION = "v1.0-April-2026";
 
 const SECTIONS = [
   { id: "terms", label: "Terms of Service" },
+  { id: "lost-disputes", label: "Lost disputes" },
   { id: "privacy", label: "Privacy Policy" },
   { id: "payment", label: "Payment Authorization" },
   { id: "sms", label: "SMS & TCPA Consent" },
@@ -228,6 +229,14 @@ export default function LegalPage() {
               re-acceptance before continued use.
             </Para>
 
+            <SectionAnchor id="lost-disputes" />
+            <SubHeading>1.9 Lost Disputes</SubHeading>
+            <Para>
+              If a client payment collected through FieldBase is disputed and
+              the dispute is lost, FieldBase does not pay a lost dispute. The
+              company pays it.
+            </Para>
+
             {/* ── PRIVACY POLICY ── */}
             <div className="my-8 border-t border-gray-100" />
             <SectionAnchor id="privacy" />
@@ -357,6 +366,26 @@ export default function LegalPage() {
               within 30 days of the charge date. Initiating a chargeback
               without first contacting support may result in immediate
               account suspension.
+            </Para>
+
+            <SubHeading>3.7 Card Payment Fees</SubHeading>
+            <Para>
+              When your client pays an invoice by card through FieldBase, we
+              deduct a fee from that payment before the rest reaches your
+              Stripe balance. The fee covers card processing and a FieldBase
+              service fee. The current rates are shown in Settings, Client
+              payments, before you connect your Stripe account. We may change
+              the rates with notice. Your client is charged only the invoice
+              balance. The fee is not returned when a payment is refunded or
+              disputed.
+            </Para>
+            <Para>
+              If your client disputes a card payment and the dispute is lost,
+              you are responsible for the disputed amount. Nothing is taken
+              while the dispute is open. After a loss we take the disputed
+              amount back from your Stripe balance. If your balance is too low,
+              you owe us that amount until it is paid, and we may try again to
+              take it from your Stripe balance.
             </Para>
 
             {/* ── SMS & TCPA ── */}

@@ -163,6 +163,16 @@ export default function InvoiceRevenueSummaryClient({ scope = "tenant" }) {
                 <dt>{t("invoiceSummary.overdue", { defaultValue: "Overdue" })}</dt>
                 <dd>{counts.overdueCount || 0}</dd>
               </div>
+              {counts.returnedCount > 0 ? (
+                <div>
+                  <dt>
+                    {t("invoiceSummary.returned", {
+                      defaultValue: "Refunded or disputed",
+                    })}
+                  </dt>
+                  <dd>{counts.returnedCount}</dd>
+                </div>
+              ) : null}
               <div>
                 <dt>{t("invoiceSummary.drafts", { defaultValue: "Drafts" })}</dt>
                 <dd>{counts.draftCount || 0}</dd>

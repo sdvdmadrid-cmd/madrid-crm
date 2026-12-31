@@ -14,6 +14,9 @@ import {
   verifyEstimatePublicAccess,
 } from "@/lib/estimate-public-access";
 import { isSignatureRequiredForEstimate } from "@/lib/estimate-signature-policy";
+import { customerDocumentServices } from "@/lib/trade-estimate-pricing";
+import { customerDocumentPretaxTotal } from "@/lib/estimate-stored-totals";
+import { customerFacingEstimateNotes } from "@/lib/estimate-pdf-content";
 
 const ESTIMATES_TABLE = "estimates";
 
@@ -99,11 +102,14 @@ export async function GET(request, { params }) {
       clientPhone: parsedNotes.clientPhone || "",
       address: parsedNotes.address,
       status: String(data.status || "draft").toLowerCase(),
-      services: Array.isArray(data.items) ? data.items : [],
-      subtotal: toNumber(data.subtotal),
+      services: customerDocumentServices(
+        Array.isArray(data.items) ? data.items : [],
+        customerDocumentPretaxTotal(data.subtotal, data.tax, data.total),
+      ),
+      subtotal: customerDocumentPretaxTotal(data.subtotal, data.tax, data.total),
       tax: toNumber(data.tax),
       total,
-      notes: parsedNotes.noteText,
+      notes: customerFacingEstimateNotes(parsedNotes.noteText),
       audit: publicAudit,
       signatureRequired,
       signatureThreshold,
@@ -114,6 +120,7 @@ export async function GET(request, { params }) {
         companyName: branding.companyName || "",
         logoUrl: branding.logoUrl || "",
         logoPlacement: branding.logoPlacement || "top_left",
+        documentLanguage: branding.documentLanguage || "en",
       },
     },
   });

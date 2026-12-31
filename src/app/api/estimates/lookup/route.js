@@ -1,5 +1,7 @@
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import {
+  canRead,
+  forbiddenResponse,
   getAuthenticatedTenantContext,
   getSubscriptionBlockedResponse,
   unauthenticatedResponse,
@@ -18,6 +20,7 @@ export async function GET(request) {
     if (subscriptionBlocked) return subscriptionBlocked;
     const { tenantDbId, authenticated  } = context;
         if (!authenticated) return unauthenticatedResponse();
+    if (!canRead(context.role)) return forbiddenResponse();
 
     const { searchParams } = new URL(request.url);
     const rawQ = String(searchParams.get("q") || "").trim();

@@ -7,6 +7,8 @@ import {
 import { enforceSameOriginForMutation } from "@/lib/request-security";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import {
+  canRead,
+  forbiddenResponse,
   getAuthenticatedTenantContext,
   getSubscriptionBlockedResponse,
   unauthenticatedResponse,
@@ -209,6 +211,7 @@ export async function GET(request) {
         if (!context?.authenticated) {
       return unauthenticatedResponse();
     }
+    if (!canRead(context.role)) return forbiddenResponse();
     const { tenantDbId } = context;
 
     const key = cacheKey(tenantDbId);
@@ -257,6 +260,7 @@ export async function DELETE(request) {
         if (!context?.authenticated) {
       return unauthenticatedResponse();
     }
+    if (!canRead(context.role)) return forbiddenResponse();
 
     await deleteApiResponseCache(cacheKey(context.tenantDbId));
     return new Response(JSON.stringify({ success: true }), {

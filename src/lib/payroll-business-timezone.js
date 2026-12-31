@@ -137,7 +137,8 @@ function timezoneOffsetMs(utcDate, timeZone) {
     Number(parts.year),
     Number(parts.month) - 1,
     Number(parts.day),
-    Number(parts.hour),
+    // Some engines write midnight as 24.
+    Number(parts.hour) % 24,
     Number(parts.minute),
     Number(parts.second),
   );
@@ -158,6 +159,44 @@ function zonedLocalToUtc(plainYmd, time, timeZone) {
   );
   const offset = timezoneOffsetMs(new Date(utcGuess), timeZone);
   return new Date(utcGuess - offset);
+}
+
+const DAY_MS = 86_400_000;
+
+/**
+ * "YYYY-MM-DDTHH:mm" in `timeZone` → UTC `Date`.
+ * Null for a time that does not exist there (spring clock change).
+ * A time that happens twice (autumn clock change) gives the later one.
+ */
+export function zonedInputToUtc(value, timeZone = DEFAULT_BUSINESS_TIME_ZONE) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::\d{2})?$/.exec(String(value || "").trim());
+  if (!match) return null;
+  const [y, m, d, hour, minute] = match.slice(1).map(Number);
+  const wall = Date.UTC(y, m - 1, d, hour, minute);
+  if (new Date(wall).toISOString().slice(0, 16) !== match[0].slice(0, 16)) return null;
+  const instants = [wall - DAY_MS, wall + DAY_MS]
+    .map((near) => wall - timezoneOffsetMs(new Date(near), timeZone))
+    .filter((instant) => instant + timezoneOffsetMs(new Date(instant), timeZone) === wall);
+  return instants.length ? new Date(Math.max(...instants)) : null;
+}
+
+/** Instant → "YYYY-MM-DDTHH:mm" in `timeZone`, for a datetime-local input. */
+export function toZonedInput(instant, timeZone = DEFAULT_BUSINESS_TIME_ZONE) {
+  const date = new Date(instant);
+  if (!instant || !Number.isFinite(date.getTime())) return "";
+  const wall = date.getTime() + timezoneOffsetMs(new Date(Math.floor(date.getTime() / 1000) * 1000), timeZone);
+  return new Date(wall).toISOString().slice(0, 16);
+}
+
+/** "Wed, Dec 30, 7:02 AM" in the company's time zone. */
+export function formatShiftTime(instant, { timeZone, locale = "en", dateOnly = false, timeOnly = false } = {}) {
+  const date = new Date(instant);
+  if (!instant || !Number.isFinite(date.getTime())) return "";
+  return new Intl.DateTimeFormat(locale, {
+    timeZone: isValidIanaTimeZone(timeZone) ? timeZone : undefined,
+    ...(timeOnly ? {} : { weekday: "short", month: "short", day: "numeric" }),
+    ...(dateOnly ? {} : { hour: "numeric", minute: "2-digit" }),
+  }).format(date);
 }
 
 function addDaysToYmd(ymd, deltaDays) {

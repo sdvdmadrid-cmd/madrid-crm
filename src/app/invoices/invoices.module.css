@@ -1831,6 +1831,13 @@
   box-shadow: 0 4px 16px rgba(15, 23, 42, 0.08);
 }
 
+/* The hover transform gives every card its own layer, so without this the next card
+   covers the open menu and takes the tap. */
+.listCard:has(.listCardMenu) {
+  position: relative;
+  z-index: 20;
+}
+
 .listCardMain {
   min-width: 0;
   flex: 1;
@@ -1927,6 +1934,90 @@
   color: #6b7280;
 }
 
+.statusBadge_refunded,
+.statusBadge_partlyrefunded {
+  background: #f5f3ff;
+  color: #5b21b6;
+}
+
+.statusBadge_disputed,
+.statusBadge_disputelost {
+  background: #fef2f2;
+  color: #991b1b;
+}
+
+.returnNote {
+  margin-top: 8px;
+}
+
+.returnNote p {
+  margin: 4px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+  font-weight: 600;
+  color: #7c2d12;
+}
+
+.refundField {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 14px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.refundRows {
+  margin: 0 0 16px;
+  font-size: 14px;
+}
+
+.refundRows div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 8px 0;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.refundRows dt {
+  color: #475569;
+}
+
+.refundRows dd {
+  margin: 0;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.paymentModal .refundText,
+.paymentModal .refundError {
+  margin: 0 0 12px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: #334155;
+}
+
+.paymentModal .refundError {
+  color: #b91c1c;
+}
+
+.btnRefund {
+  padding: 12px 20px;
+  border-radius: 10px;
+  border: none;
+  font-weight: 600;
+  cursor: pointer;
+  font-size: 14px;
+  background: #b91c1c;
+  color: #fff;
+}
+
+.btnRefund:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 .listCardMenuWrap {
   position: relative;
   flex-shrink: 0;
@@ -2008,6 +2099,7 @@
   display: grid;
   place-items: center;
   padding: 20px;
+  overflow-y: auto;
   background: rgba(15, 23, 42, 0.35);
   backdrop-filter: blur(4px);
 }

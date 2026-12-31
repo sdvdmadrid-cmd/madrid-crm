@@ -18,7 +18,7 @@ FieldBase is a B2B SaaS platform for home-service and field-service contractors 
 
 ## Product / use case (paragraph)
 
-FieldBase provides operational software (CRM, jobs, calendar, estimates, invoices, optional bill-pay tools) to independent contractors and small trade businesses. When a contractor sends an invoice, their customer pays by card through Stripe Checkout. We use **Stripe Connect Express** with **destination charges**: the payment is created on the platform account, funds transfer to the contractor’s connected account, and FieldBase retains an **application fee** (approximately 0.75% of the transaction, configurable). Contractors complete identity verification and bank payout setup through Stripe-hosted Account Links. FieldBase does not hold customer funds outside Stripe; we are not a money transmitter. SaaS subscription billing for the platform itself is charged separately on the platform Stripe account (not via Connect splits).
+FieldBase provides operational software (CRM, jobs, calendar, estimates, invoices, optional bill-pay tools) to independent contractors and small trade businesses. When a contractor sends an invoice, their customer pays by card through Stripe Checkout. We use **Stripe Connect Express** with **destination charges**: the payment is created on the platform account, funds transfer to the contractor’s connected account, and FieldBase retains an **application fee** that covers Stripe’s processing cost (2.9% + $0.30) plus a FieldBase margin (approximately 0.75% of the transaction, configurable). Contractors complete identity verification and bank payout setup through Stripe-hosted Account Links. FieldBase does not hold customer funds outside Stripe; we are not a money transmitter. SaaS subscription billing for the platform itself is charged separately on the platform Stripe account (not via Connect splits).
 
 ---
 
@@ -43,7 +43,7 @@ FieldBase provides operational software (CRM, jobs, calendar, estimates, invoice
 ## Charge model
 
 - **Destination charges** with `transfer_data.destination` = contractor `acct_...`
-- **Application fee** on each customer payment (platform revenue on transactions)
+- **Application fee** on each customer payment (covers Stripe processing cost plus the FieldBase margin)
 - No separate charges and transfers for MVP; single Checkout session per invoice
 
 ---

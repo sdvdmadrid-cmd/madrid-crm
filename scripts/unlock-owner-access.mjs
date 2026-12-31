@@ -108,10 +108,11 @@ if (updateError) {
 const { error: profileError } = await admin
   .from("profiles")
   .update({ role: targetRole })
-  .eq("user_id", user.id);
+  .eq("id", user.id);
 
-if (profileError && !String(profileError.message || "").toLowerCase().includes("column")) {
-  console.warn("profiles update warning:", profileError.message);
+if (profileError) {
+  console.error("profiles update error:", profileError.message);
+  process.exit(1);
 }
 
 const refreshedRole = updatedData?.user?.app_metadata?.role || targetRole;

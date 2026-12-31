@@ -20,15 +20,40 @@ export function normalizeAppRole(role) {
 }
 
 /**
- * Session role. Profile wins. app_metadata is the service-role fallback.
+ * Signups between May and December 2026 stored company owners as "worker" in profiles.
+ * Such a row is the login's own company (tenant_id = id), which a payroll worker never has.
+ * Missing ids keep the stored role.
+ */
+export function isOwnerStoredAsWorker({
+  profileRole = "",
+  appRole = "",
+  profileId = "",
+  profileTenantId = "",
+} = {}) {
+  const id = String(profileId || "").trim();
+  const tenantId = String(profileTenantId || "").trim();
+  if (!id || !tenantId || id !== tenantId) return false;
+  if (normalizeAppRole(profileRole) !== "worker") return false;
+  const fromApp = normalizeAppRole(appRole);
+  return fromApp === "owner" || fromApp === "admin";
+}
+
+/**
+ * Session role. Profile wins, except for owners stored as workers.
+ * app_metadata is the service-role fallback.
  * user_metadata is ignored. super_admin is granted only to platform operator emails.
  */
 export function resolveAuthorizedRole({
   profileRole = "",
   appRole = "",
   isPlatformOperator = false,
+  profileId = "",
+  profileTenantId = "",
 } = {}) {
   if (isPlatformOperator) return "super_admin";
+  if (isOwnerStoredAsWorker({ profileRole, appRole, profileId, profileTenantId })) {
+    return "owner";
+  }
   const fromProfile = normalizeAppRole(profileRole);
   if (fromProfile !== DENIED_ROLE) {
     if (fromProfile === "super_admin") return DENIED_ROLE;

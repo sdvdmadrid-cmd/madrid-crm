@@ -134,7 +134,18 @@ export default function InvoiceLineItemsEditor({
               onKeyDown={(event) => handleKeyDown(event, index, 1)}
               onChange={(event) => {
                 const quantity = event.target.value;
-                updateRow(index, { quantity, qty: quantity });
+                const qtyNumber = Number(quantity);
+                const unit = Number(row.unitPrice || 0);
+                const price = Number(
+                  ((Number.isFinite(qtyNumber) && qtyNumber > 0 ? qtyNumber : 1) *
+                    (Number.isFinite(unit) ? unit : 0)).toFixed(2),
+                );
+                updateRow(index, {
+                  quantity,
+                  qty: quantity,
+                  price,
+                  amount: String(price),
+                });
               }}
             />
             <input
@@ -146,9 +157,20 @@ export default function InvoiceLineItemsEditor({
               disabled={disabled}
               data-cell={`${index}-2`}
               onKeyDown={(event) => handleKeyDown(event, index, 2)}
-              onChange={(event) =>
-                updateRow(index, { unitPrice: event.target.value })
-              }
+              onChange={(event) => {
+                const unitPrice = event.target.value;
+                const qtyNumber = Number(row.quantity ?? row.qty ?? 1);
+                const unit = Number(unitPrice);
+                const price = Number(
+                  ((Number.isFinite(qtyNumber) && qtyNumber > 0 ? qtyNumber : 1) *
+                    (Number.isFinite(unit) ? unit : 0)).toFixed(2),
+                );
+                updateRow(index, {
+                  unitPrice,
+                  price,
+                  amount: String(price),
+                });
+              }}
             />
             <div className={styles.lineItemsAmountCell}>
               ${formatMoney(lineTotal)}

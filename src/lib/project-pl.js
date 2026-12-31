@@ -30,7 +30,7 @@ async function fetchJobInvoices(tenantDbId, jobId) {
   const { data, error } = await supabaseAdmin
     .from("invoices")
     .select(
-      "id, amount, status, balance_due, paid_amount, created_at, updated_at, stripe_last_payment_at, invoice_title, internal_notes",
+      "id, amount, status, balance_due, paid_amount, payments, created_at, updated_at, stripe_last_payment_at, invoice_title, internal_notes",
     )
     .eq("tenant_id", tenantDbId)
     .eq("job_id", jobId);
@@ -182,8 +182,8 @@ export async function getJobProjectPl(tenantDbId, jobId) {
   actualCosts.billsAssignedTotal = billsAssignedTotal;
 
   const revenue =
-    invoiceSummary.paidTotal > 0
-      ? invoiceSummary.paidTotal
+    invoiceSummary.paidInvoiceCount > 0
+      ? invoiceSummary.paidInvoiceRevenue
       : invoiceSummary.invoicedTotal > 0
         ? invoiceSummary.invoicedTotal
         : estimate.estimatedRevenue;
@@ -228,7 +228,7 @@ export async function getJobProjectPl(tenantDbId, jobId) {
     status: job.status || "",
     revenue: roundMoney(revenue),
     revenueSource:
-      invoiceSummary.paidTotal > 0
+      invoiceSummary.paidInvoiceCount > 0
         ? "paid_invoices"
         : invoiceSummary.invoicedTotal > 0
           ? "invoiced"

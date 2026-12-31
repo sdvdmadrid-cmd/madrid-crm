@@ -1,0 +1,256 @@
+.page {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 24px 16px calc(24px + env(safe-area-inset-bottom));
+  background: #f4f6f9;
+  color: #0f172a;
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+}
+
+.card {
+  width: 100%;
+  max-width: 440px;
+  padding: 32px 28px;
+  border: 1px solid #e2e8f0;
+  border-radius: 20px;
+  background: #ffffff;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.06);
+}
+
+.company {
+  text-align: center;
+}
+
+.logo {
+  display: block;
+  max-width: 180px;
+  max-height: 64px;
+  margin: 0 auto 14px;
+  object-fit: contain;
+}
+
+.companyName {
+  margin: 0;
+  color: #0f172a;
+  font-size: 1.25rem;
+  font-weight: 700;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.invoiceNumber {
+  margin: 4px 0 0;
+  color: #64748b;
+  font-size: 0.95rem;
+  overflow-wrap: anywhere;
+}
+
+.amounts {
+  margin-top: 28px;
+  text-align: center;
+}
+
+.balanceLabel {
+  margin: 0;
+  color: #64748b;
+  font-size: 0.95rem;
+}
+
+.balance {
+  margin: 4px 0 0;
+  color: #0f172a;
+  font-size: clamp(2.1rem, 11vw, 2.75rem);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+
+.rows {
+  margin: 24px 0 0;
+  border-top: 1px solid #e2e8f0;
+  text-align: left;
+}
+
+.row {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid #e2e8f0;
+  font-size: 0.95rem;
+}
+
+.row dt {
+  color: #64748b;
+}
+
+.row dd {
+  margin: 0;
+  color: #0f172a;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.pay {
+  width: 100%;
+  min-height: 54px;
+  margin-top: 24px;
+  padding: 12px 16px;
+  border: 0;
+  border-radius: 12px;
+  background: #1d4ed8;
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 1.05rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.pay:hover:not(:disabled) {
+  background: #1e40af;
+}
+
+.pay:disabled {
+  opacity: 0.65;
+  cursor: progress;
+}
+
+.pay:focus-visible,
+.secondary:focus-visible,
+.language:focus-visible {
+  outline: 3px solid #93c5fd;
+  outline-offset: 2px;
+}
+
+.finePrint {
+  margin: 14px 0 0;
+  color: #64748b;
+  font-size: 0.85rem;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.error {
+  margin: 14px 0 0;
+  color: #b91c1c;
+  font-size: 0.95rem;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.status {
+  margin-top: 24px;
+  text-align: center;
+}
+
+.status:first-child {
+  margin-top: 0;
+}
+
+.icon {
+  display: inline-grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.success {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.pending {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
+.notice {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.statusTitle {
+  margin: 14px 0 0;
+  color: #0f172a;
+  font-size: 1.25rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.message {
+  margin: 8px 0 0;
+  color: #475569;
+  font-size: 1rem;
+  line-height: 1.55;
+}
+
+.secondary {
+  min-height: 46px;
+  margin-top: 18px;
+  padding: 10px 20px;
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
+  background: #ffffff;
+  color: #0f172a;
+  font-family: inherit;
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.loading {
+  margin: 0;
+  color: #64748b;
+  text-align: center;
+}
+
+.languages {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.language {
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #475569;
+  font-family: inherit;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.language[aria-pressed="true"] {
+  color: #0f172a;
+  font-weight: 700;
+}
+
+.powered {
+  margin: 0;
+  color: #475569;
+  font-size: 0.8rem;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

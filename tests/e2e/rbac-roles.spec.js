@@ -30,7 +30,7 @@ test.describe("RBAC role consistency", () => {
     expect(res.status()).toBe(403);
   });
 
-  test("contractor can patch but not delete appointments", async ({ page }) => {
+  test("worker can neither patch nor delete appointments", async ({ page }) => {
     await devLoginAs(page, "admin", "/dashboard");
 
     const stamp = Date.now();
@@ -76,12 +76,12 @@ test.describe("RBAC role consistency", () => {
         status: "Scheduled",
       },
     });
-    expect(foreignPatch.ok()).toBeTruthy();
+    expect(foreignPatch.status()).toBe(403);
 
     const foreignDelete = await page.request.delete(`/api/appointments/${id}`, {
       headers: { Origin: "http://localhost:3000" },
     });
-    expect([403, 404]).toContain(foreignDelete.status());
+    expect(foreignDelete.status()).toBe(403);
 
     await devLoginAs(page, "admin", "/dashboard");
     const adminDelete = await page.request.delete(`/api/appointments/${id}`, {

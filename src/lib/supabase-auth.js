@@ -10,6 +10,7 @@ import { getSessionFromRequest } from "@/lib/auth";
 import { applyComplimentarySessionFields, isComplimentaryTenant } from "@/lib/complimentary-access";
 import { decideSubscriptionEntitlement } from "@/lib/subscription-access-core";
 import { ensureProfileForUser, getProfileByUserId } from "@/lib/profiles";
+import { readWorkerSessionVersion } from "@/lib/worker-api-access";
 
 let supabaseAdminClientPromise = null;
 
@@ -69,6 +70,8 @@ export function normalizeAuthUser(user, profile = null) {
       profileRole: profile?.role,
       appRole: appMetadata.role,
       isPlatformOperator: isPlatformOperatorEmail(user?.email),
+      profileId: profile?.id,
+      profileTenantId: profile?.tenantId,
     }),
     businessType: userMetadata.businessType || userMetadata.industry || "",
     isSubscribed: userMetadata.isSubscribed === true,
@@ -254,6 +257,9 @@ export function buildAppSessionFromSupabaseUser(
     trialEndDate: normalized.trialEndDate,
     complimentaryAccess: normalized.complimentaryAccess,
     stripeSubscriptionStatus: subscriptionFields.stripeSubscriptionStatus || "",
+    ...(normalized.role === "worker"
+      ? { workerSessionVersion: readWorkerSessionVersion(user) }
+      : {}),
     supabaseAccessToken: authSession?.access_token || null,
     supabaseRefreshToken: authSession?.refresh_token || null,
   });

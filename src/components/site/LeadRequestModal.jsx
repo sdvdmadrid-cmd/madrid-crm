@@ -2,6 +2,11 @@
 
 import { useEffect, useRef } from "react";
 import PremiumLeadForm from "@/components/site/PremiumLeadForm";
+import {
+  fillPublicSiteTemplate,
+  getPublicSiteCopy,
+  resolvePublicSiteLocale,
+} from "@/lib/public-site-copy";
 
 export default function LeadRequestModal({
   open,
@@ -39,6 +44,11 @@ export default function LeadRequestModal({
 
   if (!open) return null;
 
+  const resolvedLocale = resolvePublicSiteLocale(locale);
+  const copy = getPublicSiteCopy(resolvedLocale);
+  const closeLabel =
+    resolvedLocale === "es" ? "Cerrar" : resolvedLocale === "pl" ? "Zamknij" : "Close";
+
   return (
     <div
       className="ps-lead-modal-backdrop"
@@ -57,19 +67,19 @@ export default function LeadRequestModal({
       >
         <div className="ps-lead-modal-head">
           <div>
-            <p className="ps-lead-modal-eyebrow">Free estimate</p>
+            <p className="ps-lead-modal-eyebrow">{copy.services.freeEstimate}</p>
             <h2 id="ps-lead-modal-title" className="ps-lead-modal-title">
-              {companyName ? `Request a quote from ${companyName}` : "Request a quote"}
+              {companyName
+                ? fillPublicSiteTemplate(copy.request.title, { company: companyName })
+                : copy.nav.getQuote}
             </h2>
-            <p className="ps-lead-modal-sub">
-              Tell us about your project — we respond fast. Your info stays private.
-            </p>
+            <p className="ps-lead-modal-sub">{copy.request.subtitle}</p>
           </div>
           <button
             type="button"
             className="ps-lead-modal-close"
             onClick={() => onClose?.()}
-            aria-label="Close"
+            aria-label={closeLabel}
           >
             ×
           </button>

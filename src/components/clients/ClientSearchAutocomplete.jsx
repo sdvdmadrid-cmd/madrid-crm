@@ -102,6 +102,7 @@ export default function ClientSearchAutocomplete({
   const [loading, setLoading] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
   const [error, setError] = useState("");
+  const selectedLabelRef = useRef("");
 
   const closeList = useCallback(() => {
     setOpen(false);
@@ -161,6 +162,14 @@ export default function ClientSearchAutocomplete({
     clearTimeout(debounceRef.current);
 
     if (!query.trim()) {
+      selectedLabelRef.current = "";
+      setOptions([]);
+      setLoading(false);
+      closeList();
+      return;
+    }
+
+    if (selectedLabelRef.current && query === selectedLabelRef.current) {
       setOptions([]);
       setLoading(false);
       closeList();
@@ -205,10 +214,13 @@ export default function ClientSearchAutocomplete({
       if (!option?.client) return;
       onSelect?.(option.client);
       if (clearOnSelect) {
+        selectedLabelRef.current = "";
         setQuery("");
         setOptions([]);
       } else {
-        setQuery(formatClientPickerLabel(option.client));
+        const label = formatClientPickerLabel(option.client);
+        selectedLabelRef.current = label;
+        setQuery(label);
         setOptions([]);
       }
       closeList();

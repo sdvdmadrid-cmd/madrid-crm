@@ -3,12 +3,12 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import ClientSearchAutocomplete from "@/components/clients/ClientSearchAutocomplete";
-import TradeEstimateWizard from "@/components/estimates/TradeEstimateWizard";
-import EstimateVisualPanel from "@/components/estimates/EstimateVisualPanel";
+import ClientForm, { EMPTY_CLIENT_FORM } from "@/components/clients/ClientForm";
+import ClientFormModal from "@/components/clients/ClientFormModal";
+import SimpleEstimateTable from "@/components/estimates/SimpleEstimateTable";
 import DocumentPdfActions from "@/components/workspace/DocumentPdfActions";
 import PlacesAutocomplete from "@/components/PlacesAutocomplete";
 import {
-  computeInvoiceLineItemTotal,
   createInvoiceLineItem,
   normalizeInvoiceLineItemsForForm,
   normalizeInvoiceLineItemsForSave,
@@ -20,18 +20,20 @@ import styles from "./estimates-new.module.css";
 import { deriveServiceTitleFromScope } from "@/lib/estimate-pdf-content";
 import { getUsStateTaxRate } from "@/lib/estimate-pricing";
 import {
-  autofillGuardProps,
-} from "@/lib/form-autofill-guard";
-
-const CLIENT_PREFIXES = ["", "Mr.", "Mrs.", "Ms.", "Dr."];
-
-const ESTIMATE_STATUS_LABELS = {
-  draft: "Draft",
-  sent: "Sent",
-  approved: "Approved",
-  declined: "Declined",
-  changes_requested: "Changes requested",
-};
+  customerDocumentServices,
+  foldOverheadAndProfitLines,
+} from "@/lib/trade-estimate-pricing";
+import { listTradeEstimateTemplates } from "@/lib/trade-estimate-templates-core";
+import {
+  catalogItemKind,
+  companyPricingFromProfile,
+  computeSimpleEstimateMarkup,
+  estimateLineUnitLabels,
+  isLaborLine,
+  mergeEstimateCatalog,
+  tableHasLabor,
+} from "@/lib/simple-estimate-table";
+import { useTranslation } from "react-i18next";
 
 function splitEstimateDocumentText(noteText) {
   const text = String(noteText || "").trim();
@@ -78,7 +80,7 @@ function joinEstimateDocumentText(workDescription, scopeOfWork, additionalNotes)
 }
 
 function servicesToLineItems(services = [], fallbackSubtotal = 0) {
-  const rows = Array.isArray(services) ? services : [];
+  const rows = foldOverheadAndProfitLines(Array.isArray(services) ? services : []);
   const billable = rows.filter(
     (item) => String(item?.id || "").toLowerCase() !== "discount",
   );
@@ -92,18 +94,31 @@ function servicesToLineItems(services = [], fallbackSubtotal = 0) {
         description: "Services",
         quantity: 1,
         unitPrice: amount,
+        price: amount,
       },
     ]);
   }
 
-  return normalizeInvoiceLineItemsForForm(
-    billable.map((item, index) => ({
-      id: item.id || `line-${index + 1}`,
-      description: item.name || item.description || "",
-      quantity: item.qty ?? item.quantity ?? 1,
-      unitPrice: item.unitPrice ?? item.price ?? 0,
-    })),
-  );
+  const mapped = billable.map((item, index) => ({
+    id: item.id || `line-${index + 1}`,
+    description: item.name || item.label || item.description || "",
+    details:
+      item.details ||
+      (item.name && item.description && item.description !== item.name
+        ? item.description
+        : ""),
+    quantity: item.qty ?? item.quantity ?? 1,
+    unitPrice: item.unitPrice ?? item.price ?? 0,
+    price: item.price,
+    amount: item.amount ?? item.price,
+    source: item.source,
+    sourceTrade: item.sourceTrade,
+  }));
+  return normalizeInvoiceLineItemsForForm(mapped).map((row, index) => ({
+    ...row,
+    source: mapped[index]?.source,
+    sourceTrade: mapped[index]?.sourceTrade,
+  }));
 }
 
 function buildServicesFromLineItems(lineItems, discountAmount, discountType, discountNumber) {
@@ -111,10 +126,14 @@ function buildServicesFromLineItems(lineItems, discountAmount, discountType, dis
   const services = normalized.map((item, index) => {
     const qty = toNumber(item.quantity ?? item.qty, 1);
     const unitPrice = toNumber(item.unitPrice, 0);
-    const price = Number((qty * unitPrice).toFixed(2));
+    const storedPrice = toNumber(item.price ?? item.amount, NaN);
+    const price = Number.isFinite(storedPrice)
+      ? Number(storedPrice.toFixed(2))
+      : Number((qty * unitPrice).toFixed(2));
     return {
       id: item.id || `line-${index + 1}`,
       name: String(item.description || item.label || "Service").trim() || "Service",
+      description: String(item.details || "").trim(),
       qty,
       unitPrice,
       price,
@@ -136,9 +155,16 @@ function buildServicesFromLineItems(lineItems, discountAmount, discountType, dis
   return services;
 }
 
-function formatEstimateStatus(status) {
+function formatEstimateStatus(status, t) {
   const key = String(status || "draft").trim().toLowerCase();
-  return ESTIMATE_STATUS_LABELS[key] || key.replace(/_/g, " ");
+  const labels = {
+    draft: t("estimateEditor.statusDraft"),
+    sent: t("estimateEditor.statusSent"),
+    approved: t("estimateEditor.statusApproved"),
+    declined: t("estimateEditor.statusDeclined"),
+    changes_requested: t("estimateEditor.statusChangesRequested"),
+  };
+  return labels[key] || key.replace(/_/g, " ");
 }
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -217,11 +243,12 @@ function inferBaseAndDiscount(services = [], fallbackSubtotal = 0) {
 }
 
 export default function NewEstimatePage() {
+  const { t } = useTranslation();
   return (
     <Suspense
       fallback={
         <div className="flex min-h-screen items-center justify-center bg-slate-50">
-          <div className="text-sm text-slate-500">Loading…</div>
+          <div className="text-sm text-slate-500">{t("estimateEditor.loadingPage")}</div>
         </div>
       }
     >
@@ -231,12 +258,17 @@ export default function NewEstimatePage() {
 }
 
 function NewEstimatePageInner() {
+  const { t } = useTranslation();
   const router = useRouter();
   const searchParams = useSearchParams();
   const editId = searchParams.get("edit") || "";
   const aiDraftParam = searchParams.get("aiDraft") || "";
   const clientIdParam = searchParams.get("clientId") || "";
   const tradeParam = searchParams.get("trade") || "";
+  const [calculatorTrade, setCalculatorTrade] = useState(tradeParam || "");
+  const calculatorTradeRef = useRef(tradeParam || "");
+  const companyProfileRef = useRef(null);
+  const [calculatorMarkup, setCalculatorMarkup] = useState(0);
 
   const [clientPrefix, setClientPrefix] = useState("");
   const [clientFirstName, setClientFirstName] = useState("");
@@ -256,10 +288,30 @@ function NewEstimatePageInner() {
   const [sameAsBilling, setSameAsBilling] = useState(true);
 
   const [workDescription, setWorkDescription] = useState("");
+  const [optimizingKey, setOptimizingKey] = useState("");
   const [visualProposal, setVisualProposal] = useState(null);
   const [scopeOfWork, setScopeOfWork] = useState("");
   const [additionalNotes, setAdditionalNotes] = useState("");
-  const [lineItems, setLineItems] = useState([createInvoiceLineItem("line-1")]);
+  const [lineItems, setLineItems] = useState([
+    { ...createInvoiceLineItem("line-1"), unitPrice: "", price: "", amount: "" },
+  ]);
+  const tradeTemplates = useMemo(() => listTradeEstimateTemplates(), []);
+  const [catalogItems, setCatalogItems] = useState([]);
+  const [showAllTemplates, setShowAllTemplates] = useState(false);
+  const [createClientOpen, setCreateClientOpen] = useState(false);
+  const [clientForm, setClientForm] = useState(EMPTY_CLIENT_FORM);
+  const [clientSaving, setClientSaving] = useState(false);
+  const [companyPricing, setCompanyPricing] = useState({
+    overheadApplies: false,
+    profitApplies: false,
+    overheadOn: false,
+    profitOn: false,
+    overheadPct: 0,
+    profitPct: 0,
+  });
+  const [overheadPctInput, setOverheadPctInput] = useState("");
+  const [profitPctInput, setProfitPctInput] = useState("");
+  const markupSeedRef = useRef("");
   const [estimateCreatedAt, setEstimateCreatedAt] = useState("");
   const [basePrice, setBasePrice] = useState("");
   const [discountType, setDiscountType] = useState("amount");
@@ -269,7 +321,6 @@ function NewEstimatePageInner() {
   const [sendViaText, setSendViaText] = useState(false);
 
   const [statusMessage, setStatusMessage] = useState("");
-  const [aiDescLoading, setAiDescLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [editingStatus, setEditingStatus] = useState("");
   const [deliveryNotice, setDeliveryNotice] = useState("");
@@ -305,10 +356,28 @@ function NewEstimatePageInner() {
     [lineItems],
   );
 
+  useEffect(() => {
+    if (typeof window === "undefined") return undefined;
+    window.__fieldbaseEstimateEditorSnapshot = () => ({
+      workDescription,
+      scopeOfWork,
+      lineItems: (Array.isArray(lineItems) ? lineItems : []).map((row) => ({
+        description: row.description || row.label || "",
+        qty: row.quantity ?? row.qty,
+        unitPrice: row.unitPrice ?? row.rate,
+      })),
+    });
+    return () => {
+      if (window.__fieldbaseEstimateEditorSnapshot) {
+        delete window.__fieldbaseEstimateEditorSnapshot;
+      }
+    };
+  }, [lineItems, scopeOfWork, workDescription]);
+
   const handleLineItemsChange = (nextItems) => {
     setLineItems(nextItems);
     const total = sumInvoiceLineItemsTotals(nextItems);
-    if (total > 0) setBasePrice(String(total));
+    setBasePrice(total > 0 ? String(total) : "");
   };
   const basePriceNumber = useMemo(
     () => Math.max(0, toNumber(basePrice, 0) || lineItemsTotal),
@@ -326,11 +395,198 @@ function NewEstimatePageInner() {
     () => Math.max(0, Number((basePriceNumber - discountAmount).toFixed(2))),
     [basePriceNumber, discountAmount],
   );
+  const markedPretax = useMemo(
+    () => Number((subtotal + Math.max(0, Number(calculatorMarkup) || 0)).toFixed(2)),
+    [subtotal, calculatorMarkup],
+  );
   const taxAmount = useMemo(() => {
     const rate = Math.max(0, toNumber(taxRate, 0));
-    return Number(((subtotal * rate) / 100).toFixed(2));
-  }, [subtotal, taxRate]);
-  const estimateTotal = useMemo(() => Number((subtotal + taxAmount).toFixed(2)), [subtotal, taxAmount]);
+    return Number(((markedPretax * rate) / 100).toFixed(2));
+  }, [markedPretax, taxRate]);
+  const estimateTotal = useMemo(
+    () => Number((markedPretax + taxAmount).toFixed(2)),
+    [markedPretax, taxAmount],
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await apiFetch("/api/trade-estimate-templates");
+        const payload = await getJsonOrThrow(res, t("estimateEditor.unableLoadTemplates"));
+        const profession = payload?.data?.tradeProfession || "";
+        if (!cancelled && profession) {
+          setCalculatorTrade((prev) => prev || profession);
+          calculatorTradeRef.current = profession;
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setStatusMessage(err.message || t("estimateEditor.unableLoadTemplates"));
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const [catalogRes, profileRes] = await Promise.all([
+          apiFetch("/api/services-catalog"),
+          apiFetch("/api/company-profile"),
+        ]);
+        const catalogPayload = await getJsonOrThrow(
+          catalogRes,
+          t("estimateEditor.unableLoadCatalog"),
+        );
+        const profilePayload = await getJsonOrThrow(
+          profileRes,
+          t("estimateEditor.unableLoadCompany"),
+        );
+        if (cancelled) return;
+        setCatalogItems(Array.isArray(catalogPayload?.data) ? catalogPayload.data : []);
+        companyProfileRef.current = profilePayload?.data || {};
+        const template = tradeTemplates.find(
+          (row) => row.key === (calculatorTradeRef.current || tradeParam),
+        );
+        setCompanyPricing(
+          companyPricingFromProfile(
+            companyProfileRef.current,
+            template?.defaultInputs || {},
+            calculatorTradeRef.current || tradeParam,
+          ),
+        );
+      } catch (err) {
+        if (!cancelled) {
+          setStatusMessage(err.message || t("estimateEditor.unableLoadCatalog"));
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [t, tradeParam, tradeTemplates]);
+
+  useEffect(() => {
+    if (!companyProfileRef.current) return;
+    const template = tradeTemplates.find(
+      (row) => row.key === (calculatorTrade || tradeParam),
+    );
+    setCompanyPricing(
+      companyPricingFromProfile(
+        companyProfileRef.current,
+        template?.defaultInputs || {},
+        calculatorTrade || tradeParam,
+      ),
+    );
+  }, [calculatorTrade, tradeParam, tradeTemplates]);
+
+  useEffect(() => {
+    const seed = [
+      calculatorTrade || tradeParam,
+      companyPricing.overheadApplies ? "1" : "0",
+      companyPricing.profitApplies ? "1" : "0",
+      companyPricing.overheadPct,
+      companyPricing.profitPct,
+    ].join("|");
+    if (markupSeedRef.current === seed) return;
+    markupSeedRef.current = seed;
+    setOverheadPctInput(
+      companyPricing.overheadApplies ? String(companyPricing.overheadPct) : "",
+    );
+    setProfitPctInput(
+      companyPricing.profitApplies ? String(companyPricing.profitPct) : "",
+    );
+  }, [calculatorTrade, companyPricing, tradeParam]);
+
+  const effectivePricing = useMemo(() => {
+    const overheadApplies = Boolean(
+      companyPricing.overheadApplies ?? companyPricing.overheadOn,
+    );
+    const profitApplies = Boolean(
+      companyPricing.profitApplies ?? companyPricing.profitOn,
+    );
+    const overheadPct = overheadApplies
+      ? Math.min(100, Math.max(0, Number(overheadPctInput) || 0))
+      : 0;
+    const profitPct = profitApplies
+      ? Math.min(100, Math.max(0, Number(profitPctInput) || 0))
+      : 0;
+    return {
+      overheadApplies,
+      profitApplies,
+      overheadOn: overheadApplies,
+      profitOn: profitApplies,
+      overheadPct,
+      profitPct,
+    };
+  }, [companyPricing, overheadPctInput, profitPctInput]);
+
+  useEffect(() => {
+    if (editId || hydratingRef.current) return;
+    const markup = computeSimpleEstimateMarkup(lineItemsTotal, effectivePricing);
+    setCalculatorMarkup(markup.totalMarkup);
+  }, [editId, effectivePricing, lineItemsTotal]);
+
+  const simpleMarkup = useMemo(
+    () => computeSimpleEstimateMarkup(lineItemsTotal, effectivePricing),
+    [effectivePricing, lineItemsTotal],
+  );
+  const clientServices = useMemo(() => {
+    const costServices = buildServicesFromLineItems(
+      lineItems,
+      discountAmount,
+      discountType,
+      discountNumber,
+    );
+    return customerDocumentServices(costServices, simpleMarkup.markedPretax);
+  }, [
+    discountAmount,
+    discountNumber,
+    discountType,
+    lineItems,
+    simpleMarkup.markedPretax,
+  ]);
+  useEffect(() => {
+    if (typeof window === "undefined") return undefined;
+    const previous = window.__fieldbaseEstimateEditorSnapshot;
+    window.__fieldbaseEstimateEditorSnapshot = () => ({
+      ...(typeof previous === "function" ? previous() : {}),
+      overheadPct: overheadPctInput,
+      profitPct: profitPctInput,
+      overheadApplies: Boolean(companyPricing.overheadApplies ?? companyPricing.overheadOn),
+      profitApplies: Boolean(companyPricing.profitApplies ?? companyPricing.profitOn),
+      jobCost: lineItemsTotal,
+      overheadAmount: simpleMarkup.overheadAmount,
+      profitAmount: simpleMarkup.profitAmount,
+      markedPretax: simpleMarkup.markedPretax,
+      clientServices: (Array.isArray(clientServices) ? clientServices : []).map((row) => ({
+        name: row.name,
+        price: row.price,
+      })),
+    });
+    return () => {
+      window.__fieldbaseEstimateEditorSnapshot = previous;
+    };
+  }, [
+    clientServices,
+    companyPricing,
+    lineItemsTotal,
+    overheadPctInput,
+    profitPctInput,
+    simpleMarkup,
+  ]);
+
+  const tradeCatalogItems = useMemo(
+    () =>
+      mergeEstimateCatalog(calculatorTrade || tradeParam, catalogItems, tradeTemplates, {
+        allTemplates: showAllTemplates,
+      }),
+    [calculatorTrade, catalogItems, showAllTemplates, tradeParam, tradeTemplates],
+  );
 
   const serviceAddress = useMemo(
     () =>
@@ -393,7 +649,7 @@ function NewEstimatePageInner() {
     let cancelled = false;
     setClientPrefillLoading(true);
     apiFetch(`/api/clients/${encodeURIComponent(clientIdParam)}`)
-      .then((res) => getJsonOrThrow(res, "Unable to load client."))
+      .then((res) => getJsonOrThrow(res, t("estimateEditor.unableLoadClient")))
       .then((json) => {
         if (cancelled) return;
         const row = json?.data || json;
@@ -401,7 +657,7 @@ function NewEstimatePageInner() {
       })
       .catch(() => {
         if (!cancelled) {
-          setStatusMessage("Unable to load client for this estimate. Search or enter details manually.");
+          setStatusMessage(t("estimateEditor.unableLoadClientManual"));
         }
       })
       .finally(() => {
@@ -445,7 +701,8 @@ function NewEstimatePageInner() {
         setScopeOfWork(parsedNotes.scopeOfWork);
         setAdditionalNotes(parsedNotes.additionalNotes);
         if (e.visualProposal) setVisualProposal(e.visualProposal);
-        setLineItems(servicesToLineItems(e.services, e.subtotal));
+        const loadedLines = servicesToLineItems(e.services, e.subtotal);
+        setLineItems(loadedLines);
         setEstimateCreatedAt(
           e.createdAt ? String(e.createdAt).slice(0, 10) : "",
         );
@@ -454,10 +711,13 @@ function NewEstimatePageInner() {
         setBasePrice(String(inferred.basePrice || ""));
         setDiscountType(inferred.discountType || "amount");
         setDiscount(String(inferred.discount || ""));
-
-        const safeSubtotal = Math.max(0, toNumber(e.subtotal, 0));
+        const loadedLineSum = sumInvoiceLineItemsTotals(loadedLines);
         const safeTax = Math.max(0, toNumber(e.tax, 0));
-        const inferredTaxRate = safeSubtotal > 0 ? Number(((safeTax / safeSubtotal) * 100).toFixed(2)) : 0;
+        const storedPretax = Math.max(0, Number((toNumber(e.total, 0) - safeTax).toFixed(2)));
+        setCalculatorMarkup(Math.max(0, Number((storedPretax - loadedLineSum).toFixed(2))));
+
+        const taxBase = storedPretax > 0 ? storedPretax : Math.max(0, toNumber(e.subtotal, 0));
+        const inferredTaxRate = taxBase > 0 ? Number(((safeTax / taxBase) * 100).toFixed(2)) : 0;
         setTaxRate(String(inferredTaxRate || ""));
         if (inferredTaxRate > 0) {
           // The persisted rate counts as "manually set" so we don't clobber it
@@ -593,6 +853,7 @@ function NewEstimatePageInner() {
     discountType,
     discount,
     taxRate,
+    calculatorMarkup,
     sendViaEmail,
     sendViaText,
     visualProposal,
@@ -602,19 +863,19 @@ function NewEstimatePageInner() {
   // attempt or when the field has been touched.
   const liveErrors = useMemo(() => {
     const errors = {};
-    if (!clientFirstName.trim()) errors.clientFirstName = "First name is required.";
+    if (!clientFirstName.trim()) errors.clientFirstName = t("estimateEditor.firstNameRequired");
     if (clientEmail.trim() && !isValidEmail(clientEmail)) {
-      errors.clientEmail = "Enter a valid email address.";
+      errors.clientEmail = t("estimateEditor.invalidEmail");
     }
-    if (!streetName.trim()) errors.streetName = "Service address is required.";
+    if (!streetName.trim()) errors.streetName = t("estimateEditor.serviceAddressRequired");
     if (basePriceNumber <= 0 && lineItemsTotal <= 0) {
-      errors.basePrice = "Add at least one line item with a price greater than $0.";
+      errors.basePrice = t("estimateEditor.lineItemRequired");
     }
     if (discountType === "percent" && discountNumber > 100) {
-      errors.discount = "Discount % cannot be greater than 100.";
+      errors.discount = t("estimateEditor.discountPercentMax");
     }
     if (discountType === "amount" && discountNumber > basePriceNumber) {
-      errors.discount = "Discount cannot exceed base price.";
+      errors.discount = t("estimateEditor.discountExceeds");
     }
     return errors;
   }, [
@@ -625,6 +886,7 @@ function NewEstimatePageInner() {
     lineItemsTotal,
     discountType,
     discountNumber,
+    t,
   ]);
 
   const showError = (key) =>
@@ -648,24 +910,24 @@ function NewEstimatePageInner() {
       setStatusMessage(
         blocking.length === 1
           ? blocking[0][1]
-          : "Please fix the highlighted fields before saving.",
+          : t("estimateEditor.fixHighlighted"),
       );
       return false;
     }
     if (clientPrefillLoading || editHydrating) {
-      setStatusMessage("Still loading estimate details… try again in a moment.");
+      setStatusMessage(t("estimateEditor.stillLoading"));
       return false;
     }
     if (nextStatus === "sent" && !sendViaEmail && !sendViaText) {
-      setStatusMessage("Select at least one send channel: email or text.");
+      setStatusMessage(t("estimateEditor.selectChannel"));
       return false;
     }
     if (nextStatus === "sent" && sendViaEmail && !clientEmail.trim()) {
-      setStatusMessage("Client email is required to send by email.");
+      setStatusMessage(t("estimateEditor.emailRequired"));
       return false;
     }
     if (nextStatus === "sent" && sendViaText && !clientPhone.trim()) {
-      setStatusMessage("Client phone is required to send by text.");
+      setStatusMessage(t("estimateEditor.phoneRequired"));
       return false;
     }
     return true;
@@ -715,8 +977,15 @@ function NewEstimatePageInner() {
           .filter(Boolean)
           .join(", ");
 
+    const firstLineName = String(
+      lineItems.find((row) => String(row.description || row.label || "").trim())
+        ?.description ||
+        lineItems.find((row) => String(row.description || row.label || "").trim())
+          ?.label ||
+        "",
+    ).trim();
     const combinedNotes = joinEstimateDocumentText(
-      workDescription,
+      workDescription.trim() || firstLineName,
       scopeOfWork,
       additionalNotes,
     ).trim();
@@ -735,7 +1004,7 @@ function NewEstimatePageInner() {
       address: fullAddress,
       billingAddress,
       services,
-      subtotal,
+      subtotal: markedPretax,
       tax: taxAmount,
       total: estimateTotal,
       sendChannels: {
@@ -764,7 +1033,7 @@ function NewEstimatePageInner() {
           });
       const json = await getJsonOrThrow(
         res,
-        editId ? "Unable to update estimate." : "Unable to create estimate.",
+        editId ? t("estimateEditor.unableUpdate") : t("estimateEditor.unableCreate"),
       );
 
       // If the server tried to deliver the estimate but the email or SMS
@@ -781,7 +1050,7 @@ function NewEstimatePageInner() {
         }
         if (failures.length > 0) {
           setDeliveryNotice(
-            `Estimate saved, but delivery failed for: ${failures.join(", ")}. Please retry from the estimate list.`,
+            t("estimateEditor.deliveryFailed", { channels: failures.join(", ") }),
           );
           setIsDirty(false);
           const failedSaveId = String(json?.data?.id || editId || "").trim();
@@ -801,7 +1070,7 @@ function NewEstimatePageInner() {
 
       if (!editId && savedId) {
         router.push(`/estimates/new?edit=${encodeURIComponent(savedId)}`);
-        setStatusMessage("Estimate saved. You can keep editing or return to the list.");
+        setStatusMessage(t("estimateEditor.savedKeepEditing"));
         return;
       }
 
@@ -815,16 +1084,172 @@ function NewEstimatePageInner() {
         setScopeOfWork(parsedSaved.scopeOfWork);
         setAdditionalNotes(parsedSaved.additionalNotes);
         setEditingStatus(serialized.status || editingStatus);
-        setStatusMessage("Estimate saved.");
+        setStatusMessage(t("estimateEditor.saved"));
         return;
       }
 
       router.push("/estimates");
     } catch (err) {
-      setStatusMessage(err.message || "Unable to save.");
+      setStatusMessage(err.message || t("estimateEditor.unableSave"));
     } finally {
       setSaving(false);
     }
+  }
+
+  async function optimizeEstimateText(input, { cleanOnly }) {
+    const text = String(input || "").trim();
+    const words = text.split(/\s+/).filter(Boolean);
+    if (words.length < 2) {
+      setStatusMessage(t("estimateEditor.aiNeedWords"));
+      return "";
+    }
+    const res = await apiFetch("/api/ai/description", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        input: text,
+        cleanOnly: Boolean(cleanOnly),
+      }),
+    });
+    const payload = await res.json().catch(() => ({}));
+    if (!res.ok || payload?.success === false) {
+      throw new Error(payload?.error || t("estimateEditor.aiUnavailable"));
+    }
+    return String(payload?.data?.description || "").trim();
+  }
+
+  async function optimizeServiceLine(index) {
+    const row = lineItems[index];
+    if (!row || optimizingKey) return;
+    setOptimizingKey(`service-${index}`);
+    setStatusMessage("");
+    try {
+      const nextName = await optimizeEstimateText(row.label || row.description || "", {
+        cleanOnly: true,
+      });
+      if (nextName) {
+        updateLineItem(index, { description: nextName, label: nextName });
+      }
+    } catch (err) {
+      setStatusMessage(err?.message || t("estimateEditor.aiUnavailable"));
+    } finally {
+      setOptimizingKey("");
+    }
+  }
+
+  async function optimizeDescription() {
+    if (optimizingKey) return;
+    setOptimizingKey("description");
+    setStatusMessage("");
+    try {
+      const nextDescription = await optimizeEstimateText(workDescription, {
+        cleanOnly: false,
+      });
+      if (nextDescription) setWorkDescription(nextDescription);
+    } catch (err) {
+      setStatusMessage(err?.message || t("estimateEditor.aiUnavailable"));
+    } finally {
+      setOptimizingKey("");
+    }
+  }
+
+  function updateLineItem(index, patch) {
+    const next = lineItems.map((item, rowIndex) => {
+      if (rowIndex !== index) return item;
+      const merged = { ...item, ...patch };
+      if ("unitPrice" in patch || "quantity" in patch || "qty" in patch) {
+        const qty = Number(merged.quantity ?? merged.qty ?? 1);
+        const unitRaw = merged.unitPrice;
+        const unit = unitRaw === "" || unitRaw == null ? NaN : Number(unitRaw);
+        if (Number.isFinite(qty) && Number.isFinite(unit)) {
+          const amount = Number((qty * unit).toFixed(2));
+          merged.price = amount;
+          merged.amount = amount ? String(amount) : "";
+        } else {
+          merged.price = "";
+          merged.amount = "";
+        }
+      }
+      return merged;
+    });
+    handleLineItemsChange(next);
+  }
+
+  function removeLineItem(index) {
+    const next = lineItems.filter((_, rowIndex) => rowIndex !== index);
+    handleLineItemsChange(next.length > 0 ? next : [createInvoiceLineItem()]);
+  }
+
+  function addCatalogItem(item, requestedKind) {
+    const kind = catalogItemKind(item);
+    if ((kind === "labor" || isLaborLine({ description: item.name })) && tableHasLabor(lineItems)) {
+      setStatusMessage(t("estimateEditor.laborAlreadyAdded"));
+      return;
+    }
+    const name = String(item.name || "").trim();
+    const lastIndex = lineItems.length - 1;
+    const last = lineItems[lastIndex] || createInvoiceLineItem();
+    const fillingCurrentLine = !last.catalogId;
+    const nextLine = {
+      ...last,
+      description: name,
+      label: name,
+      details: String(item.description || name).trim() || name,
+      quantity: last.quantity ?? last.qty ?? 1,
+      qty: last.qty ?? last.quantity ?? 1,
+      unitPrice: "",
+      price: "",
+      amount: "",
+      source: last.source || "catalog",
+      kind: requestedKind || kind,
+      catalogId: item.id || item._id || `custom-${name || "material"}`,
+      tradeKey: calculatorTrade || tradeParam || "",
+      unit: estimateLineUnitLabels(
+        {
+          name,
+          description: item.description || name,
+          details: item.description || name,
+          kind: requestedKind || kind,
+          tradeKey: calculatorTrade || tradeParam,
+        },
+        calculatorTrade || tradeParam,
+      ).unit,
+    };
+    if (fillingCurrentLine) {
+      handleLineItemsChange(
+        lineItems.length ? lineItems.map((line, index) => (index === lastIndex ? nextLine : line)) : [nextLine],
+      );
+    } else {
+      handleLineItemsChange([
+        ...lineItems,
+        {
+          ...createInvoiceLineItem(),
+          description: name,
+          label: name,
+          details: String(item.description || name).trim() || name,
+          quantity: 1,
+          qty: 1,
+          unitPrice: "",
+          price: "",
+          amount: "",
+          source: "catalog",
+          kind: requestedKind || kind,
+          catalogId: item.id || item._id || `custom-${name || "material"}`,
+          tradeKey: calculatorTrade || tradeParam || "",
+          unit: estimateLineUnitLabels(
+            {
+              name,
+              description: item.description || name,
+              details: item.description || name,
+              kind: requestedKind || kind,
+              tradeKey: calculatorTrade || tradeParam,
+            },
+            calculatorTrade || tradeParam,
+          ).unit,
+        },
+      ]);
+    }
+    setIsDirty(true);
   }
 
   return (
@@ -834,17 +1259,17 @@ function NewEstimatePageInner() {
           <button
             type="button"
             onClick={() => router.push("/estimates")}
-            aria-label="Back to estimates list"
+            aria-label={t("estimateEditor.backAria")}
             className={styles.btnSecondary}
           >
-            Back
+            {t("estimateEditor.back")}
           </button>
           <div>
             <h1 className={styles.headerTitle}>
-              {editId ? "Edit Estimate" : "New Estimate"}
+              {editId ? t("estimateEditor.editTitle") : t("estimateEditor.newTitle")}
             </h1>
             {editId && editingStatus === "changes_requested" ? (
-              <span className={styles.cardHint}>Changes requested by client</span>
+              <span className={styles.cardHint}>{t("estimateEditor.changesRequested")}</span>
             ) : null}
           </div>
         </div>
@@ -852,31 +1277,31 @@ function NewEstimatePageInner() {
           {editId ? (
             <DocumentPdfActions
               pdfUrl={`/api/estimates/${editId}/pdf`}
-              printLabel="Print estimate"
-              downloadLabel="Download PDF"
+              printLabel={t("estimateEditor.printEstimate")}
+              downloadLabel={t("estimateEditor.downloadPdf")}
             />
           ) : null}
           <button
             type="button"
             onClick={() => handleSaveClick("draft")}
             disabled={saving || clientPrefillLoading || editHydrating}
-            aria-label="Save as draft"
+            aria-label={t("estimateEditor.saveDraftAria")}
             className={styles.btnSecondary}
           >
             {clientPrefillLoading || editHydrating
-              ? "Loading…"
+              ? t("estimateEditor.loading")
               : saving
-                ? "Saving…"
-                : "Save as draft"}
+                ? t("estimateEditor.saving")
+                : t("estimateEditor.saveDraft")}
           </button>
           <button
             type="button"
             onClick={() => handleSaveClick("sent")}
             disabled={saving || clientPrefillLoading || editHydrating}
-            aria-label={editId && editingStatus === "changes_requested" ? "Save and resend to client" : "Save and send to client"}
+            aria-label={editId && editingStatus === "changes_requested" ? t("estimateEditor.saveResendAria") : t("estimateEditor.saveSendAria")}
             className={styles.btnPrimary}
           >
-            {saving ? "Saving..." : editId && editingStatus === "changes_requested" ? "Save & Resend" : "Save & Send"}
+            {saving ? t("estimateEditor.savingShort") : editId && editingStatus === "changes_requested" ? t("estimateEditor.saveResend") : t("estimateEditor.saveSend")}
           </button>
         </div>
       </header>
@@ -895,7 +1320,7 @@ function NewEstimatePageInner() {
         ) : null}
         {editHydrating ? (
           <div role="status" className={`${styles.alert} ${styles.alertInfo}`}>
-            Loading estimate…
+            {t("estimateEditor.loadingEstimate")}
           </div>
         ) : null}
         {statusMessage ? (
@@ -904,551 +1329,255 @@ function NewEstimatePageInner() {
           </div>
         ) : null}
 
-        <div className={styles.grid}>
-          <aside className={styles.sidebar}>
-            <section className={`${styles.card} ${styles.cardCompact}`}>
-              <div className={styles.cardHead}>
-                <h2 className={styles.cardTitle}>Client information</h2>
-              </div>
-              <div className={styles.searchWrap}>
-                <ClientSearchAutocomplete
-                  limit={25}
-                  clearOnSelect={false}
-                  showHint={false}
-                  value={clientSearchLabel}
-                  onValueChange={setClientSearchLabel}
-                  onClear={() => {
-                    setSelectedClientId("");
-                    setClientSearchLabel("");
-                  }}
-                  onSelect={applyClient}
-                  placeholder="Search clients…"
-                />
-              </div>
-              <div className={styles.fieldRow}>
-                <select
-                  value={clientPrefix}
-                  onChange={(e) => setClientPrefix(e.target.value)}
-                  aria-label="Client prefix"
-                  className={styles.select}
-                >
-                  {CLIENT_PREFIXES.map((p) => (
-                    <option key={p} value={p}>{p || "-"}</option>
-                  ))}
-                </select>
-                <input
-                  value={clientFirstName}
-                  onChange={(e) => setClientFirstName(e.target.value)}
-                  onBlur={() => touchField("clientFirstName")}
-                  placeholder="First name"
-                  aria-label="Client first name"
-                  aria-invalid={showError("clientFirstName") ? "true" : "false"}
-                  className={`${styles.input} ${styles.inputGrow}`}
-                  {...autofillGuardProps("firstName")}
-                />
-                <input
-                  value={clientLastName}
-                  onChange={(e) => setClientLastName(e.target.value)}
-                  placeholder="Last name"
-                  aria-label="Client last name"
-                  className={`${styles.input} ${styles.inputGrow}`}
-                  {...autofillGuardProps("lastName")}
-                />
-              </div>
-              {showError("clientFirstName") ? (
-                <p className={styles.errorText}>{showError("clientFirstName")}</p>
-              ) : null}
-            </section>
-
-            <section className={`${styles.card} ${styles.cardCompact}`}>
-              <h2 className={styles.cardTitle}>Contact details</h2>
-              <label className={`${styles.field} ${styles.fieldTight}`}>
-                Email
-                <input
-                  type="email"
-                  value={clientEmail}
-                  onChange={(e) => setClientEmail(e.target.value)}
-                  onBlur={() => touchField("clientEmail")}
-                  placeholder="Email for estimate link"
-                  aria-label="Client email"
-                  aria-invalid={showError("clientEmail") ? "true" : "false"}
-                  className={styles.input}
-                  {...autofillGuardProps("email")}
-                />
-              </label>
-              {showError("clientEmail") ? (
-                <p className={styles.errorText}>{showError("clientEmail")}</p>
-              ) : null}
-              <label className={`${styles.field} ${styles.fieldTight}`}>
-                Phone
-                <input
-                  type="tel"
-                  value={clientPhone}
-                  onChange={(e) => setClientPhone(e.target.value)}
-                  placeholder="Mobile or office"
-                  aria-label="Client phone"
-                  className={styles.input}
-                  {...autofillGuardProps("tel")}
-                />
-              </label>
-            </section>
-
-            <section className={`${styles.card} ${styles.cardCompact}`}>
-              <h2 className={styles.cardTitle}>Property address</h2>
-              <PlacesAutocomplete
-                id="service-address"
-                value={streetName}
-                onChange={setStreetName}
-                onSelect={(place) => {
-                  setStreetName(place.street || "");
-                  if (place.city) setCity(place.city);
-                  if (place.state) setStateField(place.state);
-                  if (place.zip) setZipCode(place.zip);
+        <div className={styles.simpleEstimate}>
+          <section
+            className={`${styles.card} ${styles.cardCompact} ${styles.clientCard}`}
+            data-testid="estimate-client-card"
+          >
+            <div className={styles.cardHead}>
+              <h2 className={styles.cardTitle}>{t("estimateEditor.clientInformation")}</h2>
+            </div>
+            <p className={styles.cardHint}>{t("estimateEditor.createOrSearchClient")}</p>
+            <div className={styles.searchWrap}>
+              <ClientSearchAutocomplete
+                limit={25}
+                clearOnSelect={false}
+                showHint={false}
+                value={clientSearchLabel}
+                onValueChange={setClientSearchLabel}
+                onClear={() => {
+                  setSelectedClientId("");
+                  setClientSearchLabel("");
                 }}
-                placeholder="Street address"
-                inputClass={styles.input}
-              />
-              {showError("streetName") ? (
-                <p className={styles.errorText}>{showError("streetName")}</p>
-              ) : null}
-              <div className={styles.addressGrid}>
-                <input
-                  value={city}
-                  onChange={(e) => setCity(e.target.value)}
-                  placeholder="City"
-                  aria-label="City"
-                  className={styles.input}
-                  {...autofillGuardProps("city")}
-                />
-                <input
-                  value={stateField}
-                  onChange={(e) => setStateField(e.target.value.toUpperCase().slice(0, 2))}
-                  placeholder="ST"
-                  maxLength={2}
-                  aria-label="State"
-                  className={styles.input}
-                  {...autofillGuardProps("state")}
-                />
-                <input
-                  value={zipCode}
-                  onChange={(e) => setZipCode(e.target.value)}
-                  placeholder="ZIP"
-                  aria-label="ZIP code"
-                  inputMode="numeric"
-                  className={styles.input}
-                  {...autofillGuardProps("zip")}
-                />
-              </div>
-              <div className={styles.billingSubhead}>
-                <div className={styles.cardHead}>
-                  <span className={styles.cardTitle} style={{ textTransform: "none", letterSpacing: 0, fontSize: "13px" }}>
-                    Billing address
-                  </span>
-                  <label className={styles.checkboxLabel}>
-                    <input
-                      type="checkbox"
-                      checked={sameAsBilling}
-                      onChange={(e) => setSameAsBilling(e.target.checked)}
-                    />
-                    Same as service
-                  </label>
-                </div>
-                {!sameAsBilling ? (
-                  <>
-                    <PlacesAutocomplete
-                      id="billing-address"
-                      value={billingStreetName}
-                      onChange={setBillingStreetName}
-                      onSelect={(place) => {
-                        setBillingStreetName(place.street || "");
-                        if (place.city) setBillingCity(place.city);
-                        if (place.state) setBillingState(place.state);
-                        if (place.zip) setBillingZip(place.zip);
-                      }}
-                      placeholder="Billing street"
-                      inputClass={styles.input}
-                    />
-                    <div className={styles.addressGrid}>
-                      <input
-                        value={billingCity}
-                        onChange={(e) => setBillingCity(e.target.value)}
-                        placeholder="City"
-                        aria-label="Billing city"
-                        className={styles.input}
-                        {...autofillGuardProps("billingCity")}
-                      />
-                      <input
-                        value={billingState}
-                        onChange={(e) => setBillingState(e.target.value.toUpperCase().slice(0, 2))}
-                        placeholder="ST"
-                        maxLength={2}
-                        aria-label="Billing state"
-                        className={styles.input}
-                        {...autofillGuardProps("billingState")}
-                      />
-                      <input
-                        value={billingZip}
-                        onChange={(e) => setBillingZip(e.target.value)}
-                        placeholder="ZIP"
-                        aria-label="Billing ZIP"
-                        inputMode="numeric"
-                        className={styles.input}
-                        {...autofillGuardProps("billingZip")}
-                      />
-                    </div>
-                  </>
-                ) : (
-                  <p className={styles.billingNote}>Using service address for billing.</p>
-                )}
-              </div>
-            </section>
-
-            <EstimateVisualPanel
-              serviceAddress={serviceAddress}
-              value={visualProposal}
-              onChange={setVisualProposal}
-              disabled={clientPrefillLoading || saving || editHydrating}
-            />
-
-            {!editId ? (
-              <TradeEstimateWizard
-                initialTradeKey={tradeParam}
-                disabled={clientPrefillLoading || saving}
-                onApply={({ services, scopeNotes }) => {
-                  setLineItems(servicesToLineItems(services));
-                  if (scopeNotes) {
-                    setScopeOfWork((prev) =>
-                      prev ? `${prev}\n\n${scopeNotes}` : scopeNotes,
-                    );
-                  }
-                  setIsDirty(true);
-                  setStatusMessage("Trade template applied to line items.");
+                onSelect={applyClient}
+                placeholder={t("estimateEditor.searchClients")}
+                allowCreate
+                onCreateClient={() => {
+                  setClientForm({
+                    ...EMPTY_CLIENT_FORM,
+                    name: clientSearchLabel.trim(),
+                  });
+                  setCreateClientOpen(true);
                 }}
               />
+            </div>
+            <button
+              type="button"
+              className={styles.btnSecondary}
+              data-testid="estimate-create-client"
+              onClick={() => {
+                setClientForm({
+                  ...EMPTY_CLIENT_FORM,
+                  name: clientSearchLabel.trim(),
+                });
+                setCreateClientOpen(true);
+              }}
+            >
+              {t("estimateEditor.createClient")}
+            </button>
+            {selectedClientId || clientFirstName ? (
+              <p className={styles.cardHint} data-testid="estimate-selected-client">
+                {[clientFirstName, clientLastName].filter(Boolean).join(" ")}
+                {clientEmail ? ` · ${clientEmail}` : ""}
+                {serviceAddress ? ` · ${serviceAddress}` : ""}
+              </p>
             ) : null}
+            {showError("clientFirstName") ? (
+              <p className={styles.errorText}>{showError("clientFirstName")}</p>
+            ) : null}
+            {!streetName.trim() ? (
+              <label className={`${styles.field} ${styles.fieldTight}`}>
+                {t("estimateEditor.propertyAddress")}
+                <PlacesAutocomplete
+                  id="service-address"
+                  value={streetName}
+                  onChange={setStreetName}
+                  onSelect={(place) => {
+                    setStreetName(place.street || "");
+                    if (place.city) setCity(place.city);
+                    if (place.state) setStateField(place.state);
+                    if (place.zip) setZipCode(place.zip);
+                  }}
+                  placeholder={t("estimateEditor.streetAddress")}
+                  inputClass={styles.input}
+                />
+              </label>
+            ) : null}
+            {showError("streetName") ? (
+              <p className={styles.errorText}>{showError("streetName")}</p>
+            ) : null}
+          </section>
 
-            <section className={`${styles.card} ${styles.cardCompact}`}>
-              <h2 className={styles.cardTitle}>Estimate settings</h2>
-              <div className={styles.metaGrid}>
-                <div>
-                  <span className={styles.cardTitle} style={{ display: "block", marginBottom: 4 }}>
-                    Status
-                  </span>
-                  <span className={styles.statusBadge}>
-                    {formatEstimateStatus(editingStatus || "draft")}
-                  </span>
-                </div>
-                <div>
-                  <span className={styles.cardTitle} style={{ display: "block", marginBottom: 4 }}>
-                    Date
-                  </span>
-                  <div className={styles.metaReadOnly}>{displayEstimateDate}</div>
-                </div>
+          <SimpleEstimateTable
+            t={t}
+            lineItems={lineItems}
+            catalogItems={tradeCatalogItems}
+            tradeKey={calculatorTrade || tradeParam}
+            templates={tradeTemplates}
+            showAllTemplates={showAllTemplates}
+            onTradeChange={(nextTrade) => {
+              calculatorTradeRef.current = nextTrade;
+              setCalculatorTrade(nextTrade);
+              const kept = lineItems.filter((row) => row.tradeKey === nextTrade);
+              handleLineItemsChange(
+                kept.length
+                  ? kept
+                  : [{ ...createInvoiceLineItem("line-1"), unitPrice: "", price: "", amount: "" }],
+              );
+            }}
+            onShowAllTemplates={setShowAllTemplates}
+            disabled={clientPrefillLoading || saving || editHydrating}
+            onChangeLine={updateLineItem}
+            onRemoveLine={removeLineItem}
+            onAddCatalogItem={addCatalogItem}
+            onAddExtraMaterial={(name) =>
+              addCatalogItem(
+                { name, id: `extra-${Date.now()}`, unit: "" },
+                "material",
+              )
+            }
+            description={workDescription}
+            onDescriptionChange={setWorkDescription}
+            onOptimizeService={optimizeServiceLine}
+            onOptimizeDescription={optimizeDescription}
+            optimizingKey={optimizingKey}
+          />
+
+          <section className={`${styles.card} ${styles.cardCompact}`} data-testid="estimate-totals-card">
+            {showError("basePrice") ? (
+              <p className={styles.errorText}>{showError("basePrice")}</p>
+            ) : null}
+            <div className={styles.totalsGrid}>
+              <div className={styles.totalBox} data-testid="estimate-subtotal">
+                <div className={styles.totalLabel}>{t("estimateEditor.subtotal")}</div>
+                <div className={styles.totalValue}>{formatMoney(simpleMarkup.jobCost)}</div>
               </div>
-              <div className={styles.channels}>
-                <label className={styles.checkboxLabel}>
+              {effectivePricing.overheadApplies ? (
+                <div className={styles.totalBox} data-testid="estimate-overhead">
+                  <div className={styles.totalLabel}>{t("estimateEditor.overheadPct")}</div>
                   <input
-                    type="checkbox"
-                    checked={sendViaEmail}
-                    onChange={(e) => setSendViaEmail(e.target.checked)}
-                  />
-                  Send via email
-                </label>
-                <label className={styles.checkboxLabel}>
-                  <input
-                    type="checkbox"
-                    checked={sendViaText}
-                    onChange={(e) => setSendViaText(e.target.checked)}
-                  />
-                  Send via text
-                </label>
-              </div>
-              <div className={styles.pricingGrid}>
-                <label className={`${styles.field} ${styles.fieldTight}`}>
-                  Discount type
-                  <select
-                    value={discountType}
-                    onChange={(e) =>
-                      setDiscountType(e.target.value === "percent" ? "percent" : "amount")
-                    }
-                    className={styles.select}
-                    style={{ width: "100%", marginTop: 5 }}
-                  >
-                    <option value="amount">Fixed ($)</option>
-                    <option value="percent">Percent (%)</option>
-                  </select>
-                </label>
-                <label className={`${styles.field} ${styles.fieldTight}`}>
-                  Discount {discountType === "percent" ? "(%)" : "($)"}
-                  <input
-                    type="number"
-                    min="0"
-                    max={discountType === "percent" ? "100" : undefined}
-                    step="0.01"
-                    value={discount}
-                    onChange={(e) => setDiscount(e.target.value)}
-                    onBlur={() => touchField("discount")}
-                    placeholder="0"
-                    className={styles.input}
-                  />
-                  {showError("discount") ? (
-                    <span className={styles.errorText}>{showError("discount")}</span>
-                  ) : null}
-                </label>
-                <label className={`${styles.field} ${styles.fieldTight}`} style={{ gridColumn: "1 / -1" }}>
-                  Tax (%)
-                  <input
+                    className={styles.markupPctInput}
+                    data-testid="estimate-overhead-pct"
                     type="number"
                     min="0"
                     max="100"
                     step="0.5"
-                    value={taxRate}
-                    onChange={(e) => {
-                      taxRateManualRef.current = true;
-                      setTaxRate(e.target.value);
-                    }}
-                    placeholder="0"
-                    className={styles.input}
+                    value={overheadPctInput}
+                    onChange={(event) => setOverheadPctInput(event.target.value)}
+                    aria-label={t("estimateEditor.overheadPct")}
                   />
-                  {stateField && !taxRateManualRef.current ? (
-                    <span className={styles.cardHint}>Auto-filled from {stateField}</span>
-                  ) : null}
-                </label>
-              </div>
-              <div className={styles.totalsGrid}>
-                <div className={styles.totalBox}>
-                  <div className={styles.totalLabel}>Subtotal</div>
-                  <div className={styles.totalValue}>{formatMoney(subtotal)}</div>
+                  <div className={styles.totalValue}>{formatMoney(simpleMarkup.overheadAmount)}</div>
                 </div>
-                <div className={styles.totalBox}>
-                  <div className={styles.totalLabel}>Discount</div>
-                  <div className={styles.totalValue}>-{formatMoney(discountAmount)}</div>
-                </div>
-                <div className={styles.totalBox}>
-                  <div className={styles.totalLabel}>Tax</div>
-                  <div className={styles.totalValue}>{formatMoney(taxAmount)}</div>
-                </div>
-              </div>
-              <div className={styles.totalBox} style={{ marginTop: 10 }}>
-                <div className={styles.totalLabel}>Estimate total</div>
-                <div className={`${styles.totalValue} ${styles.totalValueAccent}`}>
-                  {formatMoney(estimateTotal)}
-                </div>
-              </div>
-              {showError("basePrice") ? (
-                <p className={styles.errorText}>{showError("basePrice")}</p>
               ) : null}
-            </section>
-          </aside>
-
-          <div className={styles.mainContent}>
-            <section className={`${styles.contentSection} ${styles.contentSectionPrimary}`}>
-              <div className={styles.contentSectionHead}>
-                <h2 className={styles.contentLabel}>Work description</h2>
-                <button
-                  type="button"
-                  disabled={aiDescLoading}
-                  className={styles.btnAi}
-                  onClick={async () => {
-                    const raw = workDescription.trim();
-                    if (!raw) {
-                      setStatusMessage("Write a few words first, then AI will polish it.");
-                      return;
-                    }
-                    setAiDescLoading(true);
-                    try {
-                      const res = await apiFetch("/api/ai/description", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({ input: raw }),
-                      });
-                      const json = await getJsonOrThrow(res, "AI unavailable.");
-                      const nextDescription = String(json?.data?.description || "").trim();
-                      if (nextDescription) setWorkDescription(nextDescription);
-                    } catch (err) {
-                      setStatusMessage(err.message || "AI unavailable.");
-                    } finally {
-                      setAiDescLoading(false);
-                    }
-                  }}
+              {effectivePricing.profitApplies ? (
+                <div className={styles.totalBox} data-testid="estimate-profit">
+                  <div className={styles.totalLabel}>{t("estimateEditor.profitPct")}</div>
+                  <input
+                    className={styles.markupPctInput}
+                    data-testid="estimate-profit-pct"
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="0.5"
+                    value={profitPctInput}
+                    onChange={(event) => setProfitPctInput(event.target.value)}
+                    aria-label={t("estimateEditor.profitPct")}
+                  />
+                  <div className={styles.totalValue}>{formatMoney(simpleMarkup.profitAmount)}</div>
+                </div>
+              ) : null}
+              <div className={styles.totalBox} data-testid="estimate-total">
+                <div className={styles.totalLabel}>{t("estimateEditor.estimateTotal")}</div>
+                <div className={`${styles.totalValue} ${styles.totalValueAccent}`}>
+                  {formatMoney(Number((simpleMarkup.markedPretax + taxAmount).toFixed(2)))}
+                </div>
+              </div>
+            </div>
+            <div data-testid="estimate-client-document" hidden>
+              {clientServices.map((row) => (
+                <div
+                  key={row.id || row.name}
+                  data-testid="estimate-client-line"
+                  data-client-line-name={row.name}
+                  data-client-line-price={row.price}
                 >
-                  {aiDescLoading ? "Polishing..." : "Optimize with AI"}
-                </button>
-              </div>
-              <textarea
-                id="estimate-work-description"
-                className={styles.contentTextarea}
-                value={workDescription}
-                onChange={(e) => setWorkDescription(e.target.value)}
-                placeholder="Describe the project, goals, and overall work for the customer estimate…"
-                data-testid="estimate-job-description"
-              />
-              <p className={styles.cardHint} style={{ marginTop: 10 }}>
-                The first line becomes the service name on the customer PDF.
-              </p>
-            </section>
-
-            <section className={styles.contentSection}>
-              <h2 className={styles.contentLabel}>Scope of work</h2>
-              <textarea
-                id="estimate-scope-of-work"
-                className={`${styles.contentTextarea} ${styles.contentTextareaMedium}`}
-                value={scopeOfWork}
-                onChange={(e) => setScopeOfWork(e.target.value)}
-                placeholder="List tasks and materials — one item per line, e.g.&#10;- Remove old fixtures&#10;- Install new vanity and faucet"
-                data-testid="estimate-scope-of-work"
-              />
-            </section>
-
-            <section className={styles.contentSection}>
-              <h2 className={styles.contentLabel}>Notes</h2>
-              <textarea
-                id="estimate-additional-notes"
-                className={`${styles.contentTextarea} ${styles.contentTextareaSmall}`}
-                value={additionalNotes}
-                onChange={(e) => setAdditionalNotes(e.target.value)}
-                placeholder="Special instructions, exclusions, or scheduling notes for the customer…"
-                data-testid="estimate-additional-notes"
-              />
-            </section>
-
-            <section className={styles.lineItemsSection} data-testid="estimate-line-items-section">
-              <div className={styles.cardHead}>
-                <h2 className={styles.contentLabel}>Line items</h2>
-                <p className={styles.cardHint} style={{ margin: 0 }}>
-                  Pricing updates automatically from line totals.
-                </p>
-              </div>
-              <div className={styles.lineItemsTableWrap}>
-                <table className={styles.lineItemsTable}>
-                  <thead>
-                    <tr>
-                      <th>Description</th>
-                      <th>Qty</th>
-                      <th>Unit price</th>
-                      <th>Line total</th>
-                      <th aria-hidden="true" />
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {lineItems.map((row, index) => {
-                      const lineTotal = computeInvoiceLineItemTotal(row);
-                      return (
-                        <tr key={row.id || `row-${index}`} data-testid="estimate-line-item-row">
-                          <td>
-                            <input
-                              type="text"
-                              className={styles.lineItemField}
-                              value={row.description || row.label || ""}
-                              placeholder="Labor, materials, etc."
-                              data-testid="estimate-line-item-description"
-                              onChange={(event) => {
-                                const next = lineItems.map((item, rowIndex) =>
-                                  rowIndex === index
-                                    ? {
-                                        ...item,
-                                        description: event.target.value,
-                                        label: event.target.value,
-                                      }
-                                    : item,
-                                );
-                                handleLineItemsChange(next);
-                              }}
-                            />
-                          </td>
-                          <td>
-                            <input
-                              type="number"
-                              min="0"
-                              step="0.01"
-                              className={styles.lineItemFieldQty}
-                              value={row.quantity ?? row.qty ?? 1}
-                              onChange={(event) => {
-                                const quantity = event.target.value;
-                                const next = lineItems.map((item, rowIndex) =>
-                                  rowIndex === index
-                                    ? { ...item, quantity, qty: quantity }
-                                    : item,
-                                );
-                                handleLineItemsChange(next);
-                              }}
-                            />
-                          </td>
-                          <td>
-                            <input
-                              type="number"
-                              min="0"
-                              step="0.01"
-                              className={styles.lineItemFieldMoney}
-                              value={row.unitPrice ?? ""}
-                              onChange={(event) => {
-                                const next = lineItems.map((item, rowIndex) =>
-                                  rowIndex === index
-                                    ? { ...item, unitPrice: event.target.value }
-                                    : item,
-                                );
-                                handleLineItemsChange(next);
-                              }}
-                            />
-                          </td>
-                          <td className={styles.lineItemTotalCell}>
-                            {formatMoney(lineTotal)}
-                          </td>
-                          <td>
-                            <button
-                              type="button"
-                              className={styles.lineItemRemoveBtn}
-                              disabled={lineItems.length <= 1}
-                              aria-label="Remove line"
-                              onClick={() => {
-                                const next = lineItems.filter((_, rowIndex) => rowIndex !== index);
-                                handleLineItemsChange(
-                                  next.length > 0 ? next : [createInvoiceLineItem()],
-                                );
-                              }}
-                            >
-                              ×
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-              <div className={styles.lineItemsFooter}>
-                <button
-                  type="button"
-                  className={styles.btnGhost}
-                  data-testid="estimate-add-line-item"
-                  onClick={() =>
-                    handleLineItemsChange([...lineItems, createInvoiceLineItem()])
-                  }
-                >
-                  Add line item
-                </button>
-                <p className={styles.lineItemsSum} data-testid="estimate-line-items-total">
-                  Line items subtotal: {formatMoney(lineItemsTotal)}
-                </p>
-              </div>
-            </section>
-          </div>
+                  {row.name} {formatMoney(row.price)}
+                </div>
+              ))}
+            </div>
+            <div className={styles.headerActions} style={{ marginTop: 14 }}>
+              <button
+                type="button"
+                onClick={() => handleSaveClick("sent")}
+                disabled={saving || clientPrefillLoading || editHydrating}
+                aria-label={editId && editingStatus === "changes_requested" ? t("estimateEditor.saveResendAria") : t("estimateEditor.saveSendAria")}
+                className={styles.btnPrimary}
+                data-testid="estimate-send"
+              >
+                {saving ? t("estimateEditor.savingShort") : editId && editingStatus === "changes_requested" ? t("estimateEditor.saveResend") : t("estimateEditor.saveSend")}
+              </button>
+            </div>
+          </section>
         </div>
       </form>
 
+      <ClientFormModal
+        open={createClientOpen}
+        title={t("clients.formTitleNew")}
+        onClose={() => setCreateClientOpen(false)}
+      >
+        <ClientForm
+          t={t}
+          form={clientForm}
+          isEditing={false}
+          saving={clientSaving}
+          onChange={setClientForm}
+          onCancel={() => setCreateClientOpen(false)}
+          onSubmit={async () => {
+            if (!String(clientForm.name || "").trim()) return;
+            setClientSaving(true);
+            try {
+              const res = await apiFetch("/api/clients", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  name: clientForm.name,
+                  company: clientForm.company,
+                  phone: clientForm.phone,
+                  email: clientForm.email,
+                  address: clientForm.address,
+                  city: clientForm.city,
+                  state: clientForm.state,
+                  zip: clientForm.zip,
+                  notes: clientForm.notes,
+                }),
+              });
+              const json = await getJsonOrThrow(res, t("clients.errors.save"));
+              applyClient(json.data);
+              setCreateClientOpen(false);
+            } catch (err) {
+              setStatusMessage(err.message || t("clients.errors.save"));
+            } finally {
+              setClientSaving(false);
+            }
+          }}
+        />
+      </ClientFormModal>
+
       {previewOpen ? (
         <EstimatePreviewModal
-          clientName={[clientPrefix, clientFirstName.trim(), clientLastName.trim()].filter(Boolean).join(" ") || "Customer"}
+          clientName={[clientPrefix, clientFirstName.trim(), clientLastName.trim()].filter(Boolean).join(" ") || t("estimateEditor.customerFallback")}
           clientEmail={clientEmail.trim()}
           clientPhone={clientPhone.trim()}
           sendViaEmail={sendViaEmail}
           sendViaText={sendViaText}
           total={estimateTotal}
-          subtotal={subtotal}
+          subtotal={markedPretax}
           taxAmount={taxAmount}
           discountAmount={discountAmount}
-          basePrice={basePriceNumber}
+          basePrice={Number((basePriceNumber + Math.max(0, Number(calculatorMarkup) || 0)).toFixed(2))}
           jobDescription={combinedDocumentText}
+          clientServices={clientServices}
           serviceAddress={[streetName.trim(), city.trim(), [stateField.trim(), zipCode.trim()].filter(Boolean).join(" ")].filter(Boolean).join(", ")}
           saving={saving}
           onCancel={() => setPreviewOpen(false)}
@@ -1480,15 +1609,17 @@ function EstimatePreviewModal({
   discountAmount,
   basePrice,
   jobDescription,
+  clientServices,
   serviceAddress,
   saving,
   onCancel,
   onConfirm,
 }) {
+  const { t } = useTranslation();
   const formattedTotal = formatMoney(total);
   const channelsLine = [
-    sendViaEmail && clientEmail ? `Email · ${clientEmail}` : null,
-    sendViaText && clientPhone ? `Text · ${clientPhone}` : null,
+    sendViaEmail && clientEmail ? t("estimateEditor.emailChannel", { value: clientEmail }) : null,
+    sendViaText && clientPhone ? t("estimateEditor.textChannel", { value: clientPhone }) : null,
   ]
     .filter(Boolean)
     .join("  ·  ");
@@ -1498,21 +1629,21 @@ function EstimatePreviewModal({
       className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/60 px-4 py-6 sm:items-center"
       role="dialog"
       aria-modal="true"
-      aria-label="Preview estimate before sending"
+      aria-label={t("estimateEditor.previewAria")}
     >
       <div className="w-full max-w-2xl overflow-hidden rounded-2xl bg-white shadow-2xl">
         <div className="flex items-start justify-between border-b border-slate-200 px-5 py-4">
           <div>
-            <h2 className="text-lg font-semibold text-slate-900">Preview before sending</h2>
+            <h2 className="text-lg font-semibold text-slate-900">{t("estimateEditor.previewTitle")}</h2>
             <p className="mt-1 text-xs text-slate-500">
-              This is exactly what {clientName} will receive. Review the amounts and copy below.
+              {t("estimateEditor.previewBody", { name: clientName })}
             </p>
           </div>
           <button
             type="button"
             onClick={onCancel}
             className="rounded-md p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-700"
-            aria-label="Close preview"
+            aria-label={t("estimateEditor.closePreview")}
           >
             <span aria-hidden="true">×</span>
           </button>
@@ -1521,54 +1652,65 @@ function EstimatePreviewModal({
         <div className="max-h-[60vh] overflow-y-auto bg-slate-50 px-5 py-5">
           {channelsLine ? (
             <div className="mb-4 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-600">
-              <span className="font-semibold text-slate-700">Sending via:</span> {channelsLine}
+              <span className="font-semibold text-slate-700">{t("estimateEditor.sendingVia")}</span> {channelsLine}
             </div>
           ) : null}
 
           <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-            <div className="text-xs uppercase tracking-wide text-slate-400">Subject</div>
+            <div className="text-xs uppercase tracking-wide text-slate-400">{t("estimateEditor.subject")}</div>
             <div className="mt-1 text-sm font-semibold text-slate-800">
-              Your Estimate is Ready
+              {t("estimateEditor.emailSubject")}
             </div>
 
             <hr className="my-4 border-slate-200" />
 
-            <p className="text-sm text-slate-600">Hi {clientName || "Friend"},</p>
+            <p className="text-sm text-slate-600">{t("estimateEditor.emailHi", { name: clientName || t("estimateEditor.friendFallback") })}</p>
             <p className="mt-2 text-sm text-slate-600">
-              Your estimate has been prepared. Please review the details and let us know how you&apos;d
-              like to proceed.
+              {t("estimateEditor.emailBody")}
             </p>
 
             <div className="my-5 rounded-xl border border-slate-200 bg-slate-50 p-4">
-              <div className="text-[11px] uppercase tracking-wider text-slate-500">Total</div>
+              <div className="text-[11px] uppercase tracking-wider text-slate-500">{t("estimateEditor.total")}</div>
               <div className="text-2xl font-bold text-slate-900">{formattedTotal}</div>
             </div>
 
-            <div className="rounded-lg border border-slate-200 bg-white p-3">
-              <div className="text-xs font-semibold text-slate-500">Breakdown</div>
+            <div className="rounded-lg border border-slate-200 bg-white p-3" data-testid="estimate-client-preview">
+              <div className="text-xs font-semibold text-slate-500">{t("estimateEditor.breakdown")}</div>
               <div className="mt-2 space-y-1 text-sm text-slate-700">
+                {(Array.isArray(clientServices) ? clientServices : []).map((row) => (
+                  <div
+                    key={row.id || row.name}
+                    className="flex justify-between"
+                    data-testid="estimate-client-line"
+                    data-client-line-name={row.name}
+                    data-client-line-price={row.price}
+                  >
+                    <span>{row.name}</span>
+                    <span>{formatMoney(row.price)}</span>
+                  </div>
+                ))}
                 <div className="flex justify-between">
-                  <span>Base price</span>
+                  <span>{t("estimateEditor.basePrice")}</span>
                   <span>{formatMoney(basePrice)}</span>
                 </div>
                 {discountAmount > 0 ? (
                   <div className="flex justify-between text-rose-600">
-                    <span>Discount</span>
+                    <span>{t("estimateEditor.discount")}</span>
                     <span>-{formatMoney(discountAmount)}</span>
                   </div>
                 ) : null}
                 <div className="flex justify-between border-t border-slate-200 pt-1 font-medium">
-                  <span>Subtotal</span>
+                  <span>{t("estimateEditor.subtotal")}</span>
                   <span>{formatMoney(subtotal)}</span>
                 </div>
                 {taxAmount > 0 ? (
                   <div className="flex justify-between">
-                    <span>Tax</span>
+                    <span>{t("estimateEditor.tax")}</span>
                     <span>{formatMoney(taxAmount)}</span>
                   </div>
                 ) : null}
                 <div className="flex justify-between border-t border-slate-200 pt-1 text-base font-semibold text-slate-900">
-                  <span>Total</span>
+                  <span>{t("estimateEditor.total")}</span>
                   <span>{formattedTotal}</span>
                 </div>
               </div>
@@ -1576,20 +1718,20 @@ function EstimatePreviewModal({
 
             {serviceAddress ? (
               <div className="mt-4 text-xs text-slate-500">
-                <span className="font-semibold text-slate-600">Service address:</span> {serviceAddress}
+                <span className="font-semibold text-slate-600">{t("estimateEditor.serviceAddressLabel")}</span> {serviceAddress}
               </div>
             ) : null}
 
             {jobDescription ? (
               <div className="mt-3 whitespace-pre-wrap text-xs text-slate-500">
-                <span className="font-semibold text-slate-600">Scope of work:</span>{" "}
+                <span className="font-semibold text-slate-600">{t("estimateEditor.descriptionLabel")}</span>{" "}
                 {jobDescription.length > 240 ? `${jobDescription.slice(0, 240)}…` : jobDescription}
               </div>
             ) : null}
 
             <div className="mt-5">
               <div className="inline-block rounded-lg bg-emerald-600 px-5 py-2 text-sm font-semibold text-white">
-                View Estimate &amp; Respond
+                {t("estimateEditor.viewRespond")}
               </div>
             </div>
           </div>
@@ -1602,7 +1744,7 @@ function EstimatePreviewModal({
             disabled={saving}
             className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
           >
-            Edit estimate
+            {t("estimateEditor.editEstimate")}
           </button>
           <button
             type="button"
@@ -1610,7 +1752,7 @@ function EstimatePreviewModal({
             disabled={saving}
             className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-60"
           >
-            {saving ? "Sending..." : "Send to customer"}
+            {saving ? t("estimateEditor.sending") : t("estimateEditor.sendToCustomer")}
           </button>
         </div>
       </div>

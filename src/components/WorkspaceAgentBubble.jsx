@@ -11,6 +11,7 @@ import {
   mergeAgentSummaries,
   normalizeAgentSummaries,
 } from "@/lib/workspace-agent/client-executor";
+import { collectWorkspacePageSnapshot } from "@/lib/workspace-agent/open-assistant";
 
 const EXAMPLES = {
   en: {
@@ -61,14 +62,12 @@ const TEXT = {
   en: {
     open: "AI Assistant",
     close: "Close",
-    title: "AI Operations Manager",
-    titleWebsite: "AI Website Designer",
-    titleCad: "AI Outdoor Designer",
+    title: "AI Assistant",
+    titleWebsite: "AI Assistant",
     subtitle:
-      "Manage your entire business through conversation — clients, estimates, invoices, jobs, calendar, payroll, and billing.",
+      "Ask about clients, estimates, invoices, jobs, calendar, payroll, and billing. I explain the current page and do not add estimate services unless you ask.",
     subtitleWebsite:
       "Build, redesign, and publish your website through conversation — copy, images, SEO, and layout.",
-    subtitleCad: "Digo y lo dibujo: casa, patio, fire pit, zoom, arrimar.",
     agentMode: "Agent Mode",
     agentModeHint: "When on, I can apply approved changes across this workspace.",
     agentModeHintWebsite: "When on, I create and edit your website automatically — text, images, and sections.",
@@ -76,7 +75,6 @@ const TEXT = {
       "e.g. Create a client, show unpaid invoices, schedule next Thursday, delete duplicate employees… or /help",
     placeholderWebsite:
       "e.g. Build my cleaning company website, add testimonials, generate 6 gallery photos… or /build",
-    placeholderCad: "ej. dibuja la casa y un patio atrás de 20x20",
     slashHint: "Try /client /estimate /invoice /schedule /payroll /subscription /search",
     slashHintWebsite: "Try /build /hero /images /testimonials /seo /audit",
     send: "Send",
@@ -94,14 +92,12 @@ const TEXT = {
   es: {
     open: "Asistente IA",
     close: "Cerrar",
-    title: "Asistente de operaciones",
-    titleWebsite: "Diseñador web IA",
-    titleCad: "Diseñador de patio IA",
+    title: "Asistente IA",
+    titleWebsite: "Asistente IA",
     subtitle:
       "Pídeme clientes, estimados, facturas, trabajos, agenda y nómina. Lo hago yo.",
     subtitleWebsite:
       "Arma, cambia y publica tu sitio hablando: textos, fotos, SEO y secciones.",
-    subtitleCad: "Lo dibujo yo: casa, patio, fire pit, zoom, arrimar.",
     agentMode: "Modo agente",
     agentModeHint: "Activado: aplico los cambios en tu negocio.",
     agentModeHintWebsite: "Activado: edito el sitio — textos, fotos y secciones.",
@@ -109,7 +105,6 @@ const TEXT = {
       "Ej. Muéstrame las facturas sin pagar, crea el cliente María, haz un estimado…",
     placeholderWebsite:
       "Ej. Arma mi sitio de limpieza, agrega testimonios, genera 6 fotos…",
-    placeholderCad: "Ej. Dibuja la casa y un patio atrás de 20x20",
     slashHint: "Prueba en español, sin comandos",
     slashHintWebsite: "Prueba /build /hero /images /seo",
     send: "Enviar",
@@ -127,12 +122,17 @@ const TEXT = {
   pl: {
     open: "Asystent AI",
     close: "Zamknij",
-    title: "Asystent FieldBase",
-    subtitle: "Operator workspace — pyta, planuje i stosuje zmiany.",
+    title: "Asystent AI",
+    titleWebsite: "Asystent AI",
+    subtitle: "Pytaj o klientow, kosztorysy, faktury, prace, kalendarz i place. Nie dodaje pozycji, jesli o to nie poprosisz.",
+    subtitleWebsite: "Buduj i publikuj strone w rozmowie — teksty, zdjecia, SEO i uklad.",
     agentMode: "Tryb agenta",
     agentModeHint: "Gdy włączony, mogę stosować zatwierdzone zmiany w workspace.",
+    agentModeHintWebsite: "Gdy wlaczony, edytuje strone — teksty, zdjecia i sekcje.",
     placeholder: "Zapytaj lub użyj /help, /audit, /hero, /leads…",
+    placeholderWebsite: "Np. zbuduj strone firmy sprzatajacej, dodaj opinie…",
     slashHint: "Szybkie polecenia",
+    slashHintWebsite: "Sprobuj /build /hero /images /seo",
     send: "Wyślij",
     voice: "Głos",
     voiceStop: "Stop",
@@ -161,46 +161,33 @@ export default function WorkspaceAgentBubble({
   const wbAi = useWebsiteBuilderAi();
   const onWebsiteBuilder =
     websiteBuilderMode || Boolean(pathname?.startsWith("/website"));
-  const onCad = Boolean(pathname?.startsWith("/cad"));
   const onMaps = Boolean(pathname?.startsWith("/maps"));
 
   const ui = {
-    title: onCad && t.titleCad ? t.titleCad : onWebsiteBuilder && t.titleWebsite ? t.titleWebsite : t.title,
+    title: t.title,
     subtitle:
-      onCad && t.subtitleCad
-        ? t.subtitleCad
-        : onMaps
-          ? lang === "es"
-            ? "Agranda la foto o describe cambios en la captura (patio, techo, jardín)."
-            : "Enlarge the site photo or describe edits on the screenshot (patio, roof, landscaping)."
-          : onWebsiteBuilder && t.subtitleWebsite
-            ? t.subtitleWebsite
-            : t.subtitle,
-    placeholder:
-      onCad && t.placeholderCad
-        ? t.placeholderCad
-        : onMaps
-          ? lang === "es"
-            ? "Ej. Haz la foto más grande, agrega un patio de concreto en la fachada…"
-            : "e.g. Make the photo bigger, add a concrete patio on the front…"
-          : onWebsiteBuilder && t.placeholderWebsite
-            ? t.placeholderWebsite
-            : t.placeholder,
-    agentModeHint:
-      onCad
+      onMaps
         ? lang === "es"
-          ? "Activado: lo dibujo yo en el satélite."
-          : "When on, I draw it on the satellite."
-        : onWebsiteBuilder && t.agentModeHintWebsite
-          ? t.agentModeHintWebsite
-          : t.agentModeHint,
-    slashHint: onCad
-      ? lang === "es"
-        ? "Prueba: patio atrás 20x20, fire pit, camino"
-        : "Try: 20x20 backyard patio, fire pit, walk"
-      : onWebsiteBuilder && t.slashHintWebsite
-        ? t.slashHintWebsite
-        : t.slashHint,
+          ? "Agranda la foto o describe cambios en la captura (patio, techo, jardín)."
+          : "Enlarge the site photo or describe edits on the screenshot (patio, roof, landscaping)."
+        : onWebsiteBuilder && t.subtitleWebsite
+          ? t.subtitleWebsite
+          : t.subtitle,
+    placeholder:
+      onMaps
+        ? lang === "es"
+          ? "Ej. Haz la foto más grande, agrega un patio de concreto en la fachada…"
+          : "e.g. Make the photo bigger, add a concrete patio on the front…"
+        : onWebsiteBuilder && t.placeholderWebsite
+          ? t.placeholderWebsite
+          : t.placeholder,
+    agentModeHint:
+      onWebsiteBuilder && t.agentModeHintWebsite
+        ? t.agentModeHintWebsite
+        : t.agentModeHint,
+    slashHint: onWebsiteBuilder && t.slashHintWebsite
+      ? t.slashHintWebsite
+      : t.slashHint,
   };
 
   const {
@@ -237,7 +224,11 @@ export default function WorkspaceAgentBubble({
   }, [messages, loading, pendingPlan]);
 
   useEffect(() => {
-    const open = () => setIsOpen(true);
+    const open = (event) => {
+      setIsOpen(true);
+      const prompt = String(event?.detail?.prompt || "").trim();
+      if (prompt) setInput(prompt);
+    };
     window.addEventListener("fieldbase:open-workspace-agent", open);
     return () => window.removeEventListener("fieldbase:open-workspace-agent", open);
   }, []);
@@ -250,36 +241,13 @@ export default function WorkspaceAgentBubble({
     setError("");
 
     try {
-      if (onCad) {
-        const snapshot =
-          typeof window !== "undefined" && typeof window.__fieldbaseCadSnapshot === "function"
-            ? window.__fieldbaseCadSnapshot()
-            : { path: pathname };
-        const cadRes = await apiFetch("/api/cad/assist", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            message: prompt,
-            snapshot,
-          }),
-        });
-        const cadPayload = await getJsonOrThrow(cadRes, t.errorFallback);
-        const cad = cadPayload?.data || {};
-        const actions = Array.isArray(cad.actions) ? cad.actions : [];
-        if (actions.length) {
-          window.dispatchEvent(new CustomEvent("fieldbase:cad-assist", { detail: { actions } }));
-        }
-        appendMessage("assistant", cad.reply || t.applied, { source: cad.source || "cad" });
-        return;
-      }
-
       const snapshot = onWebsiteBuilder
         ? wbAi?.getSnapshot?.() || {}
         : onMaps && typeof window !== "undefined" && typeof window.__fieldbaseMapsSnapshot === "function"
           ? window.__fieldbaseMapsSnapshot()
           : onMaps
             ? {}
-            : null;
+            : collectWorkspacePageSnapshot();
       const res = await apiFetch("/api/workspace-agent", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -290,6 +258,7 @@ export default function WorkspaceAgentBubble({
           history: historyForApi,
           snapshot,
           confirmPlan,
+          language: lang,
         }),
       });
       const payload = await getJsonOrThrow(res, t.errorFallback);
@@ -626,23 +595,25 @@ export default function WorkspaceAgentBubble({
         </section>
       ) : null}
 
-      <button
-        type="button"
-        onClick={() => setIsOpen((v) => !v)}
-        style={{
-          border: "none",
-          borderRadius: 999,
-          background: "linear-gradient(135deg, #1d4ed8, #7c3aed)",
-          color: "#fff",
-          padding: "11px 18px",
-          fontWeight: 800,
-          fontSize: 13,
-          boxShadow: "0 14px 30px rgba(15,23,42,0.45)",
-          cursor: "pointer",
-        }}
-      >
-        {isOpen ? t.close : onWebsiteBuilder && t.titleWebsite ? t.titleWebsite : t.open}
-      </button>
+      {isOpen ? null : (
+        <button
+          type="button"
+          onClick={() => setIsOpen(true)}
+          style={{
+            border: "none",
+            borderRadius: 999,
+            background: "linear-gradient(135deg, #1d4ed8, #7c3aed)",
+            color: "#fff",
+            padding: "11px 18px",
+            fontWeight: 800,
+            fontSize: 13,
+            boxShadow: "0 14px 30px rgba(15,23,42,0.45)",
+            cursor: "pointer",
+          }}
+        >
+          {t.open}
+        </button>
+      )}
     </div>
   );
 }

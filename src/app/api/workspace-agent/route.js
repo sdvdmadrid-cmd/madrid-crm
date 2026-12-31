@@ -55,7 +55,8 @@ export async function POST(request) {
     crmSnapshot: crm,
   });
 
-  const language = getRequestLanguage(request, "en");
+  const language =
+    String(body.language || "").trim() || getRequestLanguage(request, "en");
 
   const result = await runWorkspaceAgentTurn({
     request,

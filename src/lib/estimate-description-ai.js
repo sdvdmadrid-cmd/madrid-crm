@@ -15,11 +15,25 @@ export const ESTIMATE_DESCRIPTION_SYSTEM_PROMPT =
   "Cover the full scope in complete sentences. Include materials, methods, and key steps when relevant. " +
   "Never stop mid-sentence. Always finish with proper ending punctuation.";
 
+const LINE_CLEAN_SYSTEM_PROMPT =
+  "You clean a single estimate line description. Output only the cleaned line text. " +
+  "No markdown, no labels, no extra scope, no prices. Keep the original meaning. " +
+  "If the text is not in the requested language, translate it.";
+
 const INITIAL_MAX_TOKENS = 1200;
 const CONTINUATION_MAX_TOKENS = 800;
 const MAX_CONTINUATION_ROUNDS = 3;
 
-function buildUserPrompt(input) {
+function buildUserPrompt(input, { cleanOnly = false, targetLanguage = "en" } = {}) {
+  const language = String(targetLanguage || "en").trim() || "en";
+  if (cleanOnly) {
+    return (
+      `Clean this estimate line description. Fix grammar and clarity. ` +
+      `If the text is not already in ${language}, translate it into ${language}. ` +
+      `Do not add services, quantities, or prices. Output only the cleaned text:\n\n` +
+      String(input || "").trim()
+    );
+  }
   return (
     "Rewrite this contractor estimate scope of work clearly and professionally. " +
     "Preserve every task and detail from the input and expand where helpful:\n\n" +
@@ -43,10 +57,13 @@ export async function generateCompleteEstimateDescription({
   tenantId,
   userId,
   input,
+  cleanOnly = false,
+  targetLanguage = "en",
 }) {
-  const userPrompt = buildUserPrompt(input);
+  const userPrompt = buildUserPrompt(input, { cleanOnly, targetLanguage });
+  const systemPrompt = cleanOnly ? LINE_CLEAN_SYSTEM_PROMPT : ESTIMATE_DESCRIPTION_SYSTEM_PROMPT;
   let messages = [
-    { role: "system", content: ESTIMATE_DESCRIPTION_SYSTEM_PROMPT },
+    { role: "system", content: systemPrompt },
     { role: "user", content: userPrompt },
   ];
 
@@ -82,7 +99,7 @@ export async function generateCompleteEstimateDescription({
     }
 
     messages = [
-      { role: "system", content: ESTIMATE_DESCRIPTION_SYSTEM_PROMPT },
+      { role: "system", content: systemPrompt },
       { role: "user", content: userPrompt },
       { role: "assistant", content: description },
       { role: "user", content: ESTIMATE_DESCRIPTION_CONTINUE_PROMPT },

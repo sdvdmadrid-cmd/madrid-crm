@@ -33,8 +33,10 @@ STRIPE_CONNECT_ENABLED=true
 
 Opcional:
 
-- `FIELDBASE_PLATFORM_FEE_BPS=75` (0.75%)
+- `FIELDBASE_PLATFORM_FEE_BPS=75` (margen de FieldBase, 0.75%)
 - `FIELDBASE_PLATFORM_FEE_FIXED_CENTS=0`
+- `FIELDBASE_STRIPE_PROCESSING_FEE_BPS=290` (costo estimado de Stripe, 2.9%)
+- `FIELDBASE_STRIPE_PROCESSING_FEE_FIXED_CENTS=30`
 
 Redeploy producción. Sin esto, la app responde **503** en `/api/payments/connect/onboard` (comportamiento actual, correcto).
 

@@ -35,7 +35,7 @@ export async function geocodeAddress(query) {
     nominatim.searchParams.set("limit", "1");
     nominatim.searchParams.set("countrycodes", "us");
     const response = await fetch(nominatim, {
-      headers: { "User-Agent": "FieldBaseCAD/1.0 (outdoor-design)" },
+      headers: { "User-Agent": "FieldBase/1.0 (site-photo)" },
       signal: AbortSignal.timeout(6000),
     });
     const rows = await response.json().catch(() => []);

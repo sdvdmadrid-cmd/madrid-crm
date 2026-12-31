@@ -49,7 +49,11 @@ export function buildWorkspaceContext({
       key: snapshot?.industry || page.industryKey || "general",
       label: snapshot?.industryLabel || "",
     },
-    website: snapshot
+    calculator:
+      snapshot?.calculator && typeof snapshot.calculator === "object"
+        ? snapshot.calculator
+        : null,
+    website: snapshot?.form
       ? {
           published: snapshot.published === true,
           websitePath: snapshot.websitePath || "",

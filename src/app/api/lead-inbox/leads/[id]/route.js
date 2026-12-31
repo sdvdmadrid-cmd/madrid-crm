@@ -1,5 +1,7 @@
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import {
+  canWrite,
+  forbiddenResponse,
   getAuthenticatedTenantContext,
   getSubscriptionBlockedResponse,
   unauthenticatedResponse,
@@ -15,6 +17,7 @@ export async function PATCH(request, { params }) {
     if (subscriptionBlocked) return subscriptionBlocked;
     const { tenantDbId, role, authenticated  } = context;
         if (!authenticated) return unauthenticatedResponse();
+    if (!canWrite(role)) return forbiddenResponse();
 
     const { id } = await params;
     const body = await request.json().catch(() => ({}));

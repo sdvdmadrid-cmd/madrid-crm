@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { getPublicSiteCopy } from "@/lib/public-site-copy";
+import PublicSocialIcons from "@/components/site/PublicSocialIcons";
+import { listPublicSocialItems } from "@/lib/public-social-links";
 
 function mapsSearchUrl(address) {
   const q = String(address || "").trim();
@@ -23,15 +25,7 @@ export default function PublicSiteFooter({
   const year = new Date().getFullYear();
   const mapUrl = mapsSearchUrl(businessAddress);
 
-  const socialItems = [
-    { key: "facebook", label: "Facebook", href: socialLinks.facebook },
-    { key: "instagram", label: "Instagram", href: socialLinks.instagram },
-    { key: "yelp", label: "Yelp", href: socialLinks.yelp },
-    { key: "tiktok", label: "TikTok", href: socialLinks.tiktok },
-    { key: "linkedin", label: "LinkedIn", href: socialLinks.linkedin },
-    { key: "google", label: "Google", href: socialLinks.google || googleReviewsUrl },
-    { key: "youtube", label: "YouTube", href: socialLinks.youtube },
-  ].filter((item) => String(item.href || "").startsWith("http"));
+  const hasSocial = listPublicSocialItems(socialLinks, { googleReviewsUrl }).length > 0;
 
   return (
     <footer className="s-footer">
@@ -131,7 +125,7 @@ export default function PublicSiteFooter({
             </Link>
           </div>
 
-          {socialItems.length > 0 ? (
+          {hasSocial ? (
             <div>
               <div
                 style={{
@@ -145,27 +139,10 @@ export default function PublicSiteFooter({
               >
                 {footerCopy.follow}
               </div>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-                {socialItems.map((item) => (
-                  <a
-                    key={item.key}
-                    href={item.href}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    style={{
-                      border: "1px solid rgba(255,255,255,0.15)",
-                      borderRadius: 999,
-                      padding: "6px 12px",
-                      fontSize: "0.75rem",
-                      fontWeight: 700,
-                      color: "#e2e8f0",
-                      textDecoration: "none",
-                    }}
-                  >
-                    {item.label}
-                  </a>
-                ))}
-              </div>
+              <PublicSocialIcons
+                socialLinks={socialLinks}
+                googleReviewsUrl={googleReviewsUrl}
+              />
             </div>
           ) : null}
         </div>

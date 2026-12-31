@@ -1,6 +1,7 @@
 import "server-only";
 
 import {
+  canRead,
   forbiddenResponse,
   getAuthenticatedTenantContext,
   unauthenticatedResponse,
@@ -20,6 +21,7 @@ export async function GET(request) {
     if (!context.authenticated) {
       return unauthenticatedResponse();
     }
+    if (!canRead(context.role)) return forbiddenResponse();
 
     const subscription = await getContractorSubscription(context.tenantDbId);
 

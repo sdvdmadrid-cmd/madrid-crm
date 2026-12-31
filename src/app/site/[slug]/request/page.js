@@ -13,6 +13,8 @@ import {
 } from "@/lib/public-website-cache";
 import { listPublishedPublicWebsiteSlugs } from "@/lib/public-website";
 import { fillPublicSiteTemplate, getPublicSiteCopy, resolvePublicSiteLocale } from "@/lib/public-site-copy";
+import { alignPublicWebsiteSurfaceCopy } from "@/lib/public-site-locale-align";
+import { resolveWebsiteIndustryKey } from "@/lib/website-builder-industry";
 
 export const revalidate = 300;
 
@@ -50,6 +52,13 @@ export default async function PublicContractorRequestPage({ params, searchParams
 
   const locale = resolvePublicSiteLocale(data.companyProfile?.documentLanguage);
   const copy = getPublicSiteCopy(locale);
+  const alignedCopy = alignPublicWebsiteSurfaceCopy(data, {
+    locale,
+    industryKey: resolveWebsiteIndustryKey(
+      data.companyProfile?.businessType || data.industryKey,
+    ),
+    companyProfile: data.companyProfile,
+  });
 
   const companyName =
     data.companyProfile?.publicDisplayName || data.companyProfile?.companyName || "Contractor";
@@ -69,7 +78,7 @@ export default async function PublicContractorRequestPage({ params, searchParams
     data.companyProfile?.resolvedLogoUrl ||
     resolveCompanyLogoUrl(data.companyProfile);
 
-  const ctaText = data.ctaText || copy.nav.getQuote;
+  const ctaText = alignedCopy.ctaText || copy.nav.getQuote;
 
   return (
     <PublicSiteLeadExperience
@@ -86,9 +95,11 @@ export default async function PublicContractorRequestPage({ params, searchParams
         companyName={companyName}
         logoUrl={logoUrl}
         phone={phone}
-        ctaText={data.ctaText || copy.nav.getQuote}
+        ctaText={ctaText}
         themeColor={theme}
         locale={locale}
+        socialLinks={data.socialLinks || {}}
+        googleReviewsUrl={data.companyProfile?.googleReviewsUrl || ""}
       />
 
       <div style={{ maxWidth: 920, margin: "0 auto", padding: "32px 16px 0" }}>

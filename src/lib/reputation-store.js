@@ -1,8 +1,17 @@
 import "server-only";
 
 import { supabaseAdmin } from "@/lib/supabase-admin";
+import { isMissingColumnError } from "@/lib/company-profile-store";
 import { getPublicWebsiteBySlug } from "@/lib/public-website";
-import { isApiSyncedReview } from "@/lib/reputation-sync/shared.js";
+import {
+  detectPlatformFromUrl as detectPlatformFromPublicUrl,
+  emptySocialLinks,
+  normalizePublicHttpUrl,
+  normalizeSocialLinks,
+  normalizeSocialPlatformKey,
+  PUBLIC_SOCIAL_KEYS,
+  selectPublicReviews,
+} from "@/lib/public-social-links";
 
 const REVIEW_PLATFORMS = new Set([
   "manual",
@@ -28,6 +37,7 @@ const SOCIAL_PLATFORMS = new Set([
   "angi",
   "thumbtack",
   "linkedin",
+  "twitter",
   "other",
 ]);
 
@@ -37,7 +47,7 @@ export function normalizeReviewPlatform(value) {
 }
 
 export function normalizeSocialPlatform(value) {
-  const key = String(value || "other").trim().toLowerCase();
+  const key = normalizeSocialPlatformKey(value || "other");
   return SOCIAL_PLATFORMS.has(key) ? key : "other";
 }
 
@@ -106,12 +116,11 @@ export async function getPublicReviewsBySlug(slug) {
   const { data, error } = await supabaseAdmin
     .from("contractor_reviews")
     .select(
-      "id, platform, source_url, author_name, rating, review_text, review_date, photo_url, video_url, verified, pinned, service_type, metadata",
+      "id, platform, source_url, author_name, rating, review_text, review_date, photo_url, video_url, verified, pinned, hidden, show_on_website, service_type",
     )
     .eq("tenant_id", website.tenantId)
     .eq("show_on_website", true)
     .eq("hidden", false)
-    .eq("verified", true)
     .order("pinned", { ascending: false })
     .order("review_date", { ascending: false, nullsFirst: false })
     .limit(48);
@@ -121,23 +130,7 @@ export async function getPublicReviewsBySlug(slug) {
     return { reviews: [], stats: null };
   }
 
-  const reviews = (data || [])
-    .filter((row) => isApiSyncedReview(row))
-    .map(serializeReview)
-    .slice(0, 24);
-  const ratings = reviews.map((r) => r.rating).filter((n) => Number.isFinite(n));
-  const avg = ratings.length
-    ? Math.round((ratings.reduce((a, b) => a + b, 0) / ratings.length) * 10) / 10
-    : null;
-
-  return {
-    reviews,
-    stats: {
-      count: reviews.length,
-      averageRating: avg,
-      verifiedCount: reviews.filter((r) => r.verified).length,
-    },
-  };
+  return selectPublicReviews(data || [], { limit: 24 });
 }
 
 export async function listTenantSocialProfiles(tenantId) {
@@ -154,35 +147,37 @@ export async function listTenantSocialProfiles(tenantId) {
   return (data || []).map(serializeSocialProfile);
 }
 
-const WEBSITE_SOCIAL_KEYS = new Set([
-  "facebook",
-  "instagram",
-  "yelp",
-  "tiktok",
-  "linkedin",
-  "google",
-  "youtube",
-]);
+function mergeSocialLinksFromProfiles(existingLinks, profiles) {
+  const next = { ...emptySocialLinks(), ...normalizeSocialLinks(existingLinks) };
+  for (const key of PUBLIC_SOCIAL_KEYS) {
+    const profile = profiles.find((item) => item.platform === key);
+    if (!profile) continue;
+    if (!profile.displayOnWebsite) {
+      next[key] = "";
+      continue;
+    }
+    next[key] = normalizePublicHttpUrl(profile.profileUrl);
+  }
+  return next;
+}
 
 /** Push reputation social profiles into published site_meta.socialLinks (public site only). */
 export async function syncTenantSocialLinksToWebsite(tenantId) {
   const profiles = await listTenantSocialProfiles(tenantId);
-  const merged = {};
-  for (const profile of profiles) {
-    if (!profile.displayOnWebsite) continue;
-    const url = String(profile.profileUrl || "").trim();
-    if (!url || !/^https?:\/\//i.test(url)) continue;
-    const key = String(profile.platform || "").toLowerCase();
-    if (WEBSITE_SOCIAL_KEYS.has(key)) {
-      merged[key] = url.slice(0, 500);
-    }
-  }
 
-  const { data: website, error: loadError } = await supabaseAdmin
+  let { data: website, error: loadError } = await supabaseAdmin
     .from("contractor_websites")
-    .select("id, site_meta")
+    .select("id, site_meta, draft_content")
     .eq("tenant_id", tenantId)
     .maybeSingle();
+
+  if (loadError && isMissingColumnError(loadError, "draft_content")) {
+    ({ data: website, error: loadError } = await supabaseAdmin
+      .from("contractor_websites")
+      .select("id, site_meta")
+      .eq("tenant_id", tenantId)
+      .maybeSingle());
+  }
 
   if (loadError) {
     if (loadError.code === "42P01") return;
@@ -192,32 +187,70 @@ export async function syncTenantSocialLinksToWebsite(tenantId) {
 
   const meta =
     website.site_meta && typeof website.site_meta === "object" ? { ...website.site_meta } : {};
-  const existing =
-    meta.socialLinks && typeof meta.socialLinks === "object" ? meta.socialLinks : {};
+  const nextLinks = mergeSocialLinksFromProfiles(meta.socialLinks, profiles);
+  const nextMeta = { ...meta, socialLinks: nextLinks };
+
+  const patch = {
+    site_meta: nextMeta,
+    updated_at: new Date().toISOString(),
+  };
+
+  const draft =
+    website.draft_content && typeof website.draft_content === "object"
+      ? { ...website.draft_content }
+      : null;
+  if (draft) {
+    const draftMeta =
+      draft.siteMeta && typeof draft.siteMeta === "object" ? { ...draft.siteMeta } : { ...meta };
+    draft.siteMeta = {
+      ...draftMeta,
+      socialLinks: mergeSocialLinksFromProfiles(draftMeta.socialLinks, profiles),
+    };
+    patch.draft_content = draft;
+  }
 
   const { error: updateError } = await supabaseAdmin
     .from("contractor_websites")
-    .update({
-      site_meta: { ...meta, socialLinks: { ...existing, ...merged } },
-      updated_at: new Date().toISOString(),
-    })
+    .update(patch)
     .eq("id", website.id);
 
   if (updateError) throw updateError;
 }
 
+export async function upsertTenantSocialProfile(tenantId, patch = {}) {
+  const platform = normalizeSocialPlatform(patch.platform);
+  const rawUrl = String(patch.profileUrl || "").trim();
+  const profileUrl = rawUrl ? normalizePublicHttpUrl(rawUrl) : "";
+  if (rawUrl && !profileUrl) {
+    const error = new Error("Enter a valid http or https profile URL");
+    error.status = 400;
+    throw error;
+  }
+
+  const now = new Date().toISOString();
+  const { data, error } = await supabaseAdmin
+    .from("contractor_social_profiles")
+    .upsert(
+      {
+        tenant_id: tenantId,
+        platform,
+        profile_url: profileUrl,
+        display_on_website: patch.displayOnWebsite !== false,
+        show_latest_content: patch.showLatestContent === true,
+        metadata: patch.metadata && typeof patch.metadata === "object" ? patch.metadata : {},
+        updated_at: now,
+      },
+      { onConflict: "tenant_id,platform" },
+    )
+    .select("*")
+    .maybeSingle();
+
+  if (error) throw error;
+  return serializeSocialProfile(data);
+}
+
 export function detectPlatformFromUrl(url) {
-  const value = String(url || "").toLowerCase();
-  if (value.includes("google.com") || value.includes("g.page")) return "google";
-  if (value.includes("yelp.com")) return "yelp";
-  if (value.includes("facebook.com") || value.includes("fb.com")) return "facebook";
-  if (value.includes("instagram.com")) return "instagram";
-  if (value.includes("tiktok.com")) return "tiktok";
-  if (value.includes("youtube.com") || value.includes("youtu.be")) return "youtube";
-  if (value.includes("houzz.com")) return "houzz";
-  if (value.includes("angi.com") || value.includes("angieslist")) return "angi";
-  if (value.includes("thumbtack.com")) return "thumbtack";
-  return "other";
+  return detectPlatformFromPublicUrl(url);
 }
 
 export const REVIEW_PLATFORM_LABELS = {
@@ -230,5 +263,8 @@ export const REVIEW_PLATFORM_LABELS = {
   houzz: "Houzz",
   angi: "Angi",
   thumbtack: "Thumbtack",
+  twitter: "X",
+  linkedin: "LinkedIn",
+  youtube: "YouTube",
   other: "Other",
 };

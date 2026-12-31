@@ -1,3 +1,4 @@
+import { expireStaleInvoiceCheckouts } from "@/lib/invoice-checkout-sessions";
 import { enforceSameOriginForMutation } from "@/lib/request-security";
 import {
   recordManualInvoicePayment,
@@ -32,6 +33,12 @@ export async function POST(request, { params }) {
     if (result.response) {
       return result.response;
     }
+
+    await expireStaleInvoiceCheckouts({
+      invoiceId: access.invoice.id,
+      tenantId: access.invoice.tenant_id,
+      maxBalance: result.invoice.balanceDue,
+    });
 
     return new Response(
       JSON.stringify({ success: true, data: result.invoice }),

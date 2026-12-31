@@ -5,11 +5,14 @@ import { getCalendarEventsForRange } from "@/lib/calendar-events-server";
 import { buildJobInsertFromEstimate } from "@/lib/estimate-to-job";
 import { normalizeEstimateStatusToken } from "@/lib/estimate-serializer";
 import { normalizeRecipients, sendEmail } from "@/lib/email";
-import { escapeHtml } from "@/lib/html-text";
+import { escapeHtml, escapeUrl } from "@/lib/html-text";
+import { resolveInvoicePayLink } from "@/lib/invoice-public-payment";
 import { PAYROLL_TABLES } from "@/lib/payroll-constants";
+import { isAdminRole } from "@/lib/access-control";
 import {
   deletePayrollWorkerAuthUser,
   provisionPayrollWorkerAuth,
+  setPayrollWorkerLoginEnabled,
 } from "@/lib/payroll-employee-auth.js";
 import {
   findDuplicateEmployeeGroups,
@@ -94,6 +97,14 @@ export async function aiSendInvoice(tenantId, userId, role, args = {}) {
     companyProfile?.publicDisplayName || companyProfile?.companyName || "FieldBase";
   const amount = Number(invoice.balance_due ?? invoice.amount ?? 0).toFixed(2);
 
+  let payLink = "";
+  try {
+    payLink = (await resolveInvoicePayLink({ invoice })).url;
+  } catch (linkError) {
+    // The invoice still goes out; the client can pay another way.
+    console.error("[platform-ops] invoice pay link failed", linkError?.message);
+  }
+
   const subject = `${companyName} - ${invoice.invoice_number || "Invoice"}`;
   const text = [
     `Hi ${invoice.client_name || "Client"},`,
@@ -101,18 +112,25 @@ export async function aiSendInvoice(tenantId, userId, role, args = {}) {
     `Your invoice ${invoice.invoice_number || ""} is ready.`,
     `Amount due: $${amount}`,
     invoice.due_date ? `Due date: ${invoice.due_date}` : "",
+    payLink ? `Pay by card: ${payLink}` : "",
     "",
     "Thank you,",
     companyName,
   ]
     .filter(Boolean)
     .join("\n");
+  const payHref = escapeUrl(payLink);
+  const htmlBody = escapeHtml(text).replace(/\n/g, "<br />");
 
   const sendResult = await sendEmail({
     to: recipientEmail,
     subject,
     text,
-    html: `<p>${escapeHtml(text).replace(/\n/g, "<br />")}</p>`,
+    html: `<p>${
+      payHref
+        ? htmlBody.replace(payHref, () => `<a href="${payHref}">${payHref}</a>`)
+        : htmlBody
+    }</p>`,
     metadata: {
       tenantId,
       invoiceId: invoice.id,
@@ -129,6 +147,7 @@ export async function aiSendInvoice(tenantId, userId, role, args = {}) {
         invoice_email_sent_at: nowIso,
         invoice_email_sent_to: recipientEmail,
         invoice_email_last_attempt_at: nowIso,
+        ...(payLink ? { last_checkout_url: payLink } : {}),
         updated_at: nowIso,
       })
       .eq("id", invoice.id)
@@ -142,6 +161,7 @@ export async function aiSendInvoice(tenantId, userId, role, args = {}) {
       invoiceNumber: invoice.invoice_number,
       clientName: invoice.client_name,
       sentTo: recipientEmail,
+      includesPayLink: Boolean(payLink),
     },
     delivery: sendResult,
     error: sendResult.success ? undefined : sendResult.error || "Email delivery failed",
@@ -501,7 +521,13 @@ export async function aiCleanupDuplicateEmployees(tenantId, role, args = {}) {
   return { ok: failed.length === 0, deleted, failed, attempted: deleteIds.length };
 }
 
+const EMPLOYEE_ADMIN_ONLY = {
+  ok: false,
+  error: "Only the company owner or an admin can manage employees.",
+};
+
 export async function aiCreatePayrollEmployee(tenantId, userId, role, args = {}) {
+  if (!isAdminRole(role)) return EMPLOYEE_ADMIN_ONLY;
   const firstName = String(args.firstName || "").trim();
   const lastName = String(args.lastName || "").trim();
   if (!firstName || !lastName) {
@@ -530,21 +556,24 @@ export async function aiCreatePayrollEmployee(tenantId, userId, role, args = {})
     .select("*")
     .single();
   if (error) {
-    await deletePayrollWorkerAuthUser(workerAuth.userId);
+    if (!workerAuth.linkedExistingAuth) await deletePayrollWorkerAuthUser(workerAuth.userId);
     throw new Error(error.message);
   }
 
+  // Tool results go to the AI provider and the chat history, so the password stays out.
   return {
     ok: true,
     employee: serializePayrollEmployee(data),
-    workerCredentials: {
+    workerLogin: {
       email: data.email,
-      initialPassword: workerAuth.initialPassword,
+      nextStep:
+        "Login created. Open Payroll > Employees and press New password to get the password for this employee.",
     },
   };
 }
 
 export async function aiDeactivatePayrollEmployee(tenantId, role, args = {}) {
+  if (!isAdminRole(role)) return EMPLOYEE_ADMIN_ONLY;
   const id = String(args.employeeId || "").trim();
   let employeeId = id;
 
@@ -576,6 +605,14 @@ export async function aiDeactivatePayrollEmployee(tenantId, role, args = {}) {
     .select("*")
     .single();
   if (error) throw new Error(error.message);
+
+  await setPayrollWorkerLoginEnabled({
+    tenantDbId: tenantId,
+    userId: data.user_id,
+    enabled: false,
+  }).catch((loginError) => {
+    console.error("[platform-ops] login switch-off failed", loginError?.message);
+  });
 
   return { ok: true, employee: serializePayrollEmployee(data) };
 }

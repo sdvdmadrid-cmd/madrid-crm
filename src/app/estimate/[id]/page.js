@@ -2,19 +2,133 @@
 import { useEffect, useState } from "react";
 import { useParams, useSearchParams } from "next/navigation";
 import SignaturePad from "@/components/SignaturePad";
+import { customerDocumentServices } from "@/lib/trade-estimate-pricing";
+import { customerDocumentPretaxTotal } from "@/lib/estimate-stored-totals";
+import {
+  customerFacingEstimateNotes,
+  lineItemShortDescription,
+} from "@/lib/estimate-pdf-content";
+import { resolvePublicSiteLocale } from "@/lib/public-site-copy";
+
+const ESTIMATE_COPY = {
+  en: {
+    notFound: "Estimate not found",
+    tryAgain: "Try again",
+    invalidLink: "This estimate link is invalid or incomplete.",
+    loadFailed: "Failed to load estimate.",
+    missing: "Estimate not found.",
+    phone: "Phone",
+    visualization: "Project visualization",
+    proposed: "Proposed project",
+    services: "Services",
+    item: "Item",
+    qty: "Qty",
+    unit: "Unit",
+    total: "Total",
+    subtotal: "Subtotal",
+    tax: "Tax",
+    description: "Description",
+    signed: "Signed",
+    drawnSignature: "Drawn signature",
+    yourResponse: "Your response",
+    keepRemove: "Keep / Remove Items",
+    addItems: "Add Items / Requests",
+    add: "Add",
+    additionalNote: "Additional note (optional)",
+    sendChange: "Send Change Request",
+    sending: "Sending...",
+    back: "Back",
+    signToApprove: "Sign to approve",
+    typeName: "Please type your full legal name to confirm.",
+    fullName: "Full name",
+    typeFullName: "Type your full name",
+    agree: "I agree to the scope of work and total shown above, and my typed name acts as my electronic signature for this approval.",
+    signing: "Signing...",
+    signApprove: "Sign & Approve",
+    processing: "Processing...",
+    approveSign: "Approve & Sign",
+    approve: "Approve Estimate",
+    requestChanges: "Request Changes / Modify Items",
+    decline: "Decline Estimate",
+    approved: "Estimate Approved!",
+    declined: "Estimate Declined",
+    changesRequested: "Changes Requested",
+    approvedSub: "We'll be in touch soon to schedule the work.",
+    declinedSub: "We've received your response. Thank you for letting us know.",
+    changesSub: "We'll review your notes and send an updated estimate.",
+    draft: "Draft",
+    pending: "Pending Review",
+    approvedStatus: "Approved",
+    declinedStatus: "Declined",
+    changesStatus: "Changes Requested",
+  },
+  es: {
+    notFound: "Estimado no encontrado",
+    tryAgain: "Intentar de nuevo",
+    invalidLink: "Este enlace de estimado no es válido o está incompleto.",
+    loadFailed: "No se pudo cargar el estimado.",
+    missing: "Estimado no encontrado.",
+    phone: "Teléfono",
+    visualization: "Visualización del proyecto",
+    proposed: "Proyecto propuesto",
+    services: "Servicios",
+    item: "Partida",
+    qty: "Cant.",
+    unit: "Unidad",
+    total: "Total",
+    subtotal: "Subtotal",
+    tax: "Impuesto",
+    description: "Descripción",
+    signed: "Firmado",
+    drawnSignature: "Firma dibujada",
+    yourResponse: "Tu respuesta",
+    keepRemove: "Conservar / quitar partidas",
+    addItems: "Agregar partidas / solicitudes",
+    add: "Agregar",
+    additionalNote: "Nota adicional (opcional)",
+    sendChange: "Enviar solicitud de cambio",
+    sending: "Enviando...",
+    back: "Atrás",
+    signToApprove: "Firma para aprobar",
+    typeName: "Escribe tu nombre legal completo para confirmar.",
+    fullName: "Nombre completo",
+    typeFullName: "Escribe tu nombre completo",
+    agree: "Acepto el alcance del trabajo y el total mostrado, y mi nombre escrito actúa como firma electrónica para esta aprobación.",
+    signing: "Firmando...",
+    signApprove: "Firmar y aprobar",
+    processing: "Procesando...",
+    approveSign: "Aprobar y firmar",
+    approve: "Aprobar estimado",
+    requestChanges: "Pedir cambios / modificar partidas",
+    decline: "Rechazar estimado",
+    approved: "¡Estimado aprobado!",
+    declined: "Estimado rechazado",
+    changesRequested: "Cambios solicitados",
+    approvedSub: "Te contactaremos pronto para programar el trabajo.",
+    declinedSub: "Recibimos tu respuesta. Gracias por avisarnos.",
+    changesSub: "Revisaremos tus notas y enviaremos un estimado actualizado.",
+    draft: "Borrador",
+    pending: "Pendiente de revisión",
+    approvedStatus: "Aprobado",
+    declinedStatus: "Rechazado",
+    changesStatus: "Cambios solicitados",
+  },
+};
 
 function formatMoney(amount) {
   const num = Number(amount) || 0;
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(num);
 }
 
-const STATUS_CONFIG = {
-  draft:              { label: "Draft",            cls: "bg-slate-100 text-slate-700" },
-  sent:               { label: "Pending Review",   cls: "bg-blue-100 text-blue-700" },
-  approved:           { label: "Approved",         cls: "bg-emerald-100 text-emerald-700" },
-  declined:           { label: "Declined",         cls: "bg-rose-100 text-rose-700" },
-  changes_requested:  { label: "Changes Requested", cls: "bg-amber-100 text-amber-700" },
-};
+function statusConfig(copy) {
+  return {
+    draft:              { label: copy.draft,            cls: "bg-slate-100 text-slate-700" },
+    sent:               { label: copy.pending,          cls: "bg-blue-100 text-blue-700" },
+    approved:           { label: copy.approvedStatus,   cls: "bg-emerald-100 text-emerald-700" },
+    declined:           { label: copy.declinedStatus,   cls: "bg-rose-100 text-rose-700" },
+    changes_requested:  { label: copy.changesStatus,    cls: "bg-amber-100 text-amber-700" },
+  };
+}
 
 export default function EstimateClientPage() {
   const { id } = useParams();
@@ -44,11 +158,13 @@ export default function EstimateClientPage() {
   const [signatureName, setSignatureName] = useState("");
   const [signatureAgreement, setSignatureAgreement] = useState(false);
   const [signatureDraw, setSignatureDraw] = useState("");
+  const locale = resolvePublicSiteLocale(estimate?.branding?.documentLanguage);
+  const copy = ESTIMATE_COPY[locale] || ESTIMATE_COPY.en;
 
   useEffect(() => {
     if (!id) return;
     if (!accessToken) {
-      setError("This estimate link is invalid or incomplete.");
+      setError(copy.invalidLink);
       setLoading(false);
       return;
     }
@@ -58,19 +174,29 @@ export default function EstimateClientPage() {
       .then((r) => r.json())
       .then((json) => {
         if (json.success) {
-          setEstimate(json.data);
+          setEstimate({
+            ...json.data,
+            services: customerDocumentServices(
+              json.data?.services || [],
+              customerDocumentPretaxTotal(
+                json.data?.subtotal,
+                json.data?.tax,
+                json.data?.total,
+              ),
+            ),
+          });
           const edits = {};
           for (const s of json.data?.services || []) {
             edits[s.id || s.name] = { keep: true };
           }
           setItemEdits(edits);
         } else {
-          setError(json.error || "Estimate not found.");
+          setError(json.error || copy.missing);
         }
       })
-      .catch(() => setError("Failed to load estimate."))
+      .catch(() => setError(copy.loadFailed))
       .finally(() => setLoading(false));
-  }, [id, accessToken]);
+  }, [id, accessToken, copy.invalidLink, copy.missing, copy.loadFailed]);
 
   function toggleItem(key) {
     setItemEdits((prev) => ({ ...prev, [key]: { keep: !prev[key]?.keep } }));
@@ -194,7 +320,7 @@ export default function EstimateClientPage() {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-50 p-4">
         <div className="w-full max-w-md rounded-2xl bg-white p-8 shadow text-center">
-          <div className="text-lg font-bold text-slate-800">Estimate not found</div>
+          <div className="text-lg font-bold text-slate-800">{copy.notFound}</div>
           <div className="mt-2 text-sm text-slate-500">{error}</div>
           <button
             type="button"
@@ -203,13 +329,14 @@ export default function EstimateClientPage() {
             }}
             className="mt-5 inline-flex min-h-[44px] items-center justify-center rounded-xl bg-slate-900 px-5 text-sm font-semibold text-white hover:bg-slate-700"
           >
-            Try again
+            {copy.tryAgain}
           </button>
         </div>
       </div>
     );
   }
 
+  const STATUS_CONFIG = statusConfig(copy);
   const statusConf = STATUS_CONFIG[status] || STATUS_CONFIG.sent;
   const services = estimate?.services || [];
 
@@ -257,7 +384,7 @@ export default function EstimateClientPage() {
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm mb-4 print:shadow-none">
           <div className="text-sm font-semibold text-slate-900">{estimate.clientName}</div>
           {estimate.clientPhone ? (
-            <div className="mt-1 text-sm text-slate-500">Phone: {estimate.clientPhone}</div>
+            <div className="mt-1 text-sm text-slate-500">{copy.phone}: {estimate.clientPhone}</div>
           ) : null}
           {estimate.clientEmail ? (
             <div className="mt-1 text-sm text-slate-500">Email: {estimate.clientEmail}</div>
@@ -271,14 +398,14 @@ export default function EstimateClientPage() {
         estimate.visualProposal?.sourceImageDataUrl ? (
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm mb-4 print:shadow-none">
             <div className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">
-              Project visualization
+              {copy.visualization}
             </div>
             <img
               src={
                 estimate.visualProposal.resultImageDataUrl ||
                 estimate.visualProposal.sourceImageDataUrl
               }
-              alt="Proposed project"
+              alt={copy.proposed}
               className="w-full max-h-80 object-contain rounded-lg border border-slate-100"
             />
             {estimate.visualProposal.prompt ? (
@@ -290,21 +417,29 @@ export default function EstimateClientPage() {
         {/* Line items */}
         {services.length > 0 ? (
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm mb-4 print:shadow-none">
-            <div className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">Services</div>
+            <div className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">{copy.services}</div>
             <div className="space-y-2">
               <div className="grid grid-cols-[1fr_60px_90px_80px] gap-2 border-b border-slate-100 pb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
-                <span>Item</span>
-                <span className="text-right">Qty</span>
-                <span className="text-right">Unit</span>
-                <span className="text-right">Total</span>
+                <span>{copy.item}</span>
+                <span className="text-right">{copy.qty}</span>
+                <span className="text-right">{copy.unit}</span>
+                <span className="text-right">{copy.total}</span>
               </div>
               {services.map((s, i) => {
                 const qty = Number(s.qty || 1);
                 const unit = Number(s.unitPrice ?? s.price ?? 0);
                 const total = Number(s.price ?? (qty * unit));
+                const shortDescription = lineItemShortDescription(s);
                 return (
                   <div key={s.id || i} className="grid grid-cols-[1fr_60px_90px_80px] gap-2 text-sm text-slate-800">
-                    <span className="font-medium">{s.name || "-"}</span>
+                    <span>
+                      <span className="font-medium">{s.name || "-"}</span>
+                      {shortDescription ? (
+                        <span className="mt-0.5 block text-xs font-normal text-slate-500">
+                          {shortDescription}
+                        </span>
+                      ) : null}
+                    </span>
                     <span className="text-right text-slate-600">{qty}</span>
                     <span className="text-right text-slate-600">{formatMoney(unit)}</span>
                     <span className="text-right font-semibold">{formatMoney(total)}</span>
@@ -314,17 +449,17 @@ export default function EstimateClientPage() {
             </div>
             <div className="mt-4 border-t border-slate-100 pt-3 space-y-1 text-sm">
               <div className="flex justify-between text-slate-600">
-                <span>Subtotal</span>
+                <span>{copy.subtotal}</span>
                 <span>{formatMoney(estimate.subtotal)}</span>
               </div>
               {Number(estimate.tax) > 0 ? (
                 <div className="flex justify-between text-slate-600">
-                  <span>Tax</span>
+                  <span>{copy.tax}</span>
                   <span>{formatMoney(estimate.tax)}</span>
                 </div>
               ) : null}
               <div className="flex justify-between text-base font-bold text-slate-900">
-                <span>Total</span>
+                <span>{copy.total}</span>
                 <span>{formatMoney(estimate.total)}</span>
               </div>
             </div>
@@ -332,10 +467,12 @@ export default function EstimateClientPage() {
         ) : null}
 
         {/* Job description */}
-        {estimate.notes ? (
+        {customerFacingEstimateNotes(estimate.notes) ? (
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm mb-4 print:shadow-none">
-            <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Scope of Work</div>
-            <p className="text-sm text-slate-700 whitespace-pre-wrap">{estimate.notes}</p>
+            <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">{copy.description}</div>
+            <p className="text-sm text-slate-700 whitespace-pre-wrap">
+              {customerFacingEstimateNotes(estimate.notes)}
+            </p>
           </div>
         ) : null}
 
@@ -344,7 +481,7 @@ export default function EstimateClientPage() {
             can confirm what they signed when they revisit the link. */}
         {estimate.signature?.name ? (
           <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-5 shadow-sm mb-4 print:shadow-none">
-            <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-emerald-700">Signed</div>
+            <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-emerald-700">{copy.signed}</div>
             <div className="text-base font-semibold text-slate-900" style={{ fontFamily: "'Brush Script MT','Comic Sans MS',cursive" }}>
               {estimate.signature.name}
             </div>
@@ -356,7 +493,7 @@ export default function EstimateClientPage() {
             {estimate.signature.dataUrl ? (
               <img
                 src={estimate.signature.dataUrl}
-                alt="Drawn signature"
+                alt={copy.drawnSignature}
                 className="mt-3 max-h-32 rounded-lg border border-emerald-200 bg-white p-2"
               />
             ) : null}
@@ -366,7 +503,7 @@ export default function EstimateClientPage() {
         {/* Client actions */}
         {canRespond && !actionDone ? (
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm mb-4 print:hidden">
-            <div className="mb-3 text-sm font-semibold text-slate-800">Your response</div>
+            <div className="mb-3 text-sm font-semibold text-slate-800">{copy.yourResponse}</div>
 
             {showChangesPanel ? (
               <div>
@@ -374,7 +511,7 @@ export default function EstimateClientPage() {
                 {services.length > 0 ? (
                   <div className="mb-4">
                     <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
-                      Keep / Remove Items
+                      {copy.keepRemove}
                     </div>
                     <div className="space-y-2">
                       {services.map((s) => {
@@ -391,8 +528,13 @@ export default function EstimateClientPage() {
                               onChange={() => toggleItem(key)}
                               className="h-5 w-5 rounded accent-emerald-600"
                             />
-                            <span className={`flex-1 font-medium ${kept ? "text-slate-800" : "text-rose-700 line-through"}`}>
-                              {s.name}
+                            <span className={`flex-1 ${kept ? "text-slate-800" : "text-rose-700 line-through"}`}>
+                              <span className="font-medium">{s.name}</span>
+                              {lineItemShortDescription(s) ? (
+                                <span className="mt-0.5 block text-xs font-normal text-slate-500">
+                                  {lineItemShortDescription(s)}
+                                </span>
+                              ) : null}
                             </span>
                             <span className="text-slate-500">{formatMoney(s.price)}</span>
                           </label>
@@ -405,7 +547,7 @@ export default function EstimateClientPage() {
                 {/* Add new items */}
                 <div className="mb-4">
                   <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
-                    Add Items / Requests
+                    {copy.addItems}
                   </div>
                   {newItems.map((item, idx) => (
                     <div key={item.id} className="mb-2 flex items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm">
@@ -442,14 +584,14 @@ export default function EstimateClientPage() {
                       onClick={addNewItem}
                       className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-700"
                     >
-                      Add
+                      {copy.add}
                     </button>
                   </div>
                 </div>
 
                 {/* Note */}
                 <div className="mb-4">
-                  <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Additional note (optional)</div>
+                  <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">{copy.additionalNote}</div>
                   <textarea
                     value={changesNote}
                     onChange={(e) => setChangesNote(e.target.value)}
@@ -468,14 +610,14 @@ export default function EstimateClientPage() {
                     disabled={actionLoading}
                     className="flex-1 rounded-xl bg-amber-500 py-2.5 text-sm font-semibold text-white hover:bg-amber-400 disabled:opacity-60"
                   >
-                    {actionLoading ? "Sending..." : "Send Change Request"}
+                    {actionLoading ? copy.sending : copy.sendChange}
                   </button>
                   <button
                     type="button"
                     onClick={() => setShowChangesPanel(false)}
                     className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
                   >
-                    Back
+                    {copy.back}
                   </button>
                 </div>
               </div>
@@ -483,23 +625,23 @@ export default function EstimateClientPage() {
               <div className="space-y-3">
                 <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4">
                   <div className="text-sm font-semibold text-emerald-800">
-                    Sign to approve
+                    {copy.signToApprove}
                   </div>
                   <div className="mt-1 text-xs text-emerald-700">
                     {Number.isFinite(Number(estimate?.signatureThreshold)) && Number(estimate?.signatureThreshold) > 0
                       ? `This estimate exceeds ${formatMoney(estimate.signatureThreshold)}. Please type your full legal name to confirm.`
-                      : "Please type your full legal name to confirm."}
+                      : copy.typeName}
                   </div>
                 </div>
                 <label className="block text-xs font-semibold text-slate-600" htmlFor="signature-name">
-                  Full name
+                  {copy.fullName}
                 </label>
                 <input
                   id="signature-name"
                   type="text"
                   value={signatureName}
                   onChange={(e) => setSignatureName(e.target.value)}
-                  placeholder="Type your full name"
+                  placeholder={copy.typeFullName}
                   autoComplete="name"
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold tracking-wide text-slate-800 placeholder:text-slate-400 focus:border-emerald-500 focus:outline-none"
                   style={{ fontFamily: "'Brush Script MT','Comic Sans MS',cursive" }}
@@ -521,8 +663,7 @@ export default function EstimateClientPage() {
                     aria-label="I agree to the scope of work and total"
                   />
                   <span>
-                    I agree to the scope of work and total shown above, and my typed name acts as my electronic
-                    signature for this approval.
+                    {copy.agree}
                   </span>
                 </label>
                 <div className="flex gap-2">
@@ -532,7 +673,7 @@ export default function EstimateClientPage() {
                     disabled={actionLoading || signatureName.trim().length < 2 || !signatureAgreement}
                     className="flex-1 rounded-xl bg-emerald-600 py-3 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
                   >
-                    {actionLoading ? "Signing..." : "Sign & Approve"}
+                    {actionLoading ? copy.signing : copy.signApprove}
                   </button>
                   <button
                     type="button"
@@ -543,7 +684,7 @@ export default function EstimateClientPage() {
                     disabled={actionLoading}
                     className="rounded-xl border border-slate-300 px-4 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
                   >
-                    Back
+                    {copy.back}
                   </button>
                 </div>
                 {error ? <p className="mt-2 text-xs text-rose-600">{error}</p> : null}
@@ -557,10 +698,10 @@ export default function EstimateClientPage() {
                   className="w-full rounded-xl bg-emerald-600 py-3 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-60"
                 >
                   {actionLoading
-                    ? "Processing..."
+                    ? copy.processing
                     : estimate?.signatureRequired
-                      ? "Approve & Sign"
-                      : "Approve Estimate"}
+                      ? copy.approveSign
+                      : copy.approve}
                 </button>
                 <button
                   type="button"
@@ -568,7 +709,7 @@ export default function EstimateClientPage() {
                   disabled={actionLoading}
                   className="w-full rounded-xl border border-amber-400 py-3 text-sm font-semibold text-amber-700 hover:bg-amber-50 disabled:opacity-60"
                 >
-                  Request Changes / Modify Items
+                  {copy.requestChanges}
                 </button>
                 <button
                   type="button"
@@ -576,7 +717,7 @@ export default function EstimateClientPage() {
                   disabled={actionLoading}
                   className="w-full rounded-xl border border-rose-300 py-3 text-sm font-semibold text-rose-600 hover:bg-rose-50 disabled:opacity-60"
                 >
-                  {actionLoading ? "Processing..." : "Decline Estimate"}
+                  {actionLoading ? copy.processing : copy.decline}
                 </button>
                 {error ? <p className="mt-2 text-xs text-rose-600">{error}</p> : null}
               </div>
@@ -598,16 +739,16 @@ export default function EstimateClientPage() {
               : actionDone === "declined" ? "text-rose-700"
               : "text-amber-700"
             }`}>
-              {actionDone === "approved" ? "Estimate Approved!"
-                : actionDone === "declined" ? "Estimate Declined"
-                : "Changes Requested"}
+              {actionDone === "approved" ? copy.approved
+                : actionDone === "declined" ? copy.declined
+                : copy.changesRequested}
             </div>
             <div className="mt-1 text-sm text-slate-600">
               {actionDone === "approved"
-                ? "We'll be in touch soon to schedule the work."
+                ? copy.approvedSub
                 : actionDone === "declined"
-                ? "We've received your response. Thank you for letting us know."
-                : "We'll review your notes and send an updated estimate."}
+                ? copy.declinedSub
+                : copy.changesSub}
             </div>
           </div>
         ) : null}
@@ -620,7 +761,7 @@ export default function EstimateClientPage() {
               rel="noopener"
               className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
             >
-              Download PDF
+              {locale === "es" ? "Descargar PDF" : "Download PDF"}
             </a>
           ) : null}
           <button

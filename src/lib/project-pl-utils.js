@@ -154,17 +154,44 @@ export function isInvoicePaid(inv = {}) {
   return status === "paid" || Boolean(invoicePaidDate(inv));
 }
 
+/** Refunded or lost in a dispute, from the payments saved on the invoice. */
+export function invoiceReturnedAmount(inv = {}) {
+  const payments = Array.isArray(inv.payments) ? inv.payments : [];
+  return roundMoney(
+    payments.reduce(
+      (sum, payment) =>
+        sum +
+        Number(payment?.refundedAmount || 0) +
+        Number(payment?.disputeLostAmount || 0),
+      0,
+    ),
+  );
+}
+
+/** Money the contractor received and still has. */
+export function invoiceCollectedAmount(inv = {}) {
+  const paid = Number(inv.paid_amount || 0);
+  if (paid > 0) return paid;
+  // Older paid invoices have no paid amount saved.
+  return String(inv.status || "").toLowerCase() === "paid" ? invoiceAmount(inv) : 0;
+}
+
 export function summarizeInvoices(invoices = []) {
   let invoicedTotal = 0;
   let paidTotal = 0;
   let openTotal = 0;
+  let paidInvoiceCount = 0;
+  let paidInvoiceRevenue = 0;
 
   for (const inv of invoices) {
     if (isCancelledInvoiceStatus(inv.status)) continue;
     const total = invoiceAmount(inv);
     invoicedTotal += total;
+    paidTotal += invoiceCollectedAmount(inv);
     if (isInvoicePaid(inv)) {
-      paidTotal += total;
+      paidInvoiceCount += 1;
+      paidInvoiceRevenue += Math.max(0, total - invoiceReturnedAmount(inv));
+      openTotal += Number(inv.balance_due || 0);
     } else {
       openTotal += Number(inv.balance_due ?? total);
     }
@@ -175,6 +202,9 @@ export function summarizeInvoices(invoices = []) {
     invoicedTotal: roundMoney(invoicedTotal),
     paidTotal: roundMoney(paidTotal),
     openTotal: roundMoney(openTotal),
+    paidInvoiceCount,
+    /** Full value of every invoice with a payment, less money returned to the client. */
+    paidInvoiceRevenue: roundMoney(paidInvoiceRevenue),
     contractInvoicedTotal: sumContractInvoices(invoices),
   };
 }

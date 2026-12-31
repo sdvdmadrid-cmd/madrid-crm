@@ -191,7 +191,9 @@ export async function POST(request) {
       .single();
 
     if (error) {
-      await deletePayrollWorkerAuthUser(workerAuth.userId);
+      if (!workerAuth.linkedExistingAuth) {
+        await deletePayrollWorkerAuthUser(workerAuth.userId);
+      }
       if (
         idempotencyKey &&
         /duplicate key|unique constraint/i.test(error.message || "")

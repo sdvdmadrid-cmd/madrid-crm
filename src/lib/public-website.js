@@ -22,6 +22,7 @@ import {
 } from "@/lib/website-content-purity";
 import { resolveCompanyLogoUrl } from "@/lib/resolve-company-logo-url";
 import { suggestVisualThemeForIndustry } from "@/lib/public-site-visual-themes";
+import { normalizeSocialLinks } from "@/lib/public-social-links";
 
 const PUBLIC_WEBSITE_SELECT = [
   "slug",
@@ -50,25 +51,6 @@ const PUBLIC_COMPANY_PROFILE_SELECT = [
   "google_reviews_url",
   "document_language",
 ].join(",");
-
-function normalizeSocialLinks(raw) {
-  const source = raw && typeof raw === "object" ? raw : {};
-  const pick = (key) => {
-    const value = String(source[key] || "").trim();
-    if (!value) return "";
-    if (!/^https?:\/\//i.test(value)) return "";
-    return value.slice(0, 500);
-  };
-  return {
-    facebook: pick("facebook"),
-    instagram: pick("instagram"),
-    yelp: pick("yelp"),
-    tiktok: pick("tiktok"),
-    linkedin: pick("linkedin"),
-    google: pick("google"),
-    youtube: pick("youtube"),
-  };
-}
 
 function normalizeSlug(value) {
   return normalizeWebsiteSlug(value);
@@ -141,7 +123,9 @@ export async function assemblePublicWebsiteFromRow(website) {
       ? meta.trustBadges
       : pack.trustBadges;
 
-  const socialLinks = normalizeSocialLinks(meta.socialLinks);
+  const socialLinks = normalizeSocialLinks(meta.socialLinks, {
+    googleReviewsUrl: companyProfile?.google_reviews_url || "",
+  });
 
   const portfolio = normalizePortfolio(meta.portfolio);
   const industryKey = resolveWebsiteIndustryForWebsite(profileForIndustry, meta);

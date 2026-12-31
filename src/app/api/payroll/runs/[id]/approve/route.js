@@ -37,6 +37,9 @@ export async function POST(request, { params }) {
     return Response.json({ success: true, data: run });
   } catch (error) {
     console.error("[api/payroll/runs/:id/approve][POST]", error);
-    return Response.json({ success: false, error: error.message }, 500);
+    return Response.json(
+      { success: false, error: error.message, code: error.code },
+      { status: error.statusCode || 500 },
+    );
   }
 }

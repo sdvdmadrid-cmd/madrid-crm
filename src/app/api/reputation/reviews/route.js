@@ -1,12 +1,12 @@
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { privateJson, requirePrivateTenantApi } from "@/lib/api-zone-guard";
-import { isSuperAdminRole } from "@/lib/access-control";
-import { scopeByTenant } from "@/lib/tenant-scope";
 import {
   listTenantReviews,
   normalizeReviewPlatform,
   serializeReview,
 } from "@/lib/reputation-store";
+import { normalizePublicHttpUrl } from "@/lib/public-social-links";
+import { revalidateTenantPublicWebsite } from "@/lib/revalidate-tenant-website";
 
 export async function GET(request) {
   const auth = await requirePrivateTenantApi(request);
@@ -28,10 +28,18 @@ export async function POST(request) {
   try {
     const body = await request.json();
     const now = new Date().toISOString();
+    const rawSourceUrl = String(body.sourceUrl || "").trim();
+    const sourceUrl = rawSourceUrl ? normalizePublicHttpUrl(rawSourceUrl) : "";
+    if (rawSourceUrl && !sourceUrl) {
+      return privateJson(
+        { success: false, error: "Enter a valid review or profile URL" },
+        { status: 400 },
+      );
+    }
     const row = {
       tenant_id: auth.ctx.tenantDbId,
       platform: normalizeReviewPlatform(body.platform),
-      source_url: String(body.sourceUrl || "").trim().slice(0, 500),
+      source_url: sourceUrl,
       author_name: String(body.authorName || "Customer").trim().slice(0, 120) || "Customer",
       rating: body.rating != null ? Math.min(5, Math.max(0, Number(body.rating))) : null,
       review_text: String(body.reviewText || "").trim().slice(0, 2000),
@@ -39,7 +47,7 @@ export async function POST(request) {
       photo_url: String(body.photoUrl || "").trim().slice(0, 500),
       video_url: String(body.videoUrl || "").trim().slice(0, 500),
       service_type: String(body.serviceType || "").trim().slice(0, 120),
-      verified: body.verified === true,
+      verified: false,
       pinned: body.pinned === true,
       hidden: body.hidden === true,
       show_on_website: body.showOnWebsite !== false,
@@ -59,6 +67,12 @@ export async function POST(request) {
       .maybeSingle();
 
     if (error) throw error;
+
+    try {
+      await revalidateTenantPublicWebsite(auth.ctx.tenantDbId);
+    } catch (revalidateError) {
+      console.warn("[api/reputation/reviews] revalidate", revalidateError?.message || revalidateError);
+    }
 
     return privateJson({ success: true, data: serializeReview(data) });
   } catch (error) {

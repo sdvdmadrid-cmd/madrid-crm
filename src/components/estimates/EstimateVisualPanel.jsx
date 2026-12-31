@@ -1,15 +1,19 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { apiFetch, getJsonOrThrow } from "@/lib/client-auth";
 import styles from "@/app/estimates/new/estimates-new.module.css";
+import "@/i18n";
 
 export default function EstimateVisualPanel({
   serviceAddress,
   value,
   onChange,
   disabled = false,
+  outdoorSiteVisual = true,
 }) {
+  const { t } = useTranslation();
   const fileRef = useRef(null);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -27,7 +31,7 @@ export default function EstimateVisualPanel({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ address: serviceAddress }),
       });
-      const json = await getJsonOrThrow(res, "Could not load site photo.");
+      const json = await getJsonOrThrow(res, t("estimateVisual.loadPhotoFailed"));
       onChange({
         ...(value || {}),
         sourceImageDataUrl: json.data.dataUrl,
@@ -37,7 +41,7 @@ export default function EstimateVisualPanel({
         createdAt: new Date().toISOString(),
       });
     } catch (err) {
-      setError(err.message || "Site photo failed");
+      setError(err.message || t("estimateVisual.sitePhotoFailed"));
     } finally {
       setBusy("");
     }
@@ -47,7 +51,7 @@ export default function EstimateVisualPanel({
     setError("");
     const source = value?.sourceImageDataUrl;
     if (!source) {
-      setError("Load a site photo or upload one first.");
+      setError(t("estimateVisual.needPhoto"));
       return;
     }
     setBusy("enhance");
@@ -61,11 +65,11 @@ export default function EstimateVisualPanel({
           prompt,
         }),
       });
-      const json = await getJsonOrThrow(res, "Could not generate preview.");
+      const json = await getJsonOrThrow(res, t("estimateVisual.generateFailed"));
       onChange(json.data);
       setPrompt(json.data.prompt || prompt);
     } catch (err) {
-      setError(err.message || "AI preview failed");
+      setError(err.message || t("estimateVisual.previewFailed"));
     } finally {
       setBusy("");
     }
@@ -75,7 +79,7 @@ export default function EstimateVisualPanel({
     const file = event.target.files?.[0];
     if (!file) return;
     if (file.size > 4 * 1024 * 1024) {
-      setError("Photo must be under 4 MB.");
+      setError(t("estimateVisual.photoTooLarge"));
       return;
     }
     const reader = new FileReader();
@@ -94,28 +98,32 @@ export default function EstimateVisualPanel({
 
   return (
     <section className={`${styles.card} ${styles.cardCompact}`} data-testid="estimate-visual-panel">
-      <h2 className={styles.cardTitle}>Visual for the customer</h2>
+      <h2 className={styles.cardTitle}>
+        {outdoorSiteVisual ? t("estimateVisual.title") : t("estimateVisual.indoorTitle")}
+      </h2>
       <p className={styles.hintText}>
-        Street View or satellite → describe the change → AI mockup goes on the PDF and client link.
+        {outdoorSiteVisual ? t("estimateVisual.hint") : t("estimateVisual.indoorHint")}
       </p>
 
       <div className={styles.visualActions}>
-        <button
-          type="button"
-          className={styles.btnSecondary}
-          disabled={disabled || !serviceAddress.trim() || Boolean(busy)}
-          onClick={loadSitePhoto}
-          data-testid="estimate-visual-site-photo"
-        >
-          {busy === "photo" ? "Loading…" : "Load site photo"}
-        </button>
+        {outdoorSiteVisual ? (
+          <button
+            type="button"
+            className={styles.btnSecondary}
+            disabled={disabled || !serviceAddress.trim() || Boolean(busy)}
+            onClick={loadSitePhoto}
+            data-testid="estimate-visual-site-photo"
+          >
+            {busy === "photo" ? t("estimateVisual.loading") : t("estimateVisual.loadPhoto")}
+          </button>
+        ) : null}
         <button
           type="button"
           className={styles.btnSecondary}
           disabled={disabled || Boolean(busy)}
           onClick={() => fileRef.current?.click()}
         >
-          Upload photo
+          {t("estimateVisual.uploadPhoto")}
         </button>
         <input
           ref={fileRef}
@@ -127,13 +135,17 @@ export default function EstimateVisualPanel({
       </div>
 
       <label className={styles.field}>
-        What should we show the customer?
+        {t("estimateVisual.promptLabel")}
         <textarea
           className={styles.textarea}
           rows={3}
           value={prompt}
           onChange={(e) => setPrompt(e.target.value)}
-          placeholder="e.g. Add a modern concrete patio and walkway in front"
+          placeholder={
+            outdoorSiteVisual
+              ? t("estimateVisual.promptPlaceholder")
+              : t("estimateVisual.indoorPromptPlaceholder")
+          }
           disabled={disabled || Boolean(busy)}
         />
       </label>
@@ -145,12 +157,14 @@ export default function EstimateVisualPanel({
         onClick={enhance}
         data-testid="estimate-visual-enhance"
       >
-        {busy === "enhance" ? "Generating…" : "Generate preview"}
+        {busy === "enhance" ? t("estimateVisual.generating") : t("estimateVisual.generate")}
       </button>
+
+      <p className={styles.hintText}>{t("estimateVisual.connectNote")}</p>
 
       {previewUrl ? (
         <div className={styles.visualPreviewWrap}>
-          <img src={previewUrl} alt="Project preview" className={styles.visualPreview} />
+          <img src={previewUrl} alt={t("estimateVisual.previewAlt")} className={styles.visualPreview} />
         </div>
       ) : null}
 

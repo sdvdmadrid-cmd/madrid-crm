@@ -3,6 +3,12 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import styles from "@/app/invoices/invoices.module.css";
+import InvoiceReturnNote from "@/components/invoices/InvoiceReturnNote";
+import {
+  invoiceBalance,
+  isStripeCardPayment,
+  PAYMENT_INVOICE_STATUSES,
+} from "@/lib/invoice-payments";
 
 function IconDots() {
   return (
@@ -45,6 +51,7 @@ export default function InvoiceListCard({
   onShare,
   onChargeOnline,
   onRegisterPayment,
+  onRefund,
   onDelete,
 }) {
   const { t } = useTranslation();
@@ -72,7 +79,7 @@ export default function InvoiceListCard({
 
   const status = String(invoice.status || "Draft");
   const statusClass =
-    styles[`statusBadge_${status.toLowerCase()}`] || styles.statusBadge_draft;
+    styles[`statusBadge_${status.toLowerCase().replaceAll(" ", "")}`] || styles.statusBadge_draft;
 
   const runMenuAction = (action) => {
     setMenuOpen(false);
@@ -148,6 +155,13 @@ export default function InvoiceListCard({
       show: canManagePayments,
     },
     {
+      key: "refund",
+      label: t("invoices.refund.menu"),
+      onClick: () => runMenuAction(onRefund),
+      show:
+        canManagePayments && (invoice.payments || []).some(isStripeCardPayment),
+    },
+    {
       key: "delete",
       label: t("invoices.buttons.delete"),
       onClick: () => runMenuAction(onDelete),
@@ -179,14 +193,16 @@ export default function InvoiceListCard({
         <p className={styles.listCardAmountDetail}>
           {t("invoices.labels.amount")}: ${Number(invoice.amount || 0).toFixed(2)}
         </p>
-        {Number(invoice.paidAmount || 0) > 0 ? (
+        {Number(invoice.paidAmount || 0) > 0 ||
+        PAYMENT_INVOICE_STATUSES.has(status) ? (
           <p className={styles.listCardPaidDetail}>
             {t("invoices.labels.paid")}: $
             {Number(invoice.paidAmount || 0).toFixed(2)} |{" "}
             {t("invoices.labels.balance")}: $
-            {Number(invoice.balanceDue || invoice.amount || 0).toFixed(2)}
+            {invoiceBalance(invoice).toFixed(2)}
           </p>
         ) : null}
+        <InvoiceReturnNote invoice={invoice} />
       </div>
 
       <div className={styles.listCardMenuWrap}>

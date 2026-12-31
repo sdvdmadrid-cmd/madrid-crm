@@ -192,7 +192,8 @@ function LegalRequiredInner() {
                 agree to use the platform only for lawful business purposes.
                 Your subscription renews automatically unless cancelled.
                 Subscription fees are non-refundable. Misuse may result in
-                account suspension.
+                account suspension. FieldBase does not pay a lost dispute.
+                The company pays it.
               </p>
               <p>
                 <strong>Privacy Policy:</strong> We collect account and usage

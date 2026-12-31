@@ -23,6 +23,24 @@ export function deriveServiceTitleFromScope(noteText, explicitTitle = "") {
   return firstLine;
 }
 
+export function customerFacingEstimateNotes(noteText) {
+  return String(noteText || "")
+    .replace(/(^|\n)\s*Scope of work:\s*/gi, "$1")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+export function lineItemShortDescription(service = {}) {
+  const name = String(
+    service.name || service.label || service.description || "",
+  ).trim();
+  const details = String(service.details || "").trim();
+  if (details && details !== name) return details;
+  const description = String(service.description || "").trim();
+  if (description && description !== name) return description;
+  return "";
+}
+
 export function displayServiceLineName(service, estimate = {}) {
   const id = String(service?.id || "").toLowerCase();
   const rawName = String(service?.name || "").trim();

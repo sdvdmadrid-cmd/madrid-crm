@@ -123,8 +123,8 @@ export function humanizeOpenAiImageError(error, language = "en") {
   const spoken = String(language || "en").toLowerCase() === "es" ? "es" : "en";
   if (isMissingImageModelError(error)) {
     return spoken === "es"
-      ? "Tu clave de OpenAI no tiene modelo de imágenes (probamos dall-e-2 y gpt-image). Revisa facturación en platform.openai.com o usa otra clave en Ajustes → Conecta tu IA."
-      : "Your OpenAI key does not have an image model available (we tried dall-e-2 and gpt-image). Check billing at platform.openai.com or use another key under Settings → Connect your AI.";
+      ? "Para diseñar sobre la foto y mandarla al cliente necesitas modelos de imagen en tu clave OpenAI (probamos dall-e-2 y gpt-image). Revisa facturación en platform.openai.com o conecta otra clave en Ajustes → Conecta tu IA."
+      : "To design on the site photo and send it on the estimate, your OpenAI key needs image models (we tried dall-e-2 and gpt-image). Check billing at platform.openai.com or connect another key under Settings → Connect your AI.";
   }
   return String(error?.message || "Image request failed.").replace(/^\d+\s+/, "");
 }

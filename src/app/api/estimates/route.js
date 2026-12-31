@@ -23,6 +23,7 @@ import {
   serializeEstimateBase,
   toNumber,
 } from "@/lib/estimate-serializer";
+import { resolveEstimateStoredTotals } from "@/lib/estimate-stored-totals";
 import { recordEstimateRevision } from "@/lib/estimate-revisions";
 import { parseJsonBody } from "@/lib/parse-json-body";
 import { enforceSameOriginForMutation } from "@/lib/request-security";
@@ -74,44 +75,19 @@ function serializeEstimate(row) {
   return { ...base, publicLink };
 }
 
-/**
- * Recompute the line-item subtotal from a services array. Mirrors the
- * client-side math in `/estimates/new` and the public PDF builder so the
- * server has a single source of truth instead of trusting client totals.
- *
- * Each service row is expected to provide one of:
- *   - `price` (a final line total)
- *   - `unitPrice * qty` (the row was just typed in)
- * Rounded to cents using bankers-safe arithmetic.
- */
-function recomputeSubtotal(services) {
-  if (!Array.isArray(services)) return 0;
-  let cents = 0;
-  for (const service of services) {
-    const qty = Number.isFinite(Number(service?.qty)) ? Number(service.qty) : 1;
-    const unit = Number.isFinite(Number(service?.unitPrice ?? service?.price))
-      ? Number(service?.unitPrice ?? service?.price)
-      : 0;
-    const explicit = service?.price !== undefined ? Number(service.price) : NaN;
-    const lineTotal = Number.isFinite(explicit) ? explicit : unit * qty;
-    if (!Number.isFinite(lineTotal)) continue;
-    cents += Math.round(lineTotal * 100);
-  }
-  return cents / 100;
-}
-
 function buildEstimateRow(body = {}, nowIso) {
   const services = Array.isArray(body.services) ? body.services : [];
-  // Recompute subtotal from line items so a tampered or stale client
-  // payload can't silently desync totals. The provided subtotal is kept
-  // only if the line items can't be summed (empty array, etc).
-  const computedSubtotal = recomputeSubtotal(services);
-  const subtotal =
-    services.length === 0 && body.subtotal !== undefined
-      ? toNumber(body.subtotal)
-      : Math.round(computedSubtotal * 100) / 100;
+  // Line items keep entered rates. If the client total includes overhead
+  // and profit above that line-item sum, store the marked-up quote total.
   const tax = Math.max(0, Math.round(toNumber(body.tax) * 100) / 100);
-  const total = Math.round((subtotal + tax) * 100) / 100;
+  const stored = resolveEstimateStoredTotals({
+    services,
+    tax,
+    total: body.total,
+    fallbackSubtotal: body.subtotal,
+  });
+  const subtotal = stored.subtotal;
+  const total = stored.total;
   const normalizedStatus = normalizeStatus(body.status);
   return {
     client_name: String(body.clientName || "").trim(),

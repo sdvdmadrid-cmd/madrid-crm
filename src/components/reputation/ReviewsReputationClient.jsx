@@ -6,6 +6,8 @@ import Link from "next/link";
 import { apiFetch, getJsonOrThrow } from "@/lib/client-auth";
 import PremiumPageShell from "@/components/workspace/PremiumPageShell";
 import PlatformZoneBanner from "@/components/workspace/PlatformZoneBanner";
+import SocialNetworkIcon from "@/components/site/SocialNetworkIcon";
+import { PUBLIC_SOCIAL_NETWORKS } from "@/lib/public-social-links";
 import ws from "@/styles/workspace-dark.module.css";
 import rep from "./reputation.module.css";
 
@@ -19,9 +21,8 @@ const PLATFORMS = [
   "angi",
   "thumbtack",
   "manual",
+  "other",
 ];
-
-const SOCIAL_PLATFORMS = ["facebook", "instagram", "tiktok", "youtube", "google", "yelp"];
 
 export default function ReviewsReputationClient() {
   const [tab, setTab] = useState("connect");
@@ -34,6 +35,7 @@ export default function ReviewsReputationClient() {
   const [notice, setNotice] = useState("");
 
   const [googlePlaceId, setGooglePlaceId] = useState("");
+  const [googleProfileUrl, setGoogleProfileUrl] = useState("");
   const [googleSearch, setGoogleSearch] = useState("");
   const [placeSuggestions, setPlaceSuggestions] = useState([]);
   const [yelpUrl, setYelpUrl] = useState("");
@@ -43,6 +45,8 @@ export default function ReviewsReputationClient() {
   const [importText, setImportText] = useState("");
   const [importAuthor, setImportAuthor] = useState("");
   const [importRating, setImportRating] = useState("5");
+  const [importPlatform, setImportPlatform] = useState("google");
+  const [importShowOnWebsite, setImportShowOnWebsite] = useState(true);
   const [reviewSearch, setReviewSearch] = useState("");
 
   const load = useCallback(async () => {
@@ -62,6 +66,7 @@ export default function ReviewsReputationClient() {
       const src = srcJson.data || null;
       setSources(src);
       setGooglePlaceId(src?.googlePlaceId || "");
+      setGoogleProfileUrl(src?.googleProfileUrl || "");
       setYelpUrl(src?.yelpProfileUrl || "");
     } catch (err) {
       setError(err.message || "Load failed");
@@ -117,11 +122,12 @@ export default function ReviewsReputationClient() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           googlePlaceId,
+          googleProfileUrl,
           yelpProfileUrl: yelpUrl,
         }),
       });
       await getJsonOrThrow(res, "Save failed");
-      setNotice("Connected sources saved.");
+      setNotice("Saved Google and Yelp links. They can appear on your public website.");
       await load();
     } catch (err) {
       setError(err.message || "Save failed");
@@ -164,16 +170,19 @@ export default function ReviewsReputationClient() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           sourceUrl: importUrl,
-          platform: PLATFORMS.find((p) => importUrl.toLowerCase().includes(p)) || "manual",
+          platform: importPlatform,
           authorName: importAuthor || "Customer",
           rating: Number(importRating) || 5,
           reviewText: importText,
+          showOnWebsite: importShowOnWebsite,
           mode: "paste",
         }),
       });
       const json = await getJsonOrThrow(res, "Import failed");
       setNotice(
-        `Saved ${json.imported || 1} review(s) for your records. Only API-synced reviews appear on your public website.`,
+        importShowOnWebsite
+          ? `Published ${json.imported || 1} review(s) on your public website.`
+          : `Saved ${json.imported || 1} review(s) privately.`,
       );
       setImportText("");
       setImportAuthor("");
@@ -199,7 +208,6 @@ export default function ReviewsReputationClient() {
     }
   };
 
-  const syncedReviews = reviews.filter((r) => r.metadata?.syncSource === "api");
   const syncAvailability = sources?.syncAvailability ?? {
     google: false,
     yelp: false,
@@ -207,20 +215,15 @@ export default function ReviewsReputationClient() {
     all: false,
   };
   const syncDisabled = !syncAvailability.any;
-  const filteredSyncedReviews = useMemo(() => {
+  const publishedCount = reviews.filter((r) => r.showOnWebsite && !r.hidden).length;
+  const filteredReviews = useMemo(() => {
     const q = reviewSearch.trim().toLowerCase();
-    if (!q) return syncedReviews;
-    return syncedReviews.filter((r) => {
-      const hay = [
-        r.authorName,
-        r.reviewText,
-        r.platform,
-      ]
-        .join(" ")
-        .toLowerCase();
+    if (!q) return reviews;
+    return reviews.filter((r) => {
+      const hay = [r.authorName, r.reviewText, r.platform].join(" ").toLowerCase();
       return hay.includes(q);
     });
-  }, [syncedReviews, reviewSearch]);
+  }, [reviews, reviewSearch]);
   const lastSync = sources?.lastSyncAt
     ? new Date(sources.lastSyncAt).toLocaleString()
     : "Never";
@@ -228,7 +231,7 @@ export default function ReviewsReputationClient() {
   return (
     <PremiumPageShell
       title="Reviews & Reputation"
-      subtitle="Sync real reviews from Google and Yelp. Only verified API reviews appear on your public website."
+      subtitle="Bring reviews from Google, Yelp, or anywhere else, choose which ones to show, and publish them on your public website."
     >
       <PlatformZoneBanner zone="private" />
       {notice ? <div className={ws.noticeSuccess}>{notice}</div> : null}
@@ -241,7 +244,7 @@ export default function ReviewsReputationClient() {
           className={tab === "connect" ? rep.tabActive : rep.tab}
           onClick={() => setTab("connect")}
         >
-          Connect & sync
+          Connect & import
         </button>
         <button
           type="button"
@@ -249,7 +252,7 @@ export default function ReviewsReputationClient() {
           className={tab === "reviews" ? rep.tabActive : rep.tab}
           onClick={() => setTab("reviews")}
         >
-          Reviews ({syncedReviews.length})
+          Reviews ({publishedCount} on site)
         </button>
         <button
           type="button"
@@ -267,12 +270,11 @@ export default function ReviewsReputationClient() {
         <div className={rep.connectGrid}>
           {syncDisabled ? (
             <div className={rep.syncUnavailableBanner} role="status">
-              <strong>Review sync is not available yet</strong>
+              <strong>Live Google and Yelp sync is not available yet</strong>
               <p>
-                Google and Yelp import is being enabled on FieldBase. You can still save your
-                business links below and use <strong>Social links</strong> on your public website.
-                Only real reviews synced from Google or Yelp appear on your site — never AI or
-                template text from the website builder.
+                Paste your Google and Yelp profile URLs, then add the reviews you already have.
+                Those reviews can appear on your public website. FieldBase does not invent a
+                successful Google or Yelp sync when live import is unavailable.
               </p>
             </div>
           ) : null}
@@ -280,66 +282,77 @@ export default function ReviewsReputationClient() {
           <div className={rep.importCard}>
             <h3>Google Business</h3>
             <p className={rep.muted}>
-              Search your business, select it, then sync. Reviews are pulled from Google Places
-              (public data, up to 5 recent reviews per sync).
+              Paste your Google profile URL. If live sync is available, you can also search and
+              pull recent public reviews.
             </p>
-            {!syncAvailability.google ? (
-              <p className={rep.muted}>Google sync is temporarily unavailable.</p>
-            ) : null}
             <input
               className={rep.input}
-              placeholder="Search business name + city"
-              value={googleSearch}
-              onChange={(e) => setGoogleSearch(e.target.value)}
-              disabled={!syncAvailability.google}
+              placeholder="https://g.page/your-business or Google Maps URL"
+              value={googleProfileUrl}
+              onChange={(e) => setGoogleProfileUrl(e.target.value)}
             />
-            {placeSuggestions.length > 0 ? (
-              <ul className={rep.suggestList}>
-                {placeSuggestions.map((item) => (
-                  <li key={item.placeId}>
-                    <button
-                      type="button"
-                      className={rep.suggestBtn}
-                      onClick={async () => {
-                        const token = placesSessionRef.current;
-                        if (token) {
-                          try {
-                            await apiFetch(
-                              `/api/places/details?placeId=${encodeURIComponent(item.placeId)}&sessionToken=${encodeURIComponent(token)}`,
-                            );
-                          } catch {
-                            /* selection still valid without details */
-                          }
-                        }
-                        placesSessionRef.current = "";
-                        setGooglePlaceId(item.placeId);
-                        setGoogleSearch(item.description || "");
-                        setPlaceSuggestions([]);
-                      }}
-                    >
-                      {item.description}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-            <input
-              className={rep.input}
-              placeholder="Google Place ID (ChIJ…)"
-              value={googlePlaceId}
-              onChange={(e) => setGooglePlaceId(e.target.value)}
-              disabled={!syncAvailability.google}
-            />
+            {syncAvailability.google ? (
+              <>
+                <input
+                  className={rep.input}
+                  placeholder="Search business name + city"
+                  value={googleSearch}
+                  onChange={(e) => setGoogleSearch(e.target.value)}
+                />
+                {placeSuggestions.length > 0 ? (
+                  <ul className={rep.suggestList}>
+                    {placeSuggestions.map((item) => (
+                      <li key={item.placeId}>
+                        <button
+                          type="button"
+                          className={rep.suggestBtn}
+                          onClick={async () => {
+                            const token = placesSessionRef.current;
+                            if (token) {
+                              try {
+                                await apiFetch(
+                                  `/api/places/details?placeId=${encodeURIComponent(item.placeId)}&sessionToken=${encodeURIComponent(token)}`,
+                                );
+                              } catch {
+                                /* selection still valid without details */
+                              }
+                            }
+                            placesSessionRef.current = "";
+                            setGooglePlaceId(item.placeId);
+                            setGoogleSearch(item.description || "");
+                            setPlaceSuggestions([]);
+                          }}
+                        >
+                          {item.description}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+                <input
+                  className={rep.input}
+                  placeholder="Google Place ID (ChIJ…)"
+                  value={googlePlaceId}
+                  onChange={(e) => setGooglePlaceId(e.target.value)}
+                />
+              </>
+            ) : (
+              <p className={rep.muted}>
+                Live Google sync is unavailable. Save the profile URL and paste reviews below.
+              </p>
+            )}
           </div>
 
           <div className={rep.importCard}>
             <h3>Yelp</h3>
             <p className={rep.muted}>
-              Paste your Yelp business page URL (yelp.com/biz/…). Yelp provides up to 3 review
-              excerpts via their official API.
+              Paste your Yelp business page URL (yelp.com/biz/…). If live sync is available, Yelp
+              can return a few review excerpts.
             </p>
             {!syncAvailability.yelp ? (
-              <p className={rep.muted}>Yelp sync is temporarily unavailable.</p>
+              <p className={rep.muted}>
+                Live Yelp sync is unavailable. Save the profile URL and paste reviews below.
+              </p>
             ) : null}
             <input
               className={rep.input}
@@ -347,6 +360,73 @@ export default function ReviewsReputationClient() {
               value={yelpUrl}
               onChange={(e) => setYelpUrl(e.target.value)}
             />
+          </div>
+
+          <div className={rep.importCard}>
+            <h3>Add a review you already have</h3>
+            <p className={rep.muted}>
+              Copy a review from Google, Yelp, Facebook, Houzz, or any other site. Choose whether
+              it shows on your public website.
+            </p>
+            <input
+              className={rep.input}
+              placeholder="Original review or profile URL (optional)"
+              value={importUrl}
+              onChange={(e) => setImportUrl(e.target.value)}
+            />
+            <div className={rep.row}>
+              <select
+                className={rep.input}
+                value={importPlatform}
+                onChange={(e) => setImportPlatform(e.target.value)}
+              >
+                {PLATFORMS.map((platform) => (
+                  <option key={platform} value={platform}>
+                    {platform}
+                  </option>
+                ))}
+              </select>
+              <select
+                className={rep.input}
+                value={importRating}
+                onChange={(e) => setImportRating(e.target.value)}
+              >
+                {[5, 4, 3, 2, 1].map((n) => (
+                  <option key={n} value={n}>
+                    {n} stars
+                  </option>
+                ))}
+              </select>
+            </div>
+            <input
+              className={rep.input}
+              placeholder="Customer name"
+              value={importAuthor}
+              onChange={(e) => setImportAuthor(e.target.value)}
+            />
+            <textarea
+              className={rep.textarea}
+              rows={4}
+              placeholder="Paste review text here…"
+              value={importText}
+              onChange={(e) => setImportText(e.target.value)}
+            />
+            <label className={rep.muted} style={{ display: "flex", gap: 8, marginTop: 12 }}>
+              <input
+                type="checkbox"
+                checked={importShowOnWebsite}
+                onChange={(e) => setImportShowOnWebsite(e.target.checked)}
+              />
+              Show this review on the public website
+            </label>
+            <button
+              type="button"
+              className={ws.btnPrimary}
+              style={{ marginTop: 12 }}
+              onClick={handleImport}
+            >
+              Save review
+            </button>
           </div>
 
           <div className={rep.syncActions}>
@@ -359,7 +439,7 @@ export default function ReviewsReputationClient() {
               disabled={syncing || syncDisabled}
               onClick={() => runSync([])}
             >
-              {syncing ? "Syncing…" : "Sync all platforms"}
+              {syncing ? "Syncing…" : "Sync live Google / Yelp"}
             </button>
           </div>
           {sources?.lastSyncAt ? (
@@ -373,12 +453,6 @@ export default function ReviewsReputationClient() {
                 : null}
             </p>
           ) : null}
-          {!syncDisabled ? (
-            <p className={rep.muted}>
-              Only verified Google and Yelp reviews appear on your public website. AI or template
-              quotes from the website builder are never shown as customer reviews.
-            </p>
-          ) : null}
         </div>
       ) : null}
 
@@ -388,8 +462,8 @@ export default function ReviewsReputationClient() {
             <input
               type="search"
               className={rep.input}
-              placeholder="Search synced reviews…"
-              aria-label="Search synced reviews"
+              placeholder="Search reviews…"
+              aria-label="Search reviews"
               value={reviewSearch}
               onChange={(e) => setReviewSearch(e.target.value)}
             />
@@ -399,20 +473,29 @@ export default function ReviewsReputationClient() {
           </div>
 
           <div className={rep.list}>
-            {syncedReviews.length === 0 ? (
+            {reviews.length === 0 ? (
               <p className={rep.muted}>
-                No synced reviews yet. Connect Google or Yelp and run Sync.
+                No reviews yet. Paste Google or Yelp links, then add the reviews you already have.
               </p>
-            ) : filteredSyncedReviews.length === 0 ? (
+            ) : filteredReviews.length === 0 ? (
               <p className={rep.muted}>No reviews match your search.</p>
             ) : (
-              filteredSyncedReviews.map((review) => (
+              filteredReviews.map((review) => (
                 <article key={review.id} className={rep.reviewCard} data-testid="review-card">
                   <div className={rep.reviewHead}>
                     <strong>{review.authorName}</strong>
                     <span className={rep.badge}>{review.platform}</span>
-                    <span className={rep.badgePin}>API verified</span>
+                    {review.metadata?.syncSource === "api" ? (
+                      <span className={rep.badgePin}>Live sync</span>
+                    ) : (
+                      <span className={rep.badge}>Imported</span>
+                    )}
                     {review.pinned ? <span className={rep.badgePin}>Pinned</span> : null}
+                    {!review.showOnWebsite || review.hidden ? (
+                      <span className={rep.badgeHide}>Hidden from website</span>
+                    ) : (
+                      <span className={rep.badgePin}>On website</span>
+                    )}
                   </div>
                   <p className={rep.quote}>{review.reviewText}</p>
                   {review.sourceUrl ? (
@@ -442,62 +525,22 @@ export default function ReviewsReputationClient() {
               ))
             )}
           </div>
-
-          <details className={rep.archiveImport}>
-            <summary>Import review to private archive</summary>
-            <div className={rep.importCard}>
-              <p className={rep.muted}>
-                Paste a review for your records only. It will not appear on your public site unless
-                synced from Google or Yelp.
-              </p>
-              <input
-                className={rep.input}
-                placeholder="Review URL (optional)"
-                value={importUrl}
-                onChange={(e) => setImportUrl(e.target.value)}
-              />
-              <div className={rep.row}>
-                <input
-                  className={rep.input}
-                  placeholder="Customer name"
-                  value={importAuthor}
-                  onChange={(e) => setImportAuthor(e.target.value)}
-                />
-                <select
-                  className={rep.input}
-                  value={importRating}
-                  onChange={(e) => setImportRating(e.target.value)}
-                >
-                  {[5, 4, 3, 2, 1].map((n) => (
-                    <option key={n} value={n}>
-                      {n} stars
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <textarea
-                className={rep.textarea}
-                rows={4}
-                placeholder="Paste review text here…"
-                value={importText}
-                onChange={(e) => setImportText(e.target.value)}
-              />
-              <button type="button" className={ws.btnPrimary} onClick={handleImport}>
-                Save to archive
-              </button>
-            </div>
-          </details>
         </>
       ) : null}
 
       {!loading && tab === "social" ? (
         <div className={rep.socialGrid}>
-          {SOCIAL_PLATFORMS.map((platform) => {
-            const existing = social.find((s) => s.platform === platform);
+          <p className={rep.muted}>
+            Paste each company page URL. Empty networks stay hidden on the public website. Icons
+            open that page in a new tab.
+          </p>
+          {PUBLIC_SOCIAL_NETWORKS.map(({ key, label }) => {
+            const existing = social.find((s) => s.platform === key);
             return (
               <SocialRow
-                key={platform}
-                platform={platform}
+                key={key}
+                platform={key}
+                label={label}
                 initialUrl={existing?.profileUrl || ""}
                 onSave={saveSocial}
               />
@@ -509,15 +552,18 @@ export default function ReviewsReputationClient() {
   );
 }
 
-function SocialRow({ platform, initialUrl, onSave }) {
+function SocialRow({ platform, label, initialUrl, onSave }) {
   const [url, setUrl] = useState(initialUrl);
   useEffect(() => setUrl(initialUrl), [initialUrl]);
   return (
     <div className={rep.socialRow}>
-      <label className={rep.socialLabel}>{platform}</label>
+      <label className={rep.socialLabel}>
+        <SocialNetworkIcon platform={platform} size={16} />
+        {label}
+      </label>
       <input
         className={rep.input}
-        placeholder={`https://${platform}.com/your-page`}
+        placeholder="https://"
         value={url}
         onChange={(e) => setUrl(e.target.value)}
       />

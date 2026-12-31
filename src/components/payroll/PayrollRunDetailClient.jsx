@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useTranslation } from "react-i18next";
 import PayrollNav from "@/components/payroll/PayrollNav";
 import { apiFetch } from "@/lib/client-auth";
+import { formatShiftTime } from "@/lib/payroll-business-timezone";
 import styles from "@/app/payroll/payroll.module.css";
 import "@/i18n";
 
@@ -15,10 +16,24 @@ function money(value) {
   }).format(Number(value || 0));
 }
 
+/** The editable copy of the saved lines. */
+function toDraftRows(items) {
+  return items.map((item) => ({
+    id: item.id,
+    employeeId: item.employeeId,
+    hoursRegular: String(item.hoursRegular ?? ""),
+    hoursOvertime: String(item.hoursOvertime ?? "0"),
+    hourlyRate: String(item.hourlyRate ?? item.employee?.hourlyRate ?? ""),
+    jobId: item.jobId || "",
+  }));
+}
+
 export default function PayrollRunDetailClient({ runId }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [run, setRun] = useState(null);
   const [items, setItems] = useState([]);
+  const [timeGaps, setTimeGaps] = useState(null);
+  const [needsCalculation, setNeedsCalculation] = useState(false);
   const [employees, setEmployees] = useState([]);
   const [jobs, setJobs] = useState([]);
   const [draftRows, setDraftRows] = useState([]);
@@ -32,6 +47,19 @@ export default function PayrollRunDetailClient({ runId }) {
     () => run && ["draft", "calculated"].includes(run.status),
     [run],
   );
+  const hasUnsavedChanges = useMemo(
+    () => isMutable && JSON.stringify(draftRows) !== JSON.stringify(toDraftRows(items)),
+    [isMutable, draftRows, items],
+  );
+
+  const hasUnpaidHours = run?.status === "calculated" && Boolean(timeGaps?.unpaid?.length);
+
+  const showRun = useCallback((data) => {
+    setRun(data.run);
+    setItems(data.items || []);
+    setNeedsCalculation(Boolean(data.needsCalculation));
+    setDraftRows(toDraftRows(data.items || []));
+  }, []);
 
   const loadRun = useCallback(async () => {
     setLoading(true);
@@ -48,18 +76,8 @@ export default function PayrollRunDetailClient({ runId }) {
       if (!runRes.ok || !runPayload.success) {
         throw new Error(runPayload.error || "Unable to load pay run");
       }
-      setRun(runPayload.data.run);
-      setItems(runPayload.data.items || []);
-      setDraftRows(
-        (runPayload.data.items || []).map((item) => ({
-          id: item.id,
-          employeeId: item.employeeId,
-          hoursRegular: String(item.hoursRegular ?? ""),
-          hoursOvertime: String(item.hoursOvertime ?? "0"),
-          hourlyRate: String(item.hourlyRate ?? item.employee?.hourlyRate ?? ""),
-          jobId: item.jobId || "",
-        })),
-      );
+      showRun(runPayload.data);
+      setTimeGaps(runPayload.data.timeGaps || null);
       if (employeesRes.ok && employeesPayload.success) {
         setEmployees(employeesPayload.data || []);
       }
@@ -74,7 +92,7 @@ export default function PayrollRunDetailClient({ runId }) {
     } finally {
       setLoading(false);
     }
-  }, [runId]);
+  }, [runId, showRun]);
 
   const loadAchBatches = useCallback(async () => {
     if (!runId) return;
@@ -139,9 +157,11 @@ export default function PayrollRunDetailClient({ runId }) {
     }
   };
 
+  /** Returns false when the hours were not saved. */
   const saveLines = async () => {
     setWorking("save");
     setError("");
+    setNotice("");
     const res = await apiFetch(`/api/payroll/runs/${runId}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -159,29 +179,31 @@ export default function PayrollRunDetailClient({ runId }) {
     const payload = await res.json();
     setWorking("");
     if (!res.ok || !payload.success) {
-      setError(payload.error || "Unable to save hours");
-      return;
+      setError(
+        payload.code === "PUNCH_HOURS_LOCKED"
+          ? t("payroll.runs.punchHoursLocked")
+          : payload.error || "Unable to save hours",
+      );
+      return false;
     }
-    setRun(payload.data.run);
-    setItems(payload.data.items || []);
+    showRun(payload.data);
     setNotice(t("payroll.runs.linesSaved"));
+    return true;
   };
 
   const calculateRun = async () => {
+    if (!(await saveLines())) return;
     setWorking("calculate");
-    setError("");
-    await saveLines();
     const res = await apiFetch(`/api/payroll/runs/${runId}/calculate`, {
       method: "POST",
     });
     const payload = await res.json();
     setWorking("");
     if (!res.ok || !payload.success) {
+      setNotice("");
       setError(payload.error || "Calculation failed");
       return;
     }
-    setRun(payload.data.run);
-    setItems(payload.data.items || []);
     setNotice(t("payroll.runs.calculated"));
     await loadRun();
   };
@@ -197,7 +219,18 @@ export default function PayrollRunDetailClient({ runId }) {
     const payload = await res.json();
     setWorking("");
     if (!res.ok || !payload.success) {
-      setError(payload.error || "Approval failed");
+      setNotice("");
+      if (payload.code === "RUN_HAS_UNPAID_HOURS") {
+        // Shows whose hours are missing. They came in after this screen was opened.
+        await loadRun();
+        setError(`${t("payroll.runs.unpaidTitle")}. ${t("payroll.runs.unpaidCalculated")}`);
+        return;
+      }
+      setError(
+        payload.code === "RUN_NEEDS_CALCULATION"
+          ? t("payroll.runs.needsCalculation")
+          : payload.error || "Approval failed",
+      );
       return;
     }
     setRun(payload.data);
@@ -393,12 +426,53 @@ export default function PayrollRunDetailClient({ runId }) {
         </div>
       </div>
 
+      {timeGaps?.needsReview?.length ? (
+        <div className={styles.warning} role="alert" data-testid="payroll-run-needs-review">
+          <strong>{t("payroll.runs.reviewTitle")}</strong>
+          <div>{t("payroll.runs.reviewHelp")}</div>
+          <ul>
+            {timeGaps.needsReview.map((shift) => (
+              <li key={shift.id}>
+                {shift.employeeName},{" "}
+                {formatShiftTime(shift.clockIn, {
+                  timeZone: timeGaps.businessTimeZone,
+                  locale: i18n.language,
+                })}
+              </li>
+            ))}
+          </ul>
+          <Link href="/payroll/time">{t("payroll.runs.reviewLink")}</Link>
+        </div>
+      ) : null}
+      {timeGaps?.unpaid?.length ? (
+        <div className={styles.warning} role="alert" data-testid="payroll-run-unpaid-hours">
+          <strong>{t("payroll.runs.unpaidTitle")}</strong>
+          <ul>
+            {timeGaps.unpaid.map((row) => (
+              <li key={row.employeeId}>
+                {row.employeeName}: {t("payroll.time.review.hours", { hours: row.hours })}
+              </li>
+            ))}
+          </ul>
+          <div>
+            {t(run.status === "calculated" ? "payroll.runs.unpaidCalculated" : "payroll.runs.unpaidClosed")}
+          </div>
+        </div>
+      ) : null}
+
+      {needsCalculation || hasUnsavedChanges ? (
+        <div className={styles.warning} role="alert" data-testid="payroll-run-needs-calculation">
+          {t(hasUnsavedChanges ? "payroll.runs.unsavedChanges" : "payroll.runs.needsCalculation")}
+        </div>
+      ) : null}
+
       {error ? <div className={styles.error}>{error}</div> : null}
       {notice ? <div className={styles.success}>{notice}</div> : null}
 
       {isMutable ? (
         <section className={styles.card}>
           <h2 className={styles.cardTitle}>{t("payroll.runs.enterHours")}</h2>
+          <p className={styles.muted}>{t("payroll.runs.hoursFromPunches")}</p>
           {draftRows.map((row, index) => (
             <div key={`${row.employeeId}-${index}`} className={styles.grid2}>
               <select
@@ -433,13 +507,8 @@ export default function PayrollRunDetailClient({ runId }) {
                 step="0.25"
                 placeholder={t("payroll.fields.regularHours")}
                 value={row.hoursRegular}
-                onChange={(e) =>
-                  setDraftRows((rows) =>
-                    rows.map((entry, i) =>
-                      i === index ? { ...entry, hoursRegular: e.target.value } : entry,
-                    ),
-                  )
-                }
+                readOnly
+                aria-label={t("payroll.fields.regularHours")}
               />
               <input
                 className={styles.field}
@@ -448,13 +517,8 @@ export default function PayrollRunDetailClient({ runId }) {
                 step="0.25"
                 placeholder={t("payroll.fields.overtimeHours")}
                 value={row.hoursOvertime}
-                onChange={(e) =>
-                  setDraftRows((rows) =>
-                    rows.map((entry, i) =>
-                      i === index ? { ...entry, hoursOvertime: e.target.value } : entry,
-                    ),
-                  )
-                }
+                readOnly
+                aria-label={t("payroll.fields.overtimeHours")}
               />
               <input
                 className={styles.field}
@@ -547,7 +611,19 @@ export default function PayrollRunDetailClient({ runId }) {
               {items.map((item) => (
                 <tr key={item.id}>
                   <td>{item.employee?.fullName || item.employeeId}</td>
-                  <td>{item.hoursRegular}</td>
+                  <td>
+                    {Number((item.hoursRegular + item.hoursOvertime).toFixed(2))}
+                    {item.ptoHours > 0 ? (
+                      <div className={styles.muted}>
+                        {t("payroll.time.pto")}: {item.ptoHours}
+                      </div>
+                    ) : null}
+                    {item.sickHours > 0 ? (
+                      <div className={styles.muted}>
+                        {t("payroll.time.sick")}: {item.sickHours}
+                      </div>
+                    ) : null}
+                  </td>
                   <td>{money(item.grossPay)}</td>
                   <td>{money(item.deductions?.federalWithholding)}</td>
                   <td>{money(item.deductions?.stateWithholding)}</td>
@@ -555,7 +631,8 @@ export default function PayrollRunDetailClient({ runId }) {
                   <td>{money(item.deductions?.medicare)}</td>
                   <td>{money(item.netPay)}</td>
                   <td>
-                    {["calculated", "approved", "finalized"].includes(run.status) ? (
+                    {!needsCalculation &&
+                    ["calculated", "approved", "finalized"].includes(run.status) ? (
                       <div className={styles.formActions}>
                         <a
                           href={`/api/payroll/runs/${runId}/items/${item.id}/pdf?download=1`}
@@ -634,7 +711,10 @@ export default function PayrollRunDetailClient({ runId }) {
             <button
               type="button"
               className={styles.btnPrimary}
-              disabled={working === "approve"}
+              data-testid="payroll-approve-run"
+              disabled={
+                working === "approve" || needsCalculation || hasUnsavedChanges || hasUnpaidHours
+              }
               onClick={approveRun}
             >
               {t("payroll.actions.approve")}

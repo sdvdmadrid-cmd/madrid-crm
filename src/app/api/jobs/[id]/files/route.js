@@ -10,6 +10,7 @@ import { maybeAutoPublishCompletionPhoto } from "@/lib/job-portfolio-publish";
 import { logSupabaseError } from "@/lib/supabase-db";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import {
+  canRead,
   canWrite,
   forbiddenResponse,
   getAuthenticatedTenantContext,
@@ -81,6 +82,7 @@ export async function GET(request, { params }) {
     if (subscriptionBlocked) return subscriptionBlocked;
     const { tenantDbId, role, authenticated } = context;
     if (!authenticated) return unauthenticatedResponse();
+    if (!canRead(role)) return forbiddenResponse();
 
     const { id: jobId } = await params;
     if (!jobId) {

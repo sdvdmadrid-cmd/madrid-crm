@@ -6,6 +6,7 @@ import {
 } from "@/lib/platform-architecture";
 import {
   getAuthenticatedTenantContext,
+  getSubscriptionBlockedResponse,
   unauthenticatedResponse,
 } from "@/lib/tenant";
 import {
@@ -19,6 +20,8 @@ import {
  */
 export async function requirePrivateTenantApi(request, { write = false } = {}) {
   const ctx = await getAuthenticatedTenantContext(request);
+  const workerBlocked = ctx.authenticated ? null : getSubscriptionBlockedResponse(ctx);
+  if (workerBlocked) return { ok: false, response: workerBlocked };
   if (!ctx.authenticated || !ctx.tenantDbId) {
     return { ok: false, response: unauthenticatedResponse() };
   }

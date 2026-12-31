@@ -10,6 +10,14 @@ function normalizeStatus(value) {
     .toLowerCase();
 }
 
+/** Money went back or may go back. What is left to collect is the balance only. */
+const RETURNED_STATUSES = new Set([
+  "refunded",
+  "partly refunded",
+  "disputed",
+  "dispute lost",
+]);
+
 /**
  * Aggregate invoice amounts from DB rows (amount, paid_amount, balance_due, status).
  */
@@ -23,6 +31,7 @@ export function summarizeInvoiceRevenue(rows = []) {
   let partialCount = 0;
   let draftCount = 0;
   let overdueCount = 0;
+  let returnedCount = 0;
 
   for (const row of rows) {
     const amount = roundMoney(row.amount);
@@ -39,9 +48,15 @@ export function summarizeInvoiceRevenue(rows = []) {
       continue;
     }
 
-    const outstanding = balance > 0 ? balance : Math.max(0, amount - paid);
+    const returned = RETURNED_STATUSES.has(status);
+    const outstanding =
+      balance > 0 || returned ? balance : Math.max(0, amount - paid);
 
-    if (status === "paid" || outstanding <= 0) {
+    if (returned) {
+      returnedCount += 1;
+      totalUnpaid += outstanding;
+      if (outstanding > 0) unpaidCount += 1;
+    } else if (status === "paid" || outstanding <= 0) {
       paidCount += 1;
     } else {
       unpaidCount += 1;
@@ -63,6 +78,7 @@ export function summarizeInvoiceRevenue(rows = []) {
       partialCount,
       draftCount,
       overdueCount,
+      returnedCount,
     },
   };
 }

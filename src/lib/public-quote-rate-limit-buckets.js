@@ -47,7 +47,7 @@ export const PUBLIC_QUOTE_MUTATION_TOKEN_MAX_ATTEMPTS = 10;
  * sign, etc.) MUST NOT be added here. The mutation-tier caps exist
  * specifically to slow down abuse of the state-changing endpoints.
  */
-export const PUBLIC_QUOTE_READ_ACTIONS = new Set(["view", "pdf"]);
+export const PUBLIC_QUOTE_READ_ACTIONS = new Set(["view", "pdf", "invoice-view"]);
 
 /**
  * Resolve the (ip, token) cap pair for a given action.

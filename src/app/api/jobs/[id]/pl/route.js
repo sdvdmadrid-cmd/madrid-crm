@@ -1,5 +1,7 @@
 import { getJobProjectPl, listProjectPlSummaries } from "@/lib/project-pl.js";
 import {
+  canRead,
+  forbiddenResponse,
   getAuthenticatedTenantContext,
   getSubscriptionBlockedResponse,
   unauthenticatedResponse,
@@ -14,6 +16,7 @@ export async function GET(request, { params }) {
     if (subscriptionBlocked) return subscriptionBlocked;
     const { authenticated, tenantDbId  } = context;
         if (!authenticated) return unauthenticatedResponse();
+    if (!canRead(context.role)) return forbiddenResponse();
 
     const { id } = await params;
     const pl = await getJobProjectPl(tenantDbId, id);

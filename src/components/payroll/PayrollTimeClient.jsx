@@ -4,21 +4,27 @@ import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import PayrollNav from "@/components/payroll/PayrollNav";
 import PayrollTimeMap from "@/components/payroll/PayrollTimeMap";
-import { capturePayrollPunchGps } from "@/lib/payroll-client-geolocation";
+import PunchLocation from "@/components/payroll/PunchLocation";
+import ShiftReviewPanel from "@/components/payroll/ShiftReviewPanel";
+import { formatShiftTime, toZonedInput } from "@/lib/payroll-business-timezone";
+import { readPunchMetadata } from "@/lib/payroll-client-geolocation";
 import { apiFetch } from "@/lib/client-auth";
 import styles from "@/app/payroll/payroll.module.css";
 import "@/i18n";
 
 export default function PayrollTimeClient() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [employees, setEmployees] = useState([]);
   const [entries, setEntries] = useState([]);
   const [workGeofence, setWorkGeofence] = useState(null);
+  const [timeZone, setTimeZone] = useState("");
+  const [punching, setPunching] = useState(false);
   const [employeeId, setEmployeeId] = useState("");
   const [jobId, setJobId] = useState("");
   const [hours, setHours] = useState("");
-  const [entryType, setEntryType] = useState("regular");
+  const [entryType, setEntryType] = useState("pto");
   const [hourlyRate, setHourlyRate] = useState("");
+  const [correction, setCorrection] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -47,6 +53,7 @@ export default function PayrollTimeClient() {
       }
       if (settingsPayload.success) {
         setWorkGeofence(settingsPayload.data?.workGeofence || null);
+        setTimeZone(settingsPayload.data?.businessTimeZone || "");
       }
     } catch (err) {
       setError(err.message);
@@ -69,32 +76,32 @@ export default function PayrollTimeClient() {
     });
     const payload = await res.json();
     if (!res.ok || !payload.success) {
-      setError(payload.error || "Request failed");
+      setError(
+        t(`payroll.time.errors.${payload.code}`, {
+          defaultValue: payload.error || t("payroll.time.errors.failed"),
+        }),
+      );
       return;
     }
-    setNotice(
-      payload.geofenceWarning
-        ? payload.geofenceWarning
-        : t("payroll.time.saved"),
-    );
+    setNotice(t("payroll.time.saved"));
     await loadData();
   };
 
   const punchWithGps = async (action) => {
-    const { gps, denied } = await capturePayrollPunchGps();
-    const metadata = gps ? { gps } : {};
-    if (denied) {
-      setNotice(t("payroll.time.gpsDenied"));
-    } else if (gps) {
-      setNotice(t("payroll.time.gpsEnabled"));
+    setPunching(true);
+    try {
+      await postAction({
+        action,
+        employeeId,
+        jobId: jobId || undefined,
+        hourlyRate: action === "clock_in" ? Number(hourlyRate || 0) : undefined,
+        metadata: await readPunchMetadata(),
+      });
+    } catch {
+      setError(t("payroll.time.errors.network"));
+    } finally {
+      setPunching(false);
     }
-    await postAction({
-      action,
-      employeeId,
-      jobId: jobId || undefined,
-      hourlyRate: action === "clock_in" ? Number(hourlyRate || 0) : undefined,
-      metadata,
-    });
   };
 
   const clockIn = () => punchWithGps("clock_in");
@@ -120,6 +127,8 @@ export default function PayrollTimeClient() {
       </header>
 
       <PayrollNav />
+
+      <ShiftReviewPanel onChanged={loadData} />
 
       <section className={styles.card}>
         <h2 className={styles.cardTitle}>{t("payroll.time.clockTitle")}</h2>
@@ -157,10 +166,10 @@ export default function PayrollTimeClient() {
           />
         </div>
         <div className={styles.formActions}>
-          <button type="button" className={styles.btnPrimary} onClick={clockIn}>
+          <button type="button" className={styles.btnPrimary} onClick={clockIn} disabled={punching}>
             {t("payroll.time.clockIn")}
           </button>
-          <button type="button" className={styles.btnGhost} onClick={clockOut}>
+          <button type="button" className={styles.btnGhost} onClick={clockOut} disabled={punching}>
             {t("payroll.time.clockOut")}
           </button>
         </div>
@@ -179,8 +188,6 @@ export default function PayrollTimeClient() {
             value={entryType}
             onChange={(e) => setEntryType(e.target.value)}
           >
-            <option value="regular">{t("payroll.time.regular")}</option>
-            <option value="overtime">{t("payroll.time.overtime")}</option>
             <option value="pto">{t("payroll.time.pto")}</option>
             <option value="sick">{t("payroll.time.sick")}</option>
           </select>
@@ -201,6 +208,54 @@ export default function PayrollTimeClient() {
         </div>
       </section>
 
+      {correction ? (
+        <section className={styles.card}>
+          <h2 className={styles.cardTitle}>{t("payroll.time.correctTimes")}</h2>
+          <div className={styles.grid2}>
+            <input
+              className={styles.field}
+              type="datetime-local"
+              value={correction.clockIn}
+              onChange={(e) => setCorrection((current) => ({ ...current, clockIn: e.target.value }))}
+            />
+            <input
+              className={styles.field}
+              type="datetime-local"
+              value={correction.clockOut}
+              onChange={(e) => setCorrection((current) => ({ ...current, clockOut: e.target.value }))}
+            />
+          </div>
+          <div className={styles.formActions}>
+            <button
+              type="button"
+              className={styles.btnPrimary}
+              onClick={async () => {
+                setError("");
+                const res = await apiFetch("/api/payroll/time-entries/review", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    entryId: correction.id,
+                    clockInLocal: correction.clockIn,
+                    clockOutLocal: correction.clockOut,
+                  }),
+                });
+                const payload = await res.json();
+                if (!res.ok || !payload.success) {
+                  setError(payload.error || t("payroll.time.errors.failed"));
+                  return;
+                }
+                setCorrection(null);
+                setNotice(t("payroll.time.saved"));
+                await loadData();
+              }}
+            >
+              {t("payroll.time.saveCorrection")}
+            </button>
+          </div>
+        </section>
+      ) : null}
+
       {error ? <div className={styles.error}>{error}</div> : null}
       {notice ? <div className={styles.success}>{notice}</div> : null}
 
@@ -211,24 +266,54 @@ export default function PayrollTimeClient() {
           <table className={styles.table}>
             <thead>
               <tr>
+                <th>{t("payroll.fields.name")}</th>
                 <th>{t("payroll.fields.status")}</th>
                 <th>{t("payroll.time.entryType")}</th>
                 <th>{t("payroll.fields.hours")}</th>
                 <th>{t("payroll.time.clockIn")}</th>
                 <th>{t("payroll.time.clockOut")}</th>
-                <th>{t("payroll.time.geofence")}</th>
+                <th>{t("payroll.time.correctTimes")}</th>
               </tr>
             </thead>
             <tbody>
               {entries.map((entry) => (
                 <tr key={entry.id}>
-                  <td>{entry.status}</td>
+                  <td>{entry.employeeName || "—"}</td>
+                  <td>
+                    {entry.needsReview ? (
+                      <span className={styles.badgeWarning}>{t("payroll.time.needsReview")}</span>
+                    ) : (
+                      entry.status
+                    )}
+                  </td>
                   <td>{entry.entryType}</td>
                   <td>{entry.hours}</td>
-                  <td>{entry.clockIn ? new Date(entry.clockIn).toLocaleString() : "—"}</td>
-                  <td>{entry.clockOut ? new Date(entry.clockOut).toLocaleString() : "—"}</td>
+                  {["clockIn", "clockOut"].map((event) => (
+                    <td key={event}>
+                      {formatShiftTime(entry[event], { timeZone, locale: i18n.language })}
+                      <PunchLocation
+                        entry={entry}
+                        event={event}
+                        warnOutside={workGeofence?.enabled === true}
+                      />
+                    </td>
+                  ))}
                   <td>
-                    {entry.clockInGeofenceStatus}/{entry.clockOutGeofenceStatus}
+                    {entry.clockIn && entry.clockOut ? (
+                      <button
+                        type="button"
+                        className={styles.btnGhost}
+                        onClick={() =>
+                          setCorrection({
+                            id: entry.id,
+                            clockIn: toZonedInput(entry.clockIn, timeZone),
+                            clockOut: toZonedInput(entry.clockOut, timeZone),
+                          })
+                        }
+                      >
+                        {t("payroll.time.correctTimes")}
+                      </button>
+                    ) : null}
                   </td>
                 </tr>
               ))}

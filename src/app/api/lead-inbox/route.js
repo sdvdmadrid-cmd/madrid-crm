@@ -1,5 +1,7 @@
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import {
+  canRead,
+  forbiddenResponse,
   getAuthenticatedTenantContext,
   getSubscriptionBlockedResponse,
   unauthenticatedResponse,
@@ -82,6 +84,7 @@ export async function GET(request) {
     if (subscriptionBlocked) return subscriptionBlocked;
     const { tenantDbId, role, authenticated  } = context;
         if (!authenticated) return unauthenticatedResponse();
+    if (!canRead(role)) return forbiddenResponse();
 
     let leadsQuery = supabaseAdmin
       .from("contractor_website_leads")

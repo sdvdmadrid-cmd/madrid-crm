@@ -3,7 +3,10 @@ import { describe, it } from "node:test";
 import {
   computeManualInvoiceTotals,
   normalizeTaxRate,
+  recoverPretaxSubtotal,
+  resolveInvoiceTotalsForEdit,
   serializeInvoiceTaxFields,
+  storedInvoiceCentsFromEstimate,
   taxRateFromState,
 } from "../../src/lib/invoice-tax.js";
 
@@ -43,5 +46,54 @@ describe("manual invoice tax", () => {
     assert.equal(fields.subtotal, 1000);
     assert.equal(fields.tax, 62.5);
     assert.equal(fields.taxRate, 6.25);
+  });
+
+  it("recovers pre-tax subtotal when handoff stored a tax-inclusive subtotal", () => {
+    const fields = serializeInvoiceTaxFields({
+      subtotal_cents: 1844337,
+      tax_cents: 108490,
+      total_cents: 1844337,
+      amount: 18443.37,
+    });
+    assert.equal(fields.subtotal, 17358.47);
+    assert.equal(fields.tax, 1084.9);
+    assert.equal(fields.taxRate, 6.25);
+    assert.equal(
+      recoverPretaxSubtotal({
+        subtotal: 18443.37,
+        tax: 1084.9,
+        total: 18443.37,
+      }),
+      17358.47,
+    );
+  });
+
+  it("keeps the saved invoice total when lines and rate are unchanged", () => {
+    const stored = {
+      subtotal_cents: 1844337,
+      tax_cents: 108490,
+      total_cents: 1844337,
+      amount: 18443.37,
+    };
+    const totals = resolveInvoiceTotalsForEdit({
+      lineSubtotal: 17358.47,
+      amount: 18443.37,
+      taxRate: 6.25,
+      stored,
+    });
+    assert.equal(totals.subtotal, 17358.47);
+    assert.equal(totals.tax, 1084.9);
+    assert.equal(totals.total, 18443.37);
+  });
+
+  it("writes pre-tax cents from an approved estimate", () => {
+    const stored = storedInvoiceCentsFromEstimate({
+      subtotal: 17358.47,
+      tax: 1084.9,
+      total: 18443.37,
+    });
+    assert.equal(stored.subtotalCents, 1735847);
+    assert.equal(stored.taxCents, 108490);
+    assert.equal(stored.totalCents, 1844337);
   });
 });

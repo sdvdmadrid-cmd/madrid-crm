@@ -1,11 +1,16 @@
+/* Dialogs can sit outside .page, so they need the colors too. */
+.page,
+.modalOverlay {
+  --text: var(--fb-text, #111827);
+  --text-muted: #4b5563;
+  --text-heading: var(--fb-text-heading, #0f172a);
+  --border: var(--fb-border-strong, #d1d5db);
+  --accent: #047857;
+}
+
 .page {
-  --text: var(--fb-text, #e8ecf4);
-  --text-muted: var(--fb-text-muted, #b4c2d8);
-  --text-heading: var(--fb-text-heading, #f4f6fb);
-  --border: var(--fb-border-strong, rgba(148, 163, 184, 0.2));
-  --accent: var(--fb-accent-emerald, #2dd4a8);
   padding: 24px;
-  max-width: 1280px;
+  max-width: min(1280px, 100%);
   margin: 0 auto;
   color: var(--text);
 }
@@ -48,7 +53,7 @@
 .navLink {
   border: 1px solid var(--border);
   color: var(--text-muted);
-  background: rgba(255, 255, 255, 0.03);
+  background: #ffffff;
 }
 
 .navLinkActive {
@@ -59,7 +64,7 @@
 .card {
   border: 1px solid var(--border);
   border-radius: 16px;
-  background: rgba(28, 35, 50, 0.72);
+  background: #ffffff;
   padding: 20px;
   margin-bottom: 20px;
 }
@@ -163,12 +168,32 @@
 }
 
 .success {
-  margin-top: 12px;
+  margin: 12px 0;
   padding: 12px;
   border-radius: 10px;
   background: rgba(16, 185, 129, 0.12);
   border: 1px solid rgba(52, 211, 153, 0.35);
-  color: #6ee7b7;
+  color: #065f46;
+}
+
+.warning {
+  margin: 12px 0;
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: #fef3c7;
+  border: 1px solid #b45309;
+  color: #451a03;
+  line-height: 1.5;
+}
+
+.warning ul {
+  margin: 8px 0;
+  padding-left: 20px;
+}
+
+.warning a {
+  color: #451a03;
+  font-weight: 700;
 }
 
 .fieldCheckbox {
@@ -223,7 +248,64 @@
   font-size: 12px;
   font-weight: 700;
   background: rgba(99, 102, 241, 0.18);
-  color: #c7d2fe;
+  color: #3730a3;
+}
+
+.badgeWarning {
+  display: inline-flex;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  background: #fef3c7;
+  border: 1px solid #b45309;
+  color: #451a03;
+}
+
+.punchLocation {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.reviewCard {
+  margin: 0 0 20px;
+  padding: 20px;
+  border: 2px solid #b45309;
+  border-radius: 16px;
+  background: #fffbeb;
+}
+
+.reviewHelp {
+  margin: -8px 0 4px;
+  color: #451a03;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.reviewRow {
+  display: grid;
+  grid-template-columns: minmax(200px, 1.4fr) minmax(200px, 1fr) 90px auto;
+  gap: 12px 16px;
+  align-items: end;
+  padding: 16px 0;
+  border-top: 1px solid #d6b98a;
+  font-size: 14px;
+}
+
+.reviewHelp + .reviewRow {
+  border-top: none;
+}
+
+.reviewHours {
+  align-self: center;
+  font-weight: 700;
+}
+
+.reviewRow .error {
+  grid-column: 1 / -1;
+  margin-top: 0;
 }
 
 .formActions {
@@ -289,7 +371,7 @@
 }
 
 .requiredMark {
-  color: #fca5a5;
+  color: #b91c1c;
 }
 
 .helperText {
@@ -448,6 +530,10 @@
     padding: 12px;
   }
 
+  .reviewRow {
+    grid-template-columns: 1fr;
+  }
+
   .headerRow {
     flex-direction: column;
     align-items: flex-start;
@@ -524,7 +610,7 @@
   padding: 10px 14px;
   border-radius: 10px;
   border: 1px solid var(--border);
-  background: rgba(30, 38, 54, 0.9);
+  background: #ffffff;
   color: var(--text-heading);
   cursor: pointer;
   font-weight: 600;

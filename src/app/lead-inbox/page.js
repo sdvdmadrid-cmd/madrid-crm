@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { apiFetch, getJsonOrThrow } from "@/lib/client-auth";
+import { getStoredUiLanguage } from "@/lib/ui-language";
 import { filterAndRankRecords } from "@/lib/record-search";
 import { LEAD_STATUSES } from "@/lib/website-lead-form";
 import PremiumPageShell from "@/components/workspace/PremiumPageShell";
@@ -81,17 +82,17 @@ const UI = {
     replySuggestion: "Respuesta sugerida",
     replyFailed: "No se pudo generar la respuesta sugerida.",
     total: (n) => `${n} lead${n === 1 ? "" : "s"}`,
-    search: "Search leads",
-    filterStatus: "Filter by status",
-    filterSource: "Filter by source",
-    allStatuses: "All statuses",
-    markContacted: "Mark contacted",
-    markCompleted: "Mark completed",
-    updating: "Updating…",
-    budget: "Budget",
-    timeline: "Timeline",
-    service: "Service",
-    photo: "Project photo",
+    search: "Buscar leads",
+    filterStatus: "Filtrar por estado",
+    filterSource: "Filtrar por fuente",
+    allStatuses: "Todos los estados",
+    markContacted: "Marcar contactado",
+    markCompleted: "Marcar completado",
+    updating: "Actualizando…",
+    budget: "Presupuesto",
+    timeline: "Plazo",
+    service: "Servicio",
+    photo: "Foto del proyecto",
     statusUpdated: "Estado del lead actualizado.",
     statusFailed: "No se pudo actualizar el estado.",
     filterEmpty: "Ningún lead coincide con la búsqueda o filtros.",
@@ -408,10 +409,7 @@ export default function LeadInboxPage() {
   const [statusFilter, setStatusFilter] = useState("");
   const [sourceFilter, setSourceFilter] = useState("");
 
-  const lang =
-    typeof window !== "undefined"
-      ? window.localStorage.getItem("ui_language") || "en"
-      : "en";
+  const lang = typeof window !== "undefined" ? getStoredUiLanguage() : "en";
   const t = UI[lang] || UI.en;
 
   const fetchInbox = useCallback(async () => {

@@ -408,6 +408,42 @@ const PACKS = {
     requestServices: ["Furniture Removal", "Garage Cleanout", "Estate Cleanout", "Yard Debris", "Construction Debris"],
   },
 
+  semi_hauling: {
+    key: "semi_hauling",
+    label: "Semi Hauling",
+    icon: "🚚",
+    tone: "reliable fleet, on-time dump truck and semi hauling",
+    defaultThemeColor: "#b45309",
+    themeColors: [
+      { label: "Haul Amber", value: "#b45309" },
+      { label: "Fleet Navy", value: "#1e3a8a" },
+      { label: "Aggregate Gray", value: "#57534e" },
+    ],
+    ctaOptions: ["Request Haul Quote", "Schedule Trucks", "Get Load Pricing"],
+    trustBadges: ["Licensed & Insured", "DOT Compliant", "On-Time Loads", "End Dump & Belly Dump"],
+    testimonials: [
+      { quote: "They kept our dirt export moving with end dumps and hit every dump window.", name: "Marcus L.", role: "Site Superintendent" },
+      { quote: "Gravel deliveries arrived tarped and on tonnage. Easy to schedule.", name: "Elena R.", role: "Project Manager" },
+    ],
+    defaultHeadline: "Dump trucks and semis that keep the job moving.",
+    defaultSubheadline: "Dirt, gravel, stone, millings, and aggregate hauled by tandem, end dump, and belly dump with clear load, ton, and mile pricing.",
+    defaultAbout: "We haul bulk material for contractors and site owners — from dirt export and gravel import to millings and concrete rubble. Quotes cover truck type, loads, tons, cubic yards, loaded miles, dump fees, fuel, permits, and tarping so the haul plan is clear before the first truck rolls.",
+    defaultServices: [
+      { name: "Dirt & Clay Export", description: "Load-out and haul of excavated dirt and clay to an approved dump.", price: "Custom quote" },
+      { name: "Gravel, Sand & Stone", description: "Import or transfer of aggregate by the load, ton, or yard.", price: "Custom quote" },
+      { name: "Millings & Rubble", description: "Asphalt millings and concrete rubble hauled from the work zone.", price: "Custom quote" },
+      { name: "Hourly Truck & Driver", description: "Standby, wait time, and night or weekend haul windows.", price: "Hourly" },
+    ],
+    imagePresets: [
+      "semi end dump truck unloading gravel at a construction site daylight",
+      "belly dump trailer spreading aggregate on a road base job",
+      "tandem dump truck hauling dirt from an excavation load site",
+      "fleet of dump trucks lined up at a quarry ready for haul",
+    ],
+    imagePromptPrefix: "Professional dump truck and semi hauling jobsite photo",
+    requestServices: ["Dirt Export", "Aggregate Import", "Millings / Rubble", "Hourly Truck", "Other"],
+  },
+
   concrete: {
     key: "concrete",
     label: "Concrete",
@@ -584,6 +620,11 @@ const CROSS_INDUSTRY_FORBIDDEN = {
   ],
   junk_removal: [
     "landscap", "roof shingle", "maid service", "kitchen remodel", "tree pruning",
+    "end dump", "belly dump", "semi haul", "dump truck",
+  ],
+  semi_hauling: [
+    "furniture haul", "estate cleanout", "mattress", "garage cleanout", "appliance haul",
+    "maid service", "kitchen remodel", "lawn mowing",
   ],
   concrete: [
     "maid", "housekeeping", "tree trimming", "roof repair", "landscape design",
@@ -602,6 +643,7 @@ const NAME_INDUSTRY_HINTS = [
   { pattern: /\b(electric(al|ian)?|wiring)\b/i, key: "electrical" },
   { pattern: /\b(paint(ing|ers?)?)\b/i, key: "painting" },
   { pattern: /\b(tree (service|care)|arborist)\b/i, key: "tree_care" },
+  { pattern: /\b((semi|dump)[-\s]?(truck[-\s]?)?haul(ing)?|dump[-\s]?trucks?|end[-\s]?dumps?|belly[-\s]?dumps?|aggregate haul(ing)?|dirt haul(ing)?)\b/i, key: "semi_hauling" },
   { pattern: /\b(junk|haul(ing)?|debris removal)\b/i, key: "junk_removal" },
   { pattern: /\b(concrete|cement|flatwork)\b/i, key: "concrete" },
   { pattern: /\b(remodel(ing)?|renovation|kitchen bath)\b/i, key: "remodeling" },
@@ -618,6 +660,16 @@ const ALIASES = {
   landscaping: "landscaping_hardscaping",
   tree_service: "tree_care",
   other: "general",
+  semi_haul: "semi_hauling",
+  dump_truck: "semi_hauling",
+  dump_truck_hauling: "semi_hauling",
+  dump_truck_haul: "semi_hauling",
+  end_dump: "semi_hauling",
+  end_dump_hauling: "semi_hauling",
+  belly_dump: "semi_hauling",
+  belly_dump_hauling: "semi_hauling",
+  aggregate_hauling: "semi_hauling",
+  dirt_hauling: "semi_hauling",
 };
 
 const DEFAULT_KEY = "general";

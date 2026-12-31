@@ -48,7 +48,7 @@
 | **No contractor payout automation** | Contractors are not paid via Stripe Connect today |
 | **Manual cash/check API disabled** | `POST /api/invoices/[id]/payments` returns **405**; UI may still offer manual entry |
 | **No public tokenized pay page** | Checkout creation requires authenticated contractor session |
-| **Refunds / disputes** | No handlers for `charge.refunded`, `charge.dispute.*` |
+| **Refunds / disputes** | Handled: refund action for owners and admins, and webhooks for refunds and disputes (see 4.4 and 4.5). A lost dispute is taken back from the contractor automatically |
 | **Schema drift risk** | App uses `paid` + `contractor_id`; older migration only had `completed` — fix in `20260523100000_payments_hardening_connect_prep.sql` (apply to prod) |
 | **Website / quote → pay** | Leads only; no deposit checkout |
 
@@ -103,9 +103,9 @@ flowchart TB
 
 1. **Customer** opens invoice link / estimate checkout / future public pay URL.
 2. **FieldBase API** verifies tenant, invoice balance, Connect `charges_enabled`, creates `payments` row `pending`.
-3. **Stripe Checkout** creates PaymentIntent with `transfer_data.destination` = contractor Express account + `application_fee_amount` = FieldBase fee.
+3. **Stripe Checkout** creates PaymentIntent with `transfer_data.destination` = contractor Express account + `application_fee_amount` = estimated Stripe processing cost + FieldBase margin (`src/lib/platform-fee.js`).
 4. **Customer pays** — card data never touches FieldBase servers (PCI SAQ A).
-5. **Stripe** settles: platform fee to FieldBase balance; remainder to connected account (minus Stripe processing fees per Connect pricing).
+5. **Stripe** settles: the application fee goes to the FieldBase balance and the remainder to the connected account. Stripe debits its processing fee from the **FieldBase** balance, which the application fee covers.
 6. **Webhook** `checkout.session.completed` → idempotent update → `payments.status=paid`, invoice `balance_due` reduced.
 7. **Stripe** schedules **automatic payout** from connected account to contractor bank (default rolling daily; first-time accounts may have 7–14 day hold).
 8. **FieldBase** shows transaction in contractor Payments dashboard (Stripe API / Connect embedded components later).
@@ -125,18 +125,22 @@ flowchart TB
 Assumptions (US, card-not-present, standard Stripe pricing — **verify live rates in Stripe Dashboard**):
 
 - Invoice total: **$1,000.00**
-- FieldBase application fee: **0.75%** = **$7.50** (configurable via `FIELDBASE_PLATFORM_FEE_BPS=75`)
-- Stripe processing (illustrative): **2.9% + $0.30** = **$29.30**
-- Connect: **destination charge**, Stripe fee typically assessed on connected account portion (standard Connect behavior)
+- Estimated Stripe processing: **2.9% + $0.30** = **$29.30** (`FIELDBASE_STRIPE_PROCESSING_FEE_BPS=290`, `FIELDBASE_STRIPE_PROCESSING_FEE_FIXED_CENTS=30`)
+- FieldBase margin: **0.75%** = **$7.50** (`FIELDBASE_PLATFORM_FEE_BPS=75`; placeholder until the final margin is chosen)
+- Application fee: **$29.30 + $7.50 = $36.80**
+- Connect: **destination charge**, so Stripe debits its processing fee from the FieldBase platform balance, not from the contractor
 
 ### 4.1 Successful payment (T+0)
 
 | Line item | Amount | Who receives / pays |
 |-----------|--------|---------------------|
 | Customer charged | $1,000.00 | Customer card |
-| Stripe processing fee | −$29.30 | Usually deducted from contractor’s portion |
-| FieldBase application fee | −$7.50 | FieldBase platform Stripe balance |
-| **Contractor net (connected balance)** | **~$963.20** | Contractor Express account |
+| Application fee | −$36.80 | FieldBase platform Stripe balance |
+| **Contractor net (connected balance)** | **$963.20** | Contractor Express account |
+| Stripe processing fee | −$29.30 | Paid by FieldBase out of the application fee |
+| **FieldBase margin** | **$7.50** | Left on the FieldBase balance (at standard US card rates) |
+
+The client pays the invoice balance only; there is no surcharge. International cards, currency conversion, disputes and Connect account or payout fees cost more than this estimate and are not included in it.
 
 **Timing**
 
@@ -175,21 +179,21 @@ Already supported in data model via `balance_due` and multiple `payments` rows:
 | Party | Effect |
 |-------|--------|
 | Customer | +$1,000 back to card (5–10 business days typical) |
-| Contractor connected balance | −$963.20 (approx net) |
-| FieldBase application fee | **Clawed back** — Stripe reverses application fee on full refund |
+| Contractor connected balance | −$1,000. The contractor received $963.20, so the $36.80 card fee is the contractor's cost |
+| FieldBase application fee | Kept. The refund is created with `refund_application_fee: false` |
 | Stripe fee | Processing fee **not** returned to merchant (industry standard) |
 
-**FieldBase ledger:** `payments.status=refunded`; invoice `balance_due` recomputed; audit log entry.
+**FieldBase ledger:** the payment keeps `status=paid` and its original amount. The refunded amount is stored in `payments.metadata.returns`. The invoice shows Refunded or Partly refunded, `paid_amount` is reduced, and `balance_due` is not raised, so the client is not asked to pay again. The refund is written to the audit log.
 
-**Implementation:** Refund API on connected charge + `charge.refunded` webhook (Phase 2).
+**Implementation:** `POST /api/invoices/[id]/refunds` (owner and admin only) refunds the platform charge with `reverse_transfer: true`. Without that option FieldBase would pay the refund. A refund made in the Stripe Dashboard is recorded too, but the person making it has to tick the option to reverse the transfer.
 
 ### 4.5 Chargeback / dispute
 
 | Stage | Money | Liability |
 |-------|-------|-----------|
-| Dispute opened | Stripe may debit connected account or platform per dispute rules | Contractor is **merchant of record** on Express for destination charges |
-| Evidence window | FieldBase notifies contractor; link to Stripe Express dispute UI | |
-| Lost dispute | Funds withdrawn + dispute fee (~$15) | Contractor bears loss; platform fee already reversed |
+| Dispute opened | Stripe takes the amount and the dispute fee from the **FieldBase** balance | FieldBase, because destination charges are made on the platform account |
+| Evidence window | FieldBase emails the company owners; FieldBase submits the evidence in the platform Stripe Dashboard | |
+| Lost dispute | The money stays with the client. The invoice no longer counts it as paid | The contractor pays the disputed amount: FieldBase reverses the transfer (`src/lib/invoice-dispute-recovery.js`). FieldBase pays the dispute fee, and the amount too while the contractor's balance is too low. Do not also turn on the Stripe workflow "Recover lost dispute funds from connected accounts" |
 
 **FieldBase role:** Software + notifications; **not** tax or legal advisor — Terms must state contractor responsibility.
 
@@ -349,8 +353,9 @@ Stripe → POST /api/payments/webhooks/stripe
 | `checkout.session.completed` | P0 |
 | `checkout.session.expired` | P0 |
 | `account.updated` | P0 (Connect) |
-| `charge.refunded` | P1 |
-| `charge.dispute.*` | P1 |
+| `charge.refunded`, `refund.updated`, `refund.failed` | Handled |
+| `charge.dispute.created`, `.updated`, `.closed` | Handled |
+| `transfer.reversed` | Handled |
 | `payout.paid/failed` | P2 (dashboard) |
 | `invoice.payment_failed` (SaaS) | P1 |
 
@@ -425,8 +430,10 @@ create table payment_disputes (
 | `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` | Yes | Client |
 | `STRIPE_WEBHOOK_SECRET` | Yes | Webhook verify |
 | `STRIPE_CONNECT_ENABLED` | Phase 1 | Feature flag |
-| `FIELDBASE_PLATFORM_FEE_BPS` | Phase 1 | Default 75 = 0.75% |
-| `FIELDBASE_PLATFORM_FEE_FIXED_CENTS` | Optional | e.g. 30¢ |
+| `FIELDBASE_PLATFORM_FEE_BPS` | Optional | FieldBase margin. Default 75 = 0.75% |
+| `FIELDBASE_PLATFORM_FEE_FIXED_CENTS` | Optional | Fixed part of the margin. Default 0 |
+| `FIELDBASE_STRIPE_PROCESSING_FEE_BPS` | Optional | Estimated Stripe cost. Default 290 = 2.9% |
+| `FIELDBASE_STRIPE_PROCESSING_FEE_FIXED_CENTS` | Optional | Fixed part of the Stripe cost. Default 30 |
 | `STRIPE_CONNECT_WEBHOOK_SECRET` | Optional | Separate Connect endpoint |
 | `PUBLIC_BILLING_NAME` | Yes | Descriptor suffix |
 
@@ -442,7 +449,7 @@ create table payment_disputes (
 | Schema `paid` vs `completed` | **High** | Apply migration `20260523100000` |
 | Double webhook apply | **Medium** | `stripe_webhook_events` + Inngest |
 | Manual payment UI without API | **Medium** | Re-enable API or remove UI |
-| Dispute loss on contractor | **Medium** | Education + Express dashboard link |
+| Lost dispute with an empty contractor balance stays with FieldBase | **High** | Recorded as owed, tried again for 14 days, then FieldBase contacts the contractor |
 | Stripe Connect application rejected | **High** | Early Stripe review, clean website/terms |
 | Fee transparency complaints | **Medium** | Onboarding fee calculator |
 | Bill pay confused with job pay | **Low** | Separate nav + copy |
@@ -469,8 +476,8 @@ create table payment_disputes (
 
 ### Phase 2 — Operations (2 weeks)
 
-- [ ] Refunds + `charge.refunded`
-- [ ] Dispute webhooks + notifications
+- [x] Refunds + `charge.refunded`
+- [x] Dispute webhooks + notifications
 - [ ] Payout history UI (Stripe API)
 - [ ] Failed payment alerts
 - [ ] Public pay-by-token URL
@@ -500,7 +507,7 @@ create table payment_disputes (
 | Privacy: payment data processors | Legal | Partial |
 | SOC2 / PCI attestation | Ops | Stripe handles card data |
 | Money transmission analysis | Legal | Mitigated by Connect MoR model |
-| Refund policy in UI | Product | Missing |
+| Refund policy in UI | Product | The refund dialog states the card fee that is kept |
 | Fee disclosure at onboarding | Product | Missing |
 | 1099 communication | Product | Link to Stripe Express |
 
@@ -516,8 +523,8 @@ create table payment_disputes (
 | 4 | Checkout: `transfer_data` + `application_fee_amount` | #3 | 3d |
 | 5 | Gate checkout on `charges_enabled` | #3 | 1d |
 | 6 | Manual payments API | Product approval | 2d |
-| 7 | Refund API + webhook | #4 | 3d |
-| 8 | Dispute webhooks | #4 | 2d |
+| 7 | Refund API + webhook | #4 | Done |
+| 8 | Dispute webhooks | #4 | Done |
 | 9 | Payout dashboard | #4 | 3d |
 | 10 | Public pay token | #4 | 3d |
 | 11 | Payments analytics page | #4 | 5d |
@@ -548,9 +555,9 @@ create table payment_disputes (
 | Money lands first? | **FieldBase platform** | **Contractor Connect** |
 | Contractor payout? | Manual/off-platform | Stripe automatic |
 | FieldBase earns? | SaaS (+ bill pay fees) | SaaS + **application fee** |
-| Stripe fee on $1k? | Platform pays ~$29 | Contractor ~$29 (typical) |
-| FieldBase fee on $1k? | $0 | **~$7.50** (0.75%) |
-| Refund? | Manual | Stripe Refund API |
+| Stripe fee on $1k? | Platform pays ~$29 | Platform pays ~$29, recovered in the application fee |
+| Contractor fee on $1k? | $0 | **$36.80** ($29.30 processing + $7.50 FieldBase margin) |
+| Refund? | Refund action in FieldBase | Same, through the Stripe Refund API |
 | Cash job? | Broken API | `provider=manual` |
 
 ---

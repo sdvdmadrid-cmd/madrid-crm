@@ -144,7 +144,7 @@ function IconTrash() {
 }
 
 export default function JobsPageClient({ initialList = null }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const router = useRouter();
   const searchParams = useSearchParams();
   const { capabilities } = useCurrentUserAccess();

@@ -1,6 +1,7 @@
 import "server-only";
 
-import { PAYROLL_TABLES, MUTABLE_RUN_STATUSES } from "./payroll-constants.js";
+import { PAYROLL_TABLES, MUTABLE_RUN_STATUSES, UNCALCULATED_PAY } from "./payroll-constants.js";
+import { reopenPayrollRun } from "./payroll-service.js";
 import { logPayrollAudit } from "./payroll-corrections.js";
 import { resolvePayrollEmployeeForTimeAction } from "./payroll-employee-resolve.js";
 import { roundMoney } from "./payroll-money.js";
@@ -16,8 +17,15 @@ import { scopeByTenant } from "./tenant-scope.js";
 import { isWorkerRole } from "./access-control.js";
 import {
   evaluatePunchGeofence,
+  normalizeNoLocationReason,
   normalizePunchGps,
 } from "./payroll-geofence-core.js";
+import { isShiftInReview } from "./payroll-open-shift.js";
+import { isPayableTimeEntry, payableHours } from "./payroll-punch-pay.js";
+
+export function timeError(message, code, statusCode = 409) {
+  return Object.assign(new Error(message), { code, statusCode });
+}
 
 function enrichTimeEntryResponse(entry, geofenceEval = null) {
   if (!geofenceEval) return entry;
@@ -29,21 +37,62 @@ function enrichTimeEntryResponse(entry, geofenceEval = null) {
   };
 }
 
-async function evaluatePunchForTenant({ tenantDbId, role, metadata = {} }) {
+/**
+ * Location is recorded, never required. `source` says whose device it came from:
+ * the employee's own login or the company's.
+ */
+async function readPunchLocation({ tenantDbId, role, metadata, event, source }) {
   const settings = await getPayrollSettingsForTenant({ tenantDbId, role });
-  const gps = normalizePunchGps(metadata?.gps || metadata);
+  const { locationReason, ...rest } = metadata && typeof metadata === "object" ? metadata : {};
+  const gps = normalizePunchGps(rest.gps || rest);
   const geofenceEval = evaluatePunchGeofence(settings, gps);
-  if (!geofenceEval.allowed) {
-    const err = new Error(geofenceEval.error || "Punch location is outside the work area.");
-    err.code = "GEOFENCE_OUTSIDE";
-    throw err;
-  }
-  const mergedMetadata = {
-    ...(metadata && typeof metadata === "object" ? metadata : {}),
-    lastPunchGps: gps || null,
-    lastGeofenceStatus: geofenceEval.status,
+  return {
+    gps,
+    geofenceEval,
+    metadata: {
+      ...rest,
+      lastPunchGps: gps || null,
+      lastGeofenceStatus: geofenceEval.status,
+      [`${event}Location`]: {
+        source,
+        reason: gps ? null : normalizeNoLocationReason(locationReason),
+      },
+    },
   };
-  return { settings, gps, geofenceEval, metadata: mergedMetadata };
+}
+
+/** Open shifts of one employee. Shifts in review never count as the current one. */
+export async function findOpenShifts({ tenantDbId, employeeId }) {
+  const { data, error } = await supabaseAdmin
+    .from(PAYROLL_TABLES.TIME_ENTRIES)
+    .select("*")
+    .eq("tenant_id", tenantDbId)
+    .eq("employee_id", employeeId)
+    .eq("status", "open")
+    .is("clock_out", null)
+    .order("clock_in", { ascending: false })
+    .limit(50);
+  if (error) throw new Error(error.message);
+  const nowMs = Date.now();
+  const rows = data || [];
+  return {
+    current: rows.find((row) => !isShiftInReview(row.clock_in, nowMs)) || null,
+    inReview: rows.filter((row) => isShiftInReview(row.clock_in, nowMs)),
+  };
+}
+
+export async function getEmployeeNames({ tenantDbId, employeeIds = [] }) {
+  const ids = [...new Set(employeeIds.filter(Boolean))];
+  if (!ids.length) return new Map();
+  const { data, error } = await supabaseAdmin
+    .from(PAYROLL_TABLES.EMPLOYEES)
+    .select("id, first_name, last_name")
+    .eq("tenant_id", tenantDbId)
+    .in("id", ids);
+  if (error) throw new Error(error.message);
+  return new Map(
+    (data || []).map((row) => [row.id, [row.first_name, row.last_name].filter(Boolean).join(" ")]),
+  );
 }
 
 export {
@@ -63,6 +112,7 @@ export function serializeTimeEntry(row = {}) {
     clockIn: row.clock_in || null,
     clockOut: row.clock_out || null,
     hours: Number(row.hours || 0),
+    needsReview: row.status === "open" && !row.clock_out && isShiftInReview(row.clock_in),
     hourlyRate: Number(row.hourly_rate || 0),
     payRunItemId: row.pay_run_item_id || null,
     notes: row.notes || "",
@@ -94,6 +144,7 @@ export async function clockIn({
   userId,
   role,
   metadata = {},
+  source = "company",
 }) {
   const employee = await resolvePayrollEmployeeForTimeAction({
     tenantDbId,
@@ -108,20 +159,10 @@ export async function clockIn({
 
   const now = new Date().toISOString();
 
-  const { data: openEntry } = await supabaseAdmin
-    .from(PAYROLL_TABLES.TIME_ENTRIES)
-    .select("id")
-    .eq("tenant_id", tenantDbId)
-    .eq("employee_id", resolvedEmployeeId)
-    .eq("status", "open")
-    .is("clock_out", null)
-    .maybeSingle();
+  const { current } = await findOpenShifts({ tenantDbId, employeeId: resolvedEmployeeId });
+  if (current) throw timeError("Employee already clocked in.", "ALREADY_CLOCKED_IN");
 
-  if (openEntry?.id) {
-    throw new Error("Employee already clocked in.");
-  }
-
-  const punch = await evaluatePunchForTenant({ tenantDbId, role, metadata });
+  const punch = await readPunchLocation({ tenantDbId, role, metadata, event: "clockIn", source });
 
   const row = {
     tenant_id: tenantDbId,
@@ -172,6 +213,7 @@ export async function clockOut({
   userId,
   role,
   metadata = {},
+  source = "company",
 }) {
   const employee = await resolvePayrollEmployeeForTimeAction({
     tenantDbId,
@@ -180,17 +222,20 @@ export async function clockOut({
     requestedEmployeeId: employeeId,
   });
   const resolvedEmployeeId = employee.id;
-  const { data: openEntry, error: findError } = await supabaseAdmin
-    .from(PAYROLL_TABLES.TIME_ENTRIES)
-    .select("*")
-    .eq("tenant_id", tenantDbId)
-    .eq("employee_id", resolvedEmployeeId)
-    .eq("status", "open")
-    .is("clock_out", null)
-    .maybeSingle();
-
-  if (findError) throw new Error(findError.message);
-  if (!openEntry) throw new Error("No open clock-in found.");
+  const { current: openEntry, inReview } = await findOpenShifts({
+    tenantDbId,
+    employeeId: resolvedEmployeeId,
+  });
+  if (!openEntry && inReview.length) {
+    // Closing it with the current time would count every hour since the clock-in.
+    throw timeError(
+      isWorkerRole(role)
+        ? "Your last shift needs a clock-out time. Your company will fix it."
+        : "This shift has been open for 14 hours or more. Set its clock-out time instead.",
+      "SHIFT_NEEDS_REVIEW",
+    );
+  }
+  if (!openEntry) throw timeError("No open clock-in found.", "NOT_CLOCKED_IN");
 
   const now = new Date().toISOString();
   const hours = computeHoursFromClock(openEntry.clock_in, now);
@@ -199,7 +244,7 @@ export async function clockOut({
       ? Number(openEntry.hourly_rate)
       : Number(employee.hourly_rate || 0);
 
-  const punch = await evaluatePunchForTenant({ tenantDbId, role, metadata });
+  const punch = await readPunchLocation({ tenantDbId, role, metadata, event: "clockOut", source });
 
   const { data, error } = await supabaseAdmin
     .from(PAYROLL_TABLES.TIME_ENTRIES)
@@ -219,11 +264,15 @@ export async function clockOut({
       clock_out_geofence_status: punch.geofenceEval.status,
       updated_at: now,
     })
+    .eq("tenant_id", tenantDbId)
     .eq("id", openEntry.id)
+    .eq("status", "open")
+    .is("clock_out", null)
     .select("*")
-    .single();
+    .maybeSingle();
 
   if (error) throw new Error(error.message);
+  if (!data) throw timeError("No open clock-in found.", "NOT_CLOCKED_IN");
 
   await logPayrollAudit({
     tenantDbId,
@@ -249,12 +298,21 @@ export async function createManualTimeEntry({
   notes = "",
   userId,
 }) {
+  const type = String(entryType || "regular");
+  if (type !== "pto" && type !== "sick") {
+    throw timeError(
+      "Work hours need a clock-in and a clock-out. Manual hours are not paid.",
+      "MANUAL_HOURS_NOT_PAID",
+      400,
+    );
+  }
+
   const now = new Date().toISOString();
   const row = {
     tenant_id: tenantDbId,
     employee_id: employeeId,
     job_id: jobId || null,
-    entry_type: entryType,
+    entry_type: type,
     status: "submitted",
     clock_in: null,
     clock_out: null,
@@ -310,11 +368,28 @@ export async function listTimeEntries({
 
 export async function approveTimeEntry({ tenantDbId, entryId }) {
   const now = new Date().toISOString();
+  const { data: current, error: findError } = await supabaseAdmin
+    .from(PAYROLL_TABLES.TIME_ENTRIES)
+    .select("status, clock_in, clock_out")
+    .eq("tenant_id", tenantDbId)
+    .eq("id", entryId)
+    .maybeSingle();
+  if (findError) throw new Error(findError.message);
+  if (!current) throw timeError("Time entry not found.", "ENTRY_NOT_FOUND", 404);
+  if (current.status === "open" || (current.clock_in && !current.clock_out)) {
+    throw timeError(
+      "This employee is still clocked in. Clock them out first, then approve the hours.",
+      "ENTRY_STILL_OPEN",
+    );
+  }
+
+  // The status filter also covers a change between the check above and this update.
   const { data, error } = await supabaseAdmin
     .from(PAYROLL_TABLES.TIME_ENTRIES)
     .update({ status: "approved", updated_at: now })
     .eq("tenant_id", tenantDbId)
     .eq("id", entryId)
+    .neq("status", "open")
     .select("*")
     .single();
 
@@ -322,6 +397,10 @@ export async function approveTimeEntry({ tenantDbId, entryId }) {
   return serializeTimeEntry(data);
 }
 
+/**
+ * Writes new hours into the run. A calculated run goes back to draft (`reopened`), and
+ * the caller has to calculate it again.
+ */
 export async function importTimeEntriesForRun({
   tenantDbId,
   role,
@@ -343,13 +422,33 @@ export async function importTimeEntriesForRun({
   const periodStart = run.period_start;
   const periodEnd = run.period_end;
 
-  const timeEntries = await fetchTenantTimeRowsForPeriod({
+  const { data: runItems, error: runItemsError } = await supabaseAdmin
+    .from(PAYROLL_TABLES.RUN_ITEMS)
+    .select("id")
+    .eq("tenant_id", tenantDbId)
+    .eq("run_id", runId);
+  if (runItemsError) throw new Error(runItemsError.message);
+  const runItemIds = new Set((runItems || []).map((item) => item.id));
+
+  const periodEntries = (await fetchTenantTimeRowsForPeriod({
     tenantDbId,
     periodStart,
     periodEnd,
     timeZone: settings.businessTimeZone,
-    unlinkedOnly: true,
-  });
+  })).filter(isPayableTimeEntry).map((entry) => ({
+    ...entry,
+    hours: payableHours(entry),
+  }));
+  // The hours below replace the line's hours, so a line with new entries also has to
+  // count the entries this run already holds. Entries paid in another run never count.
+  const employeesWithNewTime = new Set(
+    periodEntries.filter((entry) => !entry.pay_run_item_id).map((entry) => entry.employee_id),
+  );
+  const timeEntries = periodEntries.filter(
+    (entry) =>
+      employeesWithNewTime.has(entry.employee_id) &&
+      (!entry.pay_run_item_id || runItemIds.has(entry.pay_run_item_id)),
+  );
 
   const { data: employees, error: employeesError } = await supabaseAdmin
     .from(PAYROLL_TABLES.EMPLOYEES)
@@ -378,6 +477,7 @@ export async function importTimeEntriesForRun({
   const now = new Date().toISOString();
   let importedCount = 0;
   let autoSplitCount = 0;
+  let reopened = false;
   const lines = [];
 
   const entryIdsByEmployee = new Map();
@@ -402,39 +502,43 @@ export async function importTimeEntriesForRun({
       line.hoursRegular + line.hoursOvertime + line.ptoHours + line.sickHours;
     if (totalHours <= 0) continue;
 
+    if (run.status === "calculated" && !reopened) {
+      await reopenPayrollRun({ tenantDbId, runId });
+      reopened = true;
+    }
+
     const hourlyRate = line.hourlyRate || rateByEmployee.get(employeeId) || 0;
     const itemRow = {
+      ...UNCALCULATED_PAY,
       tenant_id: tenantDbId,
       run_id: runId,
       employee_id: employeeId,
       hours_regular: line.hoursRegular,
       hours_overtime: line.hoursOvertime,
-      pto_hours: line.ptoHours,
-      sick_hours: line.sickHours,
+      // Without such entries, the hours already on the line were typed in and stay.
+      ...(line.ptoHours > 0 ? { pto_hours: line.ptoHours } : {}),
+      ...(line.sickHours > 0 ? { sick_hours: line.sickHours } : {}),
       hourly_rate: hourlyRate,
       updated_at: now,
       created_at: now,
     };
 
-    const { data: upsertedItem } = await supabaseAdmin
+    const { data: upsertedItem, error: upsertError } = await supabaseAdmin
       .from(PAYROLL_TABLES.RUN_ITEMS)
       .upsert(itemRow, { onConflict: "run_id,employee_id" })
       .select("id")
       .single();
+    if (upsertError) throw new Error(upsertError.message);
 
-    if (upsertedItem?.id) {
-      const entryIds = entryIdsByEmployee.get(employeeId) || [];
-      if (entryIds.length) {
-        await supabaseAdmin
-          .from(PAYROLL_TABLES.TIME_ENTRIES)
-          .update({
-            pay_run_item_id: upsertedItem.id,
-            updated_at: now,
-          })
-          .eq("tenant_id", tenantDbId)
-          .in("id", entryIds);
-      }
-    }
+    const { error: linkError } = await supabaseAdmin
+      .from(PAYROLL_TABLES.TIME_ENTRIES)
+      .update({
+        pay_run_item_id: upsertedItem.id,
+        updated_at: now,
+      })
+      .eq("tenant_id", tenantDbId)
+      .in("id", entryIdsByEmployee.get(employeeId) || []);
+    if (linkError) throw new Error(linkError.message);
 
     importedCount += 1;
     if (line.autoSplitApplied) autoSplitCount += 1;
@@ -443,6 +547,36 @@ export async function importTimeEntriesForRun({
       ...line,
       hourlyRate,
     });
+  }
+
+  const { data: latestRun, error: latestError } = await supabaseAdmin
+    .from(PAYROLL_TABLES.RUNS)
+    .select("*")
+    .eq("tenant_id", tenantDbId)
+    .eq("id", runId)
+    .maybeSingle();
+  if (latestError) throw new Error(latestError.message);
+  const { data: beforeLines, error: beforeError } = await supabaseAdmin
+    .from(PAYROLL_TABLES.RUN_ITEMS)
+    .select("id, hours_regular, hours_overtime, pto_hours, sick_hours")
+    .eq("tenant_id", tenantDbId)
+    .eq("run_id", runId);
+  if (beforeError) throw new Error(beforeError.message);
+  const { applyPunchHoursToRun } = await import("./payroll-punch-sync.js");
+  await applyPunchHoursToRun({ tenantDbId, run: latestRun, settings });
+  const { data: afterLines, error: afterError } = await supabaseAdmin
+    .from(PAYROLL_TABLES.RUN_ITEMS)
+    .select("id, hours_regular, hours_overtime, pto_hours, sick_hours")
+    .eq("tenant_id", tenantDbId)
+    .eq("run_id", runId);
+  if (afterError) throw new Error(afterError.message);
+  const lineKey = (row) =>
+    [row.id, row.hours_regular, row.hours_overtime, row.pto_hours, row.sick_hours].join(":");
+  const beforeKeys = new Set((beforeLines || []).map(lineKey));
+  const hoursChanged = (afterLines || []).some((row) => !beforeKeys.has(lineKey(row)));
+  if (hoursChanged && latestRun?.status === "calculated" && !reopened) {
+    await reopenPayrollRun({ tenantDbId, runId });
+    reopened = true;
   }
 
   await supabaseAdmin
@@ -469,5 +603,5 @@ export async function importTimeEntriesForRun({
     notes: `Imported ${importedCount} employee line(s) from time tracking.`,
   });
 
-  return summary;
+  return { ...summary, reopened };
 }

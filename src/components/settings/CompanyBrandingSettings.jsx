@@ -28,6 +28,7 @@ const EMPTY_PROFILE = {
   logoPlacement: "top-left",
   publishedSiteUrl: "",
   documentWebsiteUrl: "",
+  documentLanguage: "en",
   serviceCatalogPreferences: { clientPayments: { ...EMPTY_CLIENT_PAYMENTS } },
 };
 
@@ -66,7 +67,11 @@ export default function CompanyBrandingSettings() {
     try {
       const res = await apiFetch("/api/company-profile");
       const payload = await getJsonOrThrow(res, t("companyBranding.errors.load"));
-      setProfile({ ...EMPTY_PROFILE, ...(payload?.data || {}) });
+      setProfile({
+        ...EMPTY_PROFILE,
+        ...(payload?.data || {}),
+        documentLanguage: payload?.data?.documentLanguage || "en",
+      });
     } catch (err) {
       setError(err.message || t("companyBranding.errors.load"));
     } finally {
@@ -124,6 +129,7 @@ export default function CompanyBrandingSettings() {
           websiteUrl: profile.websiteUrl,
           logoUrl: profile.logoUrl,
           logoPlacement: profile.logoPlacement,
+          documentLanguage: profile.documentLanguage || "en",
           clientPayments: readClientPayments(profile),
         }),
       });
@@ -252,6 +258,27 @@ export default function CompanyBrandingSettings() {
                   }
                   placeholder={t("companyBranding.placeholders.address")}
                 />
+              </label>
+              <label className={`${styles.field} ${styles.fieldFull}`}>
+                <span>{t("companyBranding.labels.documentLanguage")}</span>
+                <select
+                  className={styles.input}
+                  value={profile.documentLanguage || "en"}
+                  onChange={(e) =>
+                    updateProfile((prev) => ({
+                      ...prev,
+                      documentLanguage: e.target.value,
+                    }))
+                  }
+                  data-testid="company-document-language"
+                >
+                  <option value="en">{t("companyBranding.languages.en")}</option>
+                  <option value="es">{t("companyBranding.languages.es")}</option>
+                  <option value="pl">{t("companyBranding.languages.pl")}</option>
+                </select>
+                <span className={styles.fieldNote}>
+                  {t("companyBranding.labels.documentLanguageHint")}
+                </span>
               </label>
               <label className={`${styles.field} ${styles.fieldFull}`}>
                 <span>{t("companyBranding.labels.website")}</span>

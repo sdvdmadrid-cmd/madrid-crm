@@ -5,9 +5,8 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
-import i18n from "@/i18n";
 import { jsonForScript } from "@/lib/html-text";
+import MarketingVisualAiAnnouncement from "@/components/marketing/MarketingVisualAiAnnouncement";
 
 // ─── Icons ─────────────────────────────────────────────────────────────
 function IconCustomerCenter() {
@@ -107,7 +106,7 @@ const STATS = [
 
 const PLATFORM_CAPABILITIES = [
   { title: "Client CRM", desc: "Contacts, properties, notes, and job history in one profile.", href: "/login?mode=register" },
-  { title: "AI estimates", desc: "Draft line items and professional quotes in minutes.", href: "/login?mode=register" },
+  { title: "AI estimates", desc: "Draft line items and professional quotes in minutes. Estimate templates cover the trades announced on this page.", href: "/login?mode=register" },
   { title: "Invoices & payments", desc: "Send invoices with Stripe checkout and track status.", href: "/login?mode=register" },
   { title: "Contractor website", desc: "AI-built public site with quote requests and lead inbox.", href: "/login?mode=register" },
   { title: "Calendar & weather", desc: "Schedule jobs with Google Calendar sync and live forecasts.", href: "/login?mode=register" },
@@ -217,8 +216,8 @@ const ALL_SECTORS = [
   "Painting", "Paving", "Pest control", "Plumbing",
   "Pool and hot tub services", "Pressure washing", "Property maintenance",
   "Remodeling", "Residential cleaning", "Restoration", "Roofing",
-  "Snow removal", "Tile installation", "Tree maintenance", "Well services",
-  "Window cleaning",
+  "Semi hauling", "Snow removal", "Tile installation", "Tree maintenance",
+  "Well services", "Window cleaning",
 ];
 
 const TESTIMONIALS = [
@@ -246,7 +245,7 @@ const HERO_PHOTOS = [
 ];
 
 // ─── Navbar ────────────────────────────────────────────────────────────
-function Navbar() {
+function Navbar({ loggedIn = false }) {
   const [menuOpen, setMenuOpen] = useState(false);
   return (
     <nav style={{ position: "sticky", top: 0, zIndex: 50, background: "#1e293b", borderBottom: "1px solid rgba(255,255,255,0.1)" }}
@@ -262,6 +261,7 @@ function Navbar() {
       </Link>
 
       <div className="hidden md:flex items-center gap-6 text-sm text-gray-300">
+        <Link href="#visual-quotes" className="hover:text-white transition-colors">Visual quotes</Link>
         <Link href="#product" className="hover:text-white transition-colors">Product</Link>
         <Link href="#industries" className="hover:text-white transition-colors">Industries</Link>
         <Link href="#pricing" className="hover:text-white transition-colors">Pricing</Link>
@@ -269,12 +269,28 @@ function Navbar() {
       </div>
 
       <div className="hidden md:flex items-center gap-4">
-        <Link href="/login?mode=login" className="text-sm text-gray-300 hover:text-white transition-colors">Log In</Link>
-        <Link href="/login?mode=register"
-          className="font-bold text-sm px-4 py-2 rounded-md transition-colors"
-          style={{ background: "#1d4ed8", color: "#ffffff" }}>
-          Start Free Trial
-        </Link>
+        {loggedIn ? (
+          <Link
+            href="/dashboard"
+            className="font-bold text-sm px-4 py-2 rounded-md transition-colors"
+            style={{ background: "#1d4ed8", color: "#ffffff" }}
+          >
+            Open dashboard
+          </Link>
+        ) : (
+          <>
+            <Link href="/login?mode=login" className="text-sm text-gray-300 hover:text-white transition-colors">
+              Log In
+            </Link>
+            <Link
+              href="/login?mode=register"
+              className="font-bold text-sm px-4 py-2 rounded-md transition-colors"
+              style={{ background: "#1d4ed8", color: "#ffffff" }}
+            >
+              Start Free Trial
+            </Link>
+          </>
+        )}
       </div>
 
       <button className="md:hidden text-white p-2" onClick={() => setMenuOpen(!menuOpen)} aria-label="Toggle menu">
@@ -288,15 +304,29 @@ function Navbar() {
       {menuOpen && (
         <div style={{ position: "absolute", top: "100%", left: 0, right: 0, background: "#1e293b", borderTop: "1px solid rgba(255,255,255,0.1)" }}
           className="flex flex-col p-4 gap-3 text-sm text-gray-300 md:hidden">
+          <Link href="#visual-quotes" className="hover:text-white">Visual quotes</Link>
           <Link href="#product" className="hover:text-white">Product</Link>
           <Link href="#industries" className="hover:text-white">Industries</Link>
           <Link href="#pricing" className="hover:text-white">Pricing</Link>
           <Link href="#resources" className="hover:text-white">Resources</Link>
-          <Link href="/login?mode=login" className="hover:text-white">Log In</Link>
-          <Link href="/login?mode=register" className="font-bold px-4 py-2 rounded-md text-center"
-            style={{ background: "#1d4ed8", color: "#ffffff" }}>
-            Start Free Trial
-          </Link>
+          {loggedIn ? (
+            <Link href="/dashboard" className="font-bold px-4 py-2 rounded-md text-center" style={{ background: "#1d4ed8", color: "#ffffff" }}>
+              Open dashboard
+            </Link>
+          ) : (
+            <>
+              <Link href="/login?mode=login" className="hover:text-white">
+                Log In
+              </Link>
+              <Link
+                href="/login?mode=register"
+                className="font-bold px-4 py-2 rounded-md text-center"
+                style={{ background: "#1d4ed8", color: "#ffffff" }}
+              >
+                Start Free Trial
+              </Link>
+            </>
+          )}
         </div>
       )}
     </nav>
@@ -305,25 +335,19 @@ function Navbar() {
 
 // ─── Main Page ─────────────────────────────────────────────────────────
 export default function MarketingPage() {
-  const router = useRouter();
   const [email, setEmail] = useState("");
   const [activeTab, setActiveTab] = useState(0);
   const [expandedFeature, setExpandedFeature] = useState("");
-
-  useEffect(() => {
-    i18n.changeLanguage("en");
-  }, []);
+  const [loggedIn, setLoggedIn] = useState(false);
 
   useEffect(() => {
     fetch("/api/auth/me", { credentials: "include" })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
-        if (data?.data?.userId) {
-          router.replace("/dashboard");
-        }
+        setLoggedIn(Boolean(data?.data?.userId));
       })
-      .catch(() => {});
-  }, [router]);
+      .catch(() => setLoggedIn(false));
+  }, []);
 
   const tabs = [
     {
@@ -403,7 +427,7 @@ export default function MarketingPage() {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: jsonForScript(softwareAppJsonLd) }}
       />
-      <Navbar />
+      <Navbar loggedIn={loggedIn} />
 
       {/* ── Hero ── */}
       <section style={{ background: "#1e293b" }} className="pt-16 pb-0 px-6 overflow-hidden">
@@ -428,10 +452,10 @@ export default function MarketingPage() {
                 style={{ background: "#1d4ed8", color: "#ffffff" }}>
                   Start Free — 15 Days
               </Link>
-              <Link href="#resources"
+              <Link href="#visual-quotes"
                 className="font-bold text-base px-6 py-3 rounded-md transition-colors bg-white/10 hover:bg-white/20"
                 style={{ color: "#ffffff" }}>
-                See How It Works
+                Visual quotes
               </Link>
             </div>
             <div className="flex flex-wrap gap-3 text-xs font-semibold">
@@ -467,6 +491,8 @@ export default function MarketingPage() {
           </div>
         </div>
       </section>
+
+      <MarketingVisualAiAnnouncement />
 
       {/* ── Stats bar ── */}
       <section style={{ background: "#1e293b" }} className="pt-6 pb-12 px-6">
@@ -686,7 +712,7 @@ export default function MarketingPage() {
             Proud partner to service pros in over 30 industries.
           </h2>
           <p className="text-center mb-10" style={{ color: "#6b7280" }}>
-            Whatever your trade, FieldBase adapts to your workflow.
+            Whatever your trade, FieldBase adapts to your workflow. Estimate templates are available for the professions listed here.
           </p>
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 mb-8">
             {INDUSTRIES.map((ind) => (
@@ -740,7 +766,7 @@ export default function MarketingPage() {
                 Main sectors that FieldBase works with
               </h2>
               <p className="text-sm" style={{ color: "#6b7280" }}>
-                Whatever industry you work in, FieldBase&apos;s on-site service management software can be customized to suit your process.
+                Whatever industry you work in, FieldBase&apos;s on-site service management software can be customized to suit your process. Each announced profession has a trade estimate template.
               </p>
             </div>
             <div className="flex-1 text-sm columns-1 sm:columns-2 lg:columns-3 gap-8" style={{ color: "#1e293b" }}>

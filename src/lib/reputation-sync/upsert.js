@@ -52,8 +52,6 @@ export async function upsertSyncedReviews(tenantId, platform, items = []) {
           photo_url: row.photo_url,
           source_url: row.source_url,
           verified: true,
-          show_on_website: true,
-          hidden: false,
           metadata: row.metadata,
           updated_at: row.updated_at,
         })

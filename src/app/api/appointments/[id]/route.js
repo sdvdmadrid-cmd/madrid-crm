@@ -4,6 +4,7 @@ import { assertSafeText } from "@/lib/input-sanitizer";
 import { enforceSameOriginForMutation } from "@/lib/request-security";
 import {
   canDelete,
+  canRead,
   canWrite,
   forbiddenResponse,
   getAuthenticatedTenantContext,
@@ -111,6 +112,7 @@ export async function GET(request, { params }) {
     if (subscriptionBlocked) return subscriptionBlocked;
     const { tenantDbId, role, authenticated  } = context;
         if (!authenticated) return unauthenticatedResponse();
+    if (!canRead(role)) return forbiddenResponse();
 
     const { id } = await params;
     if (!id) return badId();

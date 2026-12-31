@@ -5,6 +5,8 @@ import {
 } from "@/lib/api-response-cache";
 import { getExecutiveDashboardMetrics } from "@/lib/executive-dashboard.js";
 import {
+  canRead,
+  forbiddenResponse,
   getAuthenticatedTenantContext,
   getSubscriptionBlockedResponse,
   unauthenticatedResponse,
@@ -25,6 +27,7 @@ export async function GET(request) {
     if (subscriptionBlocked) return subscriptionBlocked;
     const { authenticated, tenantDbId  } = context;
         if (!authenticated) return unauthenticatedResponse();
+    if (!canRead(context.role)) return forbiddenResponse();
 
     const key = cacheKey(tenantDbId);
     const cached = await getApiResponseCache(key);

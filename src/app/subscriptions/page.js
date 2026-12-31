@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { useTranslation } from "react-i18next";
 import { apiFetch, getJsonOrThrow } from "@/lib/client-auth";
+import "@/i18n";
 import PremiumPageShell from "@/components/workspace/PremiumPageShell";
 import { EXPIRED_TRIAL_SUBSCRIBE_PATH } from "@/lib/subscription-routes";
 import styles from "./subscriptions.module.css";
@@ -21,6 +23,7 @@ function withTimeout(promise, ms) {
 }
 
 function SubscriptionsPageInner() {
+  const { t, i18n } = useTranslation();
   const router = useRouter();
   const searchParams = useSearchParams();
   const [subscription, setSubscription] = useState(null);
@@ -35,12 +38,12 @@ function SubscriptionsPageInner() {
   const [activatingAccess, setActivatingAccess] = useState(false);
   const checkoutActivationStartedRef = useRef(false);
   const planDisplay = {
-    title: "FieldBase subscription",
-    price: "$35/month",
-    trial: "15-day free trial on signup",
-    cta: "Subscribe now",
-    creating: "Starting checkout…",
+    title: t("subscriptionsPage.title"),
+    price: t("subscriptionsPage.price"),
+    cta: t("subscriptionsPage.subscribeNow"),
+    creating: t("subscriptionsPage.startingCheckout"),
   };
+  const dateLocale = i18n.language === "es" ? "es-US" : i18n.language === "pl" ? "pl-PL" : "en-US";
 
   const fetchSubscriptionData = useCallback(async () => {
     try {
@@ -78,15 +81,15 @@ function SubscriptionsPageInner() {
   useEffect(() => {
     const checkout = searchParams.get("checkout");
     if (checkout === "success") {
-      setNotice("Payment received. Activating your subscription…");
+      setNotice(t("subscriptionsPage.paymentReceived"));
     } else if (checkout === "cancelled") {
-      setError("Checkout was cancelled. You can try again when you are ready.");
+      setError(t("subscriptionsPage.checkoutCancelled"));
     }
-  }, [searchParams]);
+  }, [searchParams, t]);
 
   const activateAfterCheckout = useCallback(async () => {
     setActivatingAccess(true);
-    setNotice("Payment received. Activating your subscription…");
+    setNotice(t("subscriptionsPage.paymentReceived"));
     setError(null);
 
     for (let attempt = 0; attempt < ACTIVATION_MAX_ATTEMPTS; attempt += 1) {
@@ -102,7 +105,7 @@ function SubscriptionsPageInner() {
           if (reconcileRes.ok) {
             const reconcilePayload = await reconcileRes.json();
             if (reconcilePayload?.data?.hasBusinessAccess) {
-              setNotice("Subscription active. Redirecting to your workspace…");
+              setNotice(t("subscriptionsPage.subscriptionActive"));
               router.replace("/dashboard");
               return;
             }
@@ -116,7 +119,7 @@ function SubscriptionsPageInner() {
         if (meRes.ok) {
           const mePayload = await meRes.json();
           if (mePayload?.data?.hasBusinessAccess) {
-            setNotice("Subscription active. Redirecting to your workspace…");
+            setNotice(t("subscriptionsPage.subscriptionActive"));
             router.replace("/dashboard");
             return;
           }
@@ -131,10 +134,8 @@ function SubscriptionsPageInner() {
 
     setActivatingAccess(false);
     setNotice("");
-    setError(
-      "Payment received. Access is still syncing — refresh this page or try again in a moment.",
-    );
-  }, [fetchSubscriptionData, router]);
+    setError(t("subscriptionsPage.accessSyncing"));
+  }, [fetchSubscriptionData, router, t]);
 
   useEffect(() => {
     if (searchParams.get("checkout") !== "success") return;
@@ -176,7 +177,7 @@ function SubscriptionsPageInner() {
   }, [loading, searchParams, subscription, handleStartCheckout]);
 
   async function handleCancelSubscription() {
-    if (!confirm("Are you sure you want to cancel your subscription?")) {
+    if (!confirm(t("subscriptionsPage.confirmCancel"))) {
       return;
     }
 
@@ -227,7 +228,7 @@ function SubscriptionsPageInner() {
 
   function formatDate(dateStr) {
     if (!dateStr) return "-";
-    return new Date(dateStr).toLocaleDateString("en-US", {
+    return new Date(dateStr).toLocaleDateString(dateLocale, {
       year: "numeric",
       month: "long",
       day: "numeric",
@@ -244,11 +245,11 @@ function SubscriptionsPageInner() {
 
   function getStatusBadge(status) {
     const statusMap = {
-      trialing: { label: "Trial", color: "info" },
-      active: { label: "Active", color: "success" },
-      paused: { label: "Paused", color: "warning" },
-      past_due: { label: "Past due", color: "danger" },
-      cancelled: { label: "Cancelled", color: "secondary" },
+      trialing: { label: t("subscriptionsPage.statusTrial"), color: "info" },
+      active: { label: t("subscriptionsPage.statusActive"), color: "success" },
+      paused: { label: t("subscriptionsPage.statusPaused"), color: "warning" },
+      past_due: { label: t("subscriptionsPage.statusPastDue"), color: "danger" },
+      cancelled: { label: t("subscriptionsPage.statusCancelled"), color: "secondary" },
     };
     const info = statusMap[status] || { label: status, color: "secondary" };
     return info;
@@ -256,9 +257,9 @@ function SubscriptionsPageInner() {
 
   if (loading) {
     return (
-      <PremiumPageShell title={planDisplay.title} subtitle="Loading subscription…">
+      <PremiumPageShell title={planDisplay.title} subtitle={t("subscriptionsPage.loading")}>
         <div className={`fb-shimmer ${styles.loadingCard}`} data-testid="subscriptions-loading">
-          Loading subscription…
+          {t("subscriptionsPage.loading")}
         </div>
       </PremiumPageShell>
     );
@@ -279,10 +280,10 @@ function SubscriptionsPageInner() {
   return (
     <PremiumPageShell
       title={planDisplay.title}
-      subtitle="Manage your FieldBase plan, trial, and billing history."
+      subtitle={t("subscriptionsPage.subtitle")}
       actions={
         <Link href="/settings" className={styles.backButton} data-testid="subscriptions-back-settings">
-          ← All settings
+          {t("subscriptionsPage.backToSettings")}
         </Link>
       }
     >
@@ -291,15 +292,14 @@ function SubscriptionsPageInner() {
         {notice && <div className={styles.successBanner}>{notice}</div>}
         {activatingAccess && (
           <div className={styles.successBanner} data-testid="subscriptions-activating">
-            Activating subscription…
+            {t("subscriptionsPage.activating")}
           </div>
         )}
 
         {isComplimentary && (
           <div className={styles.card} style={{ marginBottom: "1rem" }}>
             <p>
-              <strong>Complimentary FieldBase access.</strong> This company has
-              full access without a paid subscription.
+              <strong>{t("subscriptionsPage.complimentaryTitle")}</strong> {t("subscriptionsPage.complimentaryBody")}
             </p>
           </div>
         )}
@@ -307,19 +307,18 @@ function SubscriptionsPageInner() {
         {!subscription ? (
           <div className={styles.card}>
             <div className={styles.noSubscriptionContent}>
-              <h2>No active subscription</h2>
+              <h2>{t("subscriptionsPage.noActive")}</h2>
               <p>
-                Subscribe for <strong>{planDisplay.price}</strong> to restore full access to
-                clients, jobs, estimates, invoices, payroll, and calendar.
+                {t("subscriptionsPage.subscribeFor", { price: planDisplay.price })}
               </p>
 
               <div className={styles.features}>
-                <h3>Includes:</h3>
+                <h3>{t("subscriptionsPage.includes")}</h3>
                 <ul>
-                  <li>Clients, jobs, and estimates</li>
-                  <li>Invoices with online payment links (Stripe)</li>
-                  <li>Payroll and calendar</li>
-                  <li>Priority support</li>
+                  <li>{t("subscriptionsPage.includeClients")}</li>
+                  <li>{t("subscriptionsPage.includeInvoices")}</li>
+                  <li>{t("subscriptionsPage.includePayroll")}</li>
+                  <li>{t("subscriptionsPage.includeSupport")}</li>
                 </ul>
               </div>
 
@@ -340,7 +339,7 @@ function SubscriptionsPageInner() {
             {/* Current Subscription Card */}
             <div className={styles.card}>
               <div className={styles.cardHeader}>
-                <h2>Tu Suscripción Activa</h2>
+                <h2>{t("subscriptionsPage.activeTitle")}</h2>
                 <span
                   className={`${styles.badge} ${styles[`badge-${statusInfo.color}`]}`}
                 >
@@ -350,54 +349,56 @@ function SubscriptionsPageInner() {
 
               <div className={styles.subscriptionDetails}>
                 <div className={styles.detailRow}>
-                  <span className={styles.label}>Plan:</span>
+                  <span className={styles.label}>{t("subscriptionsPage.plan")}:</span>
                   <span className={styles.value}>{subscription.planName}</span>
                 </div>
 
                 <div className={styles.detailRow}>
-                  <span className={styles.label}>Precio:</span>
+                  <span className={styles.label}>{t("subscriptionsPage.priceLabel")}:</span>
                   <span className={styles.value}>
-                    {formatCurrency(subscription.priceMonthly)}/mes
+                    {formatCurrency(subscription.priceMonthly)}{t("subscriptionsPage.perMonth")}
                   </span>
                 </div>
 
                 {daysUntilTrialEnds && daysUntilTrialEnds > 0 && (
                   <div className={styles.detailRow}>
-                    <span className={styles.label}>Período de prueba:</span>
+                    <span className={styles.label}>{t("subscriptionsPage.trial")}:</span>
                     <span className={styles.value}>
-                      {daysUntilTrialEnds} días restantes
+                      {t("subscriptionsPage.daysLeft", { count: daysUntilTrialEnds })}
                     </span>
                   </div>
                 )}
 
                 {subscription.status === "trialing" ? (
                   <div className={styles.detailRow}>
-                    <span className={styles.label}>Estado de facturación:</span>
+                    <span className={styles.label}>{t("subscriptionsPage.billingStatus")}:</span>
                     <span className={styles.value}>
-                      Pendiente de método de pago.
+                      {t("subscriptionsPage.pendingPaymentMethod")}
                     </span>
                   </div>
                 ) : null}
 
                 {subscription.status !== "trialing" ? (
                   <div className={styles.detailRow}>
-                    <span className={styles.label}>Estado de facturación:</span>
-                    <span className={styles.value}>Método de pago configurado.</span>
+                    <span className={styles.label}>{t("subscriptionsPage.billingStatus")}:</span>
+                    <span className={styles.value}>{t("subscriptionsPage.paymentMethodSet")}</span>
                   </div>
                 ) : null}
 
                 {subscription.currentPeriodStart && (
                   <div className={styles.detailRow}>
-                    <span className={styles.label}>Período actual:</span>
+                    <span className={styles.label}>{t("subscriptionsPage.currentPeriod")}:</span>
                     <span className={styles.value}>
-                      {formatDate(subscription.currentPeriodStart)} a{" "}
-                      {formatDate(subscription.currentPeriodEnd)}
+                      {t("subscriptionsPage.periodRange", {
+                        start: formatDate(subscription.currentPeriodStart),
+                        end: formatDate(subscription.currentPeriodEnd),
+                      })}
                     </span>
                   </div>
                 )}
 
                 <div className={styles.detailRow}>
-                  <span className={styles.label}>Suscrito desde:</span>
+                  <span className={styles.label}>{t("subscriptionsPage.subscribedSince")}:</span>
                   <span className={styles.value}>
                     {formatDate(subscription.createdAt)}
                   </span>
@@ -412,10 +413,10 @@ function SubscriptionsPageInner() {
                     disabled={openingBillingPortal}
                   >
                     {openingBillingPortal
-                      ? "Abriendo pago..."
+                      ? t("subscriptionsPage.openingBilling")
                       : subscription.status === "trialing"
-                        ? "Activar Suscripción"
-                        : "Gestionar método de pago"}
+                        ? t("subscriptionsPage.activate")
+                        : t("subscriptionsPage.managePayment")}
                   </button>
 
                   <button
@@ -424,8 +425,8 @@ function SubscriptionsPageInner() {
                     disabled={cancellingSubscription}
                   >
                     {cancellingSubscription
-                      ? "Cancelando..."
-                      : "Cancelar suscripción"}
+                      ? t("subscriptionsPage.cancelling")
+                      : t("subscriptionsPage.cancel")}
                   </button>
                 </>
               )}
@@ -433,11 +434,11 @@ function SubscriptionsPageInner() {
 
             {/* Invoices Card */}
             <div className={styles.card}>
-              <h2>Historial de Facturas</h2>
+              <h2>{t("subscriptionsPage.invoiceHistory")}</h2>
 
               {invoices.length === 0 ? (
                 <p className={styles.emptyState}>
-                  No hay facturas disponibles aún.
+                  {t("subscriptionsPage.noInvoices")}
                 </p>
               ) : (
                 <div className={styles.invoicesList}>
@@ -448,9 +449,10 @@ function SubscriptionsPageInner() {
                           {formatDate(invoice.createdAt)}
                         </div>
                         <div className={styles.invoicePeriod}>
-                          Período:{" "}
-                          {formatDate(invoice.periodStart)} a{" "}
-                          {formatDate(invoice.periodEnd)}
+                          {t("subscriptionsPage.period", {
+                            start: formatDate(invoice.periodStart),
+                            end: formatDate(invoice.periodEnd),
+                          })}
                         </div>
                       </div>
                       <div className={styles.invoiceAmount}>
@@ -459,7 +461,9 @@ function SubscriptionsPageInner() {
                       <span
                         className={`${styles.badge} ${styles[`badge-${invoice.status === "paid" ? "success" : "warning"}`]}`}
                       >
-                        {invoice.status === "paid" ? "Pagado" : "Pendiente"}
+                        {invoice.status === "paid"
+                          ? t("subscriptionsPage.paid")
+                          : t("subscriptionsPage.pending")}
                       </span>
                     </div>
                   ))}
@@ -473,15 +477,18 @@ function SubscriptionsPageInner() {
   );
 }
 
+function SubscriptionsPageFallback() {
+  const { t } = useTranslation();
+  return (
+    <PremiumPageShell title={t("subscriptionsPage.title")} subtitle={t("subscriptionsPage.loading")}>
+      <div className={`fb-shimmer ${styles.loadingCard}`}>{t("subscriptionsPage.loading")}</div>
+    </PremiumPageShell>
+  );
+}
+
 export default function SubscriptionsPage() {
   return (
-    <Suspense
-      fallback={
-        <PremiumPageShell title="FieldBase subscription" subtitle="Loading subscription…">
-          <div className={`fb-shimmer ${styles.loadingCard}`}>Loading subscription…</div>
-        </PremiumPageShell>
-      }
-    >
+    <Suspense fallback={<SubscriptionsPageFallback />}>
       <SubscriptionsPageInner />
     </Suspense>
   );

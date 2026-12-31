@@ -80,8 +80,10 @@ Deploy guide: `docs/DEPLOY_VERCEL.md`
 - `INNGEST_EVENT_KEY` and `INNGEST_SIGNING_KEY` (async Stripe webhook processing)
 - `CRM_DEFAULT_LIST_LIMIT` (optional, e.g. `50` — server-side default pagination for clients/jobs)
 - `SUPER_ADMIN_EMAIL`
+- `FIELDBASE_PLATFORM_FEE_BPS` and `FIELDBASE_PLATFORM_FEE_FIXED_CENTS` (FieldBase margin on Connect card payments; default `75` = 0.75% and `0`)
+- `FIELDBASE_STRIPE_PROCESSING_FEE_BPS` and `FIELDBASE_STRIPE_PROCESSING_FEE_FIXED_CENTS` (estimated Stripe cost added to that margin; default `290` = 2.9% and `30`)
 
-This is not universally required for startup, but it should be set if production super-admin bootstrap or privilege assignment depends on email matching.
+`SUPER_ADMIN_EMAIL` is not universally required for startup, but it should be set if production super-admin bootstrap or privilege assignment depends on email matching.
 
 ## Production Flags That Must Be Locked Down
 

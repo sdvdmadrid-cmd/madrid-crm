@@ -43,10 +43,11 @@ if (updateError) {
 const { error: profileError } = await admin
   .from("profiles")
   .update({ role: "owner" })
-  .eq("user_id", user.id);
+  .eq("id", user.id);
 
-if (profileError && !profileError.message.includes("column")) {
-  console.warn("Profile update warning:", profileError.message);
+if (profileError) {
+  console.error("Profile update error:", profileError.message);
+  process.exit(1);
 }
 
 console.log(`✅ Updated ${email} → role=owner`);

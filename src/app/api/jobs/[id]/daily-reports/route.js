@@ -4,6 +4,7 @@ import {
 } from "@/lib/daily-report-service";
 import { applyMutationCsrfGuard } from "@/lib/mutation-guard";
 import {
+  canRead,
   canWrite,
   forbiddenResponse,
   getAuthenticatedTenantContext,
@@ -24,6 +25,7 @@ export async function GET(request, { params }) {
     if (subscriptionBlocked) return subscriptionBlocked;
     const { authenticated, tenantDbId, role  } = context;
         if (!authenticated) return unauthenticatedResponse();
+    if (!canRead(role)) return forbiddenResponse();
 
     const { id: jobId } = await params;
     const reports = await listDailyReportsForJob({ tenantDbId, role, jobId });

@@ -45,7 +45,7 @@ function ReviewCard({ review }) {
           <div className="ps-review-meta">
             <Stars rating={review.rating} />
             {review.verified ? (
-              <span className="ps-review-verified">Verified customer</span>
+              <span className="ps-review-verified">From live sync</span>
             ) : null}
           </div>
         </div>
@@ -61,7 +61,7 @@ function ReviewCard({ review }) {
           target="_blank"
           rel="noopener noreferrer"
         >
-          View on {review.platform === "yelp" ? "Yelp" : review.platform === "google" ? "Google" : "source"} →
+          View on {review.platform === "yelp" ? "Yelp" : review.platform === "google" ? "Google" : review.platform || "source"} →
         </a>
       ) : null}
       {review.videoUrl ? (

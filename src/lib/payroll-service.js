@@ -10,6 +10,7 @@ import { MUTABLE_RUN_STATUSES, PAYROLL_TABLES } from "./payroll-constants.js";
 import { refreshLaborTotalsForRun } from "./payroll-job-costing.js";
 import { createPayrollExpenseRecordsForRun } from "./payroll-accounting.js";
 import { logPayrollAudit } from "./payroll-corrections.js";
+import { setPayrollWorkerLoginEnabled } from "./payroll-employee-auth.js";
 import { getCompanyDocumentBranding } from "./company-document-branding.js";
 import { sendPayrollApprovalEmail } from "./payroll-email-notifications.js";
 import { loadPayrollTaxTables } from "./payroll-tax-tables-server.js";
@@ -25,13 +26,82 @@ import {
   serializePayrollRun,
   serializePayrollRunItem,
 } from "./payroll-serializer.js";
+import { getUnpaidHours } from "./payroll-unpaid-time.js";
 import { supabaseAdmin } from "./supabase-admin.js";
 import { scopeByTenant } from "./tenant-scope.js";
 
+const lockedError = () => new Error("This pay run is locked and cannot be modified.");
+
 export function assertRunMutable(status) {
-  if (!MUTABLE_RUN_STATUSES.has(String(status || "").toLowerCase())) {
-    throw new Error("This pay run is locked and cannot be modified.");
-  }
+  if (!MUTABLE_RUN_STATUSES.has(String(status || "").toLowerCase())) throw lockedError();
+}
+
+function needsCalculationError() {
+  return Object.assign(new Error("Calculate the pay run before approval."), {
+    code: "RUN_NEEDS_CALCULATION",
+    statusCode: 409,
+  });
+}
+
+/**
+ * Back to draft before hours change, so the run cannot be approved until it is
+ * calculated again, also when that calculation fails.
+ */
+export async function reopenPayrollRun({ tenantDbId, runId }) {
+  const { data, error } = await supabaseAdmin
+    .from(PAYROLL_TABLES.RUNS)
+    .update({ status: "draft", totals: {}, updated_at: new Date().toISOString() })
+    .eq("tenant_id", tenantDbId)
+    .eq("id", runId)
+    .in("status", [...MUTABLE_RUN_STATUSES])
+    .select("id")
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!data) throw lockedError();
+}
+
+function calculateRunItem({ item, run, settings, taxTablesBase = {}, ytdBefore }) {
+  const scheduleType = run.schedule_type || settings.defaultPaySchedule;
+  const employee = applyEmployeeSettingsDefaults(
+    serializePayrollEmployee(item.payroll_employees),
+    settings,
+  );
+  const resolvedHours = resolveRunItemHours({
+    hoursRegular: item.hours_regular,
+    hoursOvertime: item.hours_overtime,
+    standardWeeklyHours: settings.standardWeeklyHours,
+    scheduleType,
+    autoSplitOvertime: settings.autoSplitOvertime !== false,
+  });
+  const result = calculatePayrollRunItem({
+    employee,
+    hoursRegular: resolvedHours.hoursRegular,
+    hoursOvertime: resolvedHours.hoursOvertime,
+    hoursPto: item.pto_hours,
+    hoursSick: item.sick_hours,
+    hourlyRateOverride: item.hourly_rate || employee.hourlyRate,
+    taxTables: taxTablesForEmployee(taxTablesBase, settings, employee),
+    ytdBefore,
+    payPeriodsPerYear: payPeriodsPerYear(scheduleType),
+  });
+  return { resolvedHours, result };
+}
+
+/** True when the stored pay is not the pay for the stored hours. Takes database rows. */
+export function runNeedsCalculation({ run, items = [], settings }) {
+  if (run.status === "draft") return items.length > 0;
+  if (run.status !== "calculated") return false;
+  const differs = (a, b) => Math.abs(Number(a || 0) - Number(b || 0)) >= 0.005;
+  const paidItems = items.filter((item) => item.payroll_employees);
+  return (
+    differs(
+      run.totals?.grossPay,
+      paidItems.reduce((sum, item) => sum + Number(item.gross_pay || 0), 0),
+    ) ||
+    paidItems.some((item) =>
+      differs(item.gross_pay, calculateRunItem({ item, run, settings }).result.grossPay),
+    )
+  );
 }
 
 export async function fetchEmployeeYtdBeforeRun({
@@ -123,6 +193,10 @@ export async function calculatePayrollRun({
   if (!run) throw new Error("Pay run not found");
   assertRunMutable(run.status);
 
+  const settingsForPunches = await getPayrollSettingsForTenant({ tenantDbId, role });
+  const { applyPunchHoursToRun } = await import("./payroll-punch-sync.js");
+  await applyPunchHoursToRun({ tenantDbId, run, settings: settingsForPunches });
+
   const { data: items, error: itemsError } = await supabaseAdmin
     .from(PAYROLL_TABLES.RUN_ITEMS)
     .select("*, payroll_employees(*)")
@@ -132,7 +206,6 @@ export async function calculatePayrollRun({
 
   const settings = await getPayrollSettingsForTenant({ tenantDbId, role });
   const taxTablesBase = await loadPayrollTaxTables({ asOfDate: run.pay_date });
-  const periods = payPeriodsPerYear(run.schedule_type || settings.defaultPaySchedule);
   const calculatedItems = [];
   const employeeIds = (items || []).map((item) => item.employee_id).filter(Boolean);
   const ytdMap = await fetchBatchEmployeeYtdBeforeRun({
@@ -144,32 +217,14 @@ export async function calculatePayrollRun({
   });
 
   for (const item of items || []) {
-    const employeeRow = item.payroll_employees || null;
-    if (!employeeRow) continue;
+    if (!item.payroll_employees) continue;
 
-    const ytdBefore = ytdMap.get(item.employee_id) || normalizeYtdTotals({});
-
-    const employee = applyEmployeeSettingsDefaults(
-      serializePayrollEmployee(employeeRow),
+    const { resolvedHours, result } = calculateRunItem({
+      item,
+      run,
       settings,
-    );
-    const resolvedHours = resolveRunItemHours({
-      hoursRegular: item.hours_regular,
-      hoursOvertime: item.hours_overtime,
-      standardWeeklyHours: settings.standardWeeklyHours,
-      scheduleType: run.schedule_type || settings.defaultPaySchedule,
-      autoSplitOvertime: settings.autoSplitOvertime !== false,
-    });
-    const taxTables = taxTablesForEmployee(taxTablesBase, settings, employee);
-
-    const result = calculatePayrollRunItem({
-      employee,
-      hoursRegular: resolvedHours.hoursRegular,
-      hoursOvertime: resolvedHours.hoursOvertime,
-      hourlyRateOverride: item.hourly_rate || employee.hourlyRate,
-      taxTables,
-      ytdBefore,
-      payPeriodsPerYear: periods,
+      taxTablesBase,
+      ytdBefore: ytdMap.get(item.employee_id) || normalizeYtdTotals({}),
     });
 
     const updateRow = {
@@ -216,10 +271,12 @@ export async function calculatePayrollRun({
     })
     .eq("id", runId)
     .eq("tenant_id", tenantDbId)
+    .in("status", [...MUTABLE_RUN_STATUSES])
     .select("*")
-    .single();
+    .maybeSingle();
 
   if (runUpdateError) throw new Error(runUpdateError.message);
+  if (!updatedRun) throw lockedError();
 
   return {
     run: serializePayrollRun(updatedRun),
@@ -236,8 +293,31 @@ export async function approvePayrollRun({ tenantDbId, role, runId, userId }) {
   );
   if (error) throw new Error(error.message);
   if (!run) throw new Error("Pay run not found");
-  if (run.status !== "calculated") {
-    throw new Error("Calculate the pay run before approval.");
+  if (run.status !== "calculated") throw needsCalculationError();
+
+  const [{ data: items, error: itemsError }, settings] = await Promise.all([
+    supabaseAdmin
+      .from(PAYROLL_TABLES.RUN_ITEMS)
+      .select("*, payroll_employees(*)")
+      .eq("tenant_id", tenantDbId)
+      .eq("run_id", runId),
+    getPayrollSettingsForTenant({ tenantDbId, role }),
+  ]);
+  if (itemsError) throw new Error(itemsError.message);
+  if (runNeedsCalculation({ run, items: items || [], settings })) throw needsCalculationError();
+  const { runPunchHoursDiffer } = await import("./payroll-punch-sync.js");
+  if (await runPunchHoursDiffer({ tenantDbId, run, settings })) throw needsCalculationError();
+
+  const unpaidHours = await getUnpaidHours({
+    tenantDbId,
+    run: serializePayrollRun(run),
+    timeZone: settings.businessTimeZone,
+  });
+  if (unpaidHours.size) {
+    throw Object.assign(
+      new Error("Some hours in these dates are not in this pay run. Calculate it again before approval."),
+      { code: "RUN_HAS_UNPAID_HOURS", statusCode: 409 },
+    );
   }
 
   const now = new Date().toISOString();
@@ -251,10 +331,12 @@ export async function approvePayrollRun({ tenantDbId, role, runId, userId }) {
     })
     .eq("id", runId)
     .eq("tenant_id", tenantDbId)
+    .eq("status", "calculated")
     .select("*")
-    .single();
+    .maybeSingle();
 
   if (updateError) throw new Error(updateError.message);
+  if (!updated) throw needsCalculationError();
 
   await refreshLaborTotalsForRun({ tenantDbId, runId }).catch((err) => {
     console.warn("[payroll-service] labor totals refresh on approve failed", err?.message);
@@ -398,7 +480,7 @@ export async function deletePayrollEmployeePermanently({
   const { data: existing, error: loadError } = await scopeByTenant(
     supabaseAdmin
       .from(PAYROLL_TABLES.EMPLOYEES)
-      .select("id")
+      .select("id, tenant_id, user_id")
       .eq("id", id)
       .maybeSingle(),
     { tenantDbId, role },
@@ -439,6 +521,16 @@ export async function deletePayrollEmployeePermanently({
       throw err;
     }
     throw new Error(deleteError.message);
+  }
+
+  if (existing.user_id) {
+    await setPayrollWorkerLoginEnabled({
+      tenantDbId: existing.tenant_id,
+      userId: existing.user_id,
+      enabled: false,
+    }).catch((err) => {
+      console.error("[payroll-service] login switch-off failed", err?.message);
+    });
   }
 
   return { id, deleted: true };

@@ -16,6 +16,10 @@
     {
       "path": "/api/payments/webhooks/stripe/recover",
       "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/payroll/shift-review/process",
+      "schedule": "20 * * * *"
     }
   ],
   "functions": {
@@ -29,6 +33,9 @@
       "maxDuration": 60
     },
     "src/app/api/payments/webhooks/stripe/recover/route.js": {
+      "maxDuration": 60
+    },
+    "src/app/api/payroll/shift-review/process/route.js": {
       "maxDuration": 60
     }
   }

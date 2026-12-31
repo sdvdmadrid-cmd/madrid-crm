@@ -10,12 +10,16 @@ import {
 } from "./document-pdf-core.js";
 import {
   buildPaymentSchedule,
+  customerFacingEstimateNotes,
   displayServiceLineName,
   estimateServiceLineAmounts,
+  lineItemShortDescription,
   formatPdfMetaLines,
   mergeTermsSections,
   parseScopeOfWorkBlocks,
 } from "./estimate-pdf-content.js";
+import { customerDocumentServices } from "./trade-estimate-pricing.js";
+import { customerDocumentPretaxTotal } from "./estimate-stored-totals.js";
 
 const SLATE_900 = "#0f172a";
 const SLATE_600 = "#475569";
@@ -164,7 +168,15 @@ function renderLineItemsTable(doc, estimate, pageWidth) {
   });
   doc.y = headerY + headerH + 4;
 
-  const services = Array.isArray(estimate.services) ? estimate.services : [];
+  const pretaxTotal = customerDocumentPretaxTotal(
+    estimate.subtotal,
+    estimate.tax,
+    estimate.total,
+  );
+  const services = customerDocumentServices(
+    Array.isArray(estimate.services) ? estimate.services : [],
+    pretaxTotal,
+  );
   doc.font("Helvetica").fontSize(10).fillColor(SLATE_900);
 
   if (services.length === 0) {
@@ -172,15 +184,21 @@ function renderLineItemsTable(doc, estimate, pageWidth) {
     doc.fillColor(SLATE_900);
   } else {
     for (const service of services) {
-      ensureSpace(doc, 28);
+      ensureSpace(doc, lineItemShortDescription(service) ? 42 : 28);
       const rowY = doc.y;
       const { qty, unit, lineTotal } = estimateServiceLineAmounts(service);
       const isDiscount =
         String(service.id || "").toLowerCase() === "discount" || lineTotal < 0;
       const label = displayServiceLineName(service, estimate);
+      const shortDescription = lineItemShortDescription(service);
 
       doc.fillColor(isDiscount ? "#be123c" : SLATE_900);
       doc.text(label, tableLeft + 8, rowY, { width: colDescW - 8 });
+      if (shortDescription) {
+        doc.font("Helvetica").fontSize(8).fillColor(SLATE_500);
+        doc.text(shortDescription, tableLeft + 8, doc.y, { width: colDescW - 8 });
+        doc.font("Helvetica").fontSize(10).fillColor(SLATE_900);
+      }
       doc.text(String(qty), tableLeft + colDescW, rowY, { width: colQtyW, align: "right" });
       doc.text(formatMoney(unit), tableLeft + colDescW + colQtyW, rowY, {
         width: colUnitW,
@@ -226,7 +244,12 @@ function renderTotalsBlock(doc, estimate, pageWidth) {
     doc.y = Math.max(labelEnd, doc.y) + (bold ? 6 : 4);
   };
 
-  renderRow("Subtotal", formatMoney(estimate.subtotal));
+  renderRow(
+    "Subtotal",
+    formatMoney(
+      customerDocumentPretaxTotal(estimate.subtotal, estimate.tax, estimate.total),
+    ),
+  );
   if (Number(estimate.tax || 0) > 0) {
     renderRow("Tax", formatMoney(estimate.tax));
   }
@@ -242,10 +265,10 @@ function renderTotalsBlock(doc, estimate, pageWidth) {
 }
 
 function renderScopeSection(doc, estimate, pageWidth) {
-  const scopeText = String(estimate.notes || "").trim();
+  const scopeText = customerFacingEstimateNotes(estimate.notes);
   if (!scopeText) return;
 
-  drawSectionTitle(doc, "Scope of Work", pageWidth);
+  drawSectionTitle(doc, "Description", pageWidth);
   const { bullets, paragraphs } = parseScopeOfWorkBlocks(scopeText);
 
   doc.font("Helvetica").fontSize(10).fillColor(SLATE_600);

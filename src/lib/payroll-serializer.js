@@ -132,6 +132,46 @@ export function serializePayrollSettings(row = {}) {
   };
 }
 
+const EMPLOYEE_FIELD_COLUMNS = {
+  firstName: "first_name",
+  lastName: "last_name",
+  email: "email",
+  phone: "phone",
+  addressStreet: "address_street",
+  addressCity: "address_city",
+  addressState: "address_state",
+  addressZip: "address_zip",
+  workState: "work_state",
+  taxForm: "tax_form",
+  payType: "pay_type",
+  hourlyRate: "hourly_rate",
+  annualSalary: "annual_salary",
+  filingStatus: "filing_status",
+  w4ExtraWithholding: "w4_extra_withholding",
+  w4Data: "w4_data",
+  dateOfBirth: "date_of_birth",
+  federalExempt: "federal_exempt",
+  stateExempt: "state_exempt",
+  stateWithholdingExtra: "state_withholding_extra",
+  stateWithholdingData: "state_withholding_data",
+  ptoBalanceHours: "pto_balance_hours",
+  sickBalanceHours: "sick_balance_hours",
+  status: "status",
+  hireDate: "hire_date",
+  terminationDate: "termination_date",
+  metadata: "metadata",
+};
+
+/** Only the fields that were sent, so a status change keeps the rest of the record. */
+export function buildEmployeeUpdateRow(body = {}) {
+  const full = buildEmployeeInsertRow(body, null);
+  const row = { updated_at: full.updated_at };
+  for (const [field, column] of Object.entries(EMPLOYEE_FIELD_COLUMNS)) {
+    if (body[field] !== undefined) row[column] = full[column];
+  }
+  return row;
+}
+
 export function buildEmployeeInsertRow(body = {}, tenantId, options = {}) {
   const legacyCreatorId =
     typeof options === "string" || options == null ? options : null;

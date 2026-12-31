@@ -3,6 +3,7 @@ import { getSessionFromRequest } from "@/lib/auth";
 import { upsertCompanyProfileForTenant } from "@/lib/company-profile-store";
 import { logEmailAttempt, sendEmail } from "@/lib/email";
 import { countProfilesInTenant, upsertProfile } from "@/lib/profiles";
+import { resolveCachedSessionRole } from "@/lib/session-role";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import {
   findAuthUserByEmail,
@@ -274,11 +275,10 @@ export async function POST(request) {
     const sessionTenantDbId = session?.tenantDbId || session?.userId || null;
 
     if (requestedTenantId) {
+      const { role: sessionRole } = await resolveCachedSessionRole(session);
       const isAdminSession =
         session?.tenantId === tenantId &&
-        ["admin", "owner", "super_admin"].includes(
-          (session?.role || "").toLowerCase(),
-        );
+        ["admin", "owner", "super_admin"].includes(sessionRole);
       if (!isAdminSession) {
         return new Response(
           JSON.stringify({

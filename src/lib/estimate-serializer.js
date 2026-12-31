@@ -3,6 +3,7 @@
 // directly under node:test, which doesn't resolve the Next.js
 // path alias. The runtime resolves both the same way.
 import { parseEstimateNotes } from "./estimate-notes.js";
+import { customerDocumentPretaxTotal } from "./estimate-stored-totals.js";
 
 /**
  * Shared estimate row -> API payload serializer.
@@ -83,7 +84,7 @@ export function serializeEstimateBase(row) {
     address: parsedNotes.address,
     status: normalizeEstimateStatusToken(row?.status),
     services: Array.isArray(row?.items) ? row.items : [],
-    subtotal: toNumber(row?.subtotal),
+    subtotal: customerDocumentPretaxTotal(row?.subtotal, row?.tax, row?.total),
     tax: toNumber(row?.tax),
     total: toNumber(row?.total),
     notes: parsedNotes.noteText,

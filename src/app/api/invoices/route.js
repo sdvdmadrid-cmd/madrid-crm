@@ -16,6 +16,7 @@ import {
   normalizeTaxRate,
 } from "@/lib/invoice-tax";
 import { sumInvoiceLineItemsTotals } from "@/lib/invoice-line-items";
+import { foldOverheadAndProfitLines } from "@/lib/trade-estimate-pricing";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import {
   logSupabaseError,
@@ -190,7 +191,9 @@ export async function POST(request) {
     const body = await request.json();
     const nowIso = new Date().toISOString();
     const lineItems = normalizeInvoiceLineItemsForSave(body.lineItems);
-    const lineSubtotal = sumInvoiceLineItemsTotals(lineItems);
+    const lineSubtotal = sumInvoiceLineItemsTotals(
+      foldOverheadAndProfitLines(lineItems),
+    );
     const taxRate = normalizeTaxRate(
       body.taxRate ?? body.tax_rate ?? 0,
     );

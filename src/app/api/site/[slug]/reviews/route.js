@@ -13,6 +13,7 @@ export async function GET(_request, { params }) {
         reviews: reviews.map((r) => ({
           id: r.id,
           platform: r.platform,
+          sourceUrl: r.sourceUrl || "",
           authorName: r.authorName,
           rating: r.rating,
           reviewText: r.reviewText,

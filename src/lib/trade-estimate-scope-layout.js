@@ -2,6 +2,8 @@
  * Groups template input fields into expandable scope modules (per trade).
  */
 
+import { EXTRA_TRADE_SCOPE_LAYOUT } from "./trade-estimate-templates-extra.js";
+
 const DEFAULT_LAYOUT = (fieldKeys) => [
   {
     id: "job",
@@ -14,8 +16,12 @@ const DEFAULT_LAYOUT = (fieldKeys) => [
 export const TRADE_SCOPE_LAYOUT = {
   concrete: [
     { id: "slab", label: "Slab dimensions", optional: false, fieldKeys: ["lengthFt", "widthFt", "depthIn"] },
+    { id: "base", label: "Base & forms", optional: true, enableKey: "includeForms", fieldKeys: ["formLumberLf", "formLumberPricePerLf", "gravelBaseTons", "gravelPricePerTon"] },
+    { id: "vapor", label: "Vapor barrier", optional: true, enableKey: "includeVaporBarrier", fieldKeys: ["vaporBarrierPricePerSqFt"] },
     { id: "rebar", label: "Rebar grid", optional: true, enableKey: "includeRebar", fieldKeys: ["rebarSpacingIn"] },
-    { id: "mesh", label: "Wire mesh (barrilla)", optional: true, enableKey: "includeWireMesh", fieldKeys: [] },
+    { id: "mesh", label: "Wire mesh", optional: true, enableKey: "includeWireMesh", fieldKeys: [] },
+    { id: "joints", label: "Joints & cure", optional: false, fieldKeys: ["expansionJointLf", "expansionJointPricePerLf", "controlJointLf", "curingCompoundPrice"] },
+    { id: "pump", label: "Concrete pump", optional: true, enableKey: "includePump", fieldKeys: ["pumpFee"] },
     {
       id: "pricing",
       label: "Material & labor rates",
@@ -28,13 +34,14 @@ export const TRADE_SCOPE_LAYOUT = {
       id: "areas",
       label: "Surfaces to board",
       optional: false,
-      fieldKeys: ["wallSqFt", "ceilingSqFt", "sheetWidthFt", "sheetHeightFt", "wastePct"],
+      fieldKeys: ["wallSqFt", "ceilingSqFt", "sheetWidthFt", "sheetHeightFt", "wastePct", "cornerBeadLf", "moistureResistantSheets"],
     },
+    { id: "texture", label: "Texture", optional: true, enableKey: "includeTexture", fieldKeys: ["texturePricePerSqFt"] },
     {
       id: "materials",
       label: "Material pricing",
       optional: false,
-      fieldKeys: ["sheetPrice", "compoundBucketPrice", "tapeRollPrice", "screwBoxPrice", "laborRatePerHour"],
+      fieldKeys: ["sheetPrice", "moistureSheetPrice", "compoundBucketPrice", "tapeRollPrice", "screwBoxPrice", "cornerBeadPricePerLf", "laborRatePerHour"],
     },
   ],
   landscaping_hardscaping: [
@@ -88,6 +95,12 @@ export const TRADE_SCOPE_LAYOUT = {
       fieldKeys: ["irrigationZones", "irrigationZonePrice"],
     },
     {
+      id: "soil",
+      label: "Soil, edging & drain",
+      optional: false,
+      fieldKeys: ["topsoilCy", "topsoilPricePerCy", "bedEdgingLf", "bedEdgingPricePerLf", "drainLf", "drainPricePerLf"],
+    },
+    {
       id: "labor",
       label: "Crew labor rate",
       optional: false,
@@ -95,13 +108,16 @@ export const TRADE_SCOPE_LAYOUT = {
     },
   ],
   cleaning: [
-    { id: "floors", label: "Floor plan", optional: false, fieldKeys: ["floorSqFt"] },
+    { id: "floors", label: "Floor plan", optional: false, fieldKeys: ["floorSqFt", "commercialVisit"] },
     {
       id: "rooms",
       label: "Rooms & add-ons",
       optional: false,
-      fieldKeys: ["bathrooms", "kitchenDeepClean"],
+      fieldKeys: ["bathrooms", "bedrooms", "kitchenDeepClean"],
     },
+    { id: "oven", label: "Oven interior", optional: true, enableKey: "includeOven", fieldKeys: ["ovenPrice"] },
+    { id: "fridge", label: "Refrigerator interior", optional: true, enableKey: "includeFridge", fieldKeys: ["fridgePrice"] },
+    { id: "glass", label: "Interior glass", optional: true, enableKey: "includeInteriorGlass", fieldKeys: ["interiorGlassCount", "interiorGlassPriceEach"] },
     {
       id: "pricing",
       label: "Supplies & labor",
@@ -120,7 +136,13 @@ export const TRADE_SCOPE_LAYOUT = {
       id: "site",
       label: "Site logistics",
       optional: false,
-      fieldKeys: ["dumpsterCount", "dumpsterPrice", "permitFee", "protectionMaterialsPrice"],
+      fieldKeys: ["dumpsterCount", "dumpsterPrice", "permitFee", "protectionMaterialsPrice", "extraDumpLoads", "dumpFeePerLoad"],
+    },
+    {
+      id: "temps",
+      label: "Temporary facilities",
+      optional: false,
+      fieldKeys: ["tempToiletWeeks", "tempToiletPricePerWeek", "tempPowerAllowance", "scaffoldDays", "scaffoldPricePerDay"],
     },
     { id: "labor", label: "GC labor rate", optional: false, fieldKeys: ["laborRatePerHour"] },
   ],
@@ -129,7 +151,7 @@ export const TRADE_SCOPE_LAYOUT = {
       id: "circuits",
       label: "Circuits & devices",
       optional: false,
-      fieldKeys: ["circuitCount", "wireRunLf", "outletCount"],
+      fieldKeys: ["circuitCount", "wireRunLf", "outletCount", "boxCount", "gfciCount", "detectorCount", "conduitLf"],
     },
     {
       id: "panel",
@@ -142,7 +164,7 @@ export const TRADE_SCOPE_LAYOUT = {
       id: "pricing",
       label: "Material & labor rates",
       optional: false,
-      fieldKeys: ["wirePricePerLf", "outletPrice", "breakerPrice", "laborRatePerHour"],
+      fieldKeys: ["wirePricePerLf", "outletPrice", "breakerPrice", "boxPrice", "gfciPrice", "detectorPrice", "conduitPricePerLf", "laborRatePerHour"],
     },
   ],
   hvac: [
@@ -150,8 +172,9 @@ export const TRADE_SCOPE_LAYOUT = {
       id: "equipment",
       label: "Equipment",
       optional: false,
-      fieldKeys: ["systemTons", "refrigerantLbs"],
+      fieldKeys: ["systemTons", "refrigerantLbs", "linesetLf", "linesetPricePerLf"],
     },
+    { id: "pad", label: "Pad & condensate", optional: true, enableKey: "includePad", fieldKeys: ["padPrice", "condensateLf", "condensatePricePerLf", "disconnectPrice", "filterCount", "filterPrice"] },
     {
       id: "duct",
       label: "Duct rework",
@@ -178,13 +201,13 @@ export const TRADE_SCOPE_LAYOUT = {
       id: "visit",
       label: "Visit scope",
       optional: false,
-      fieldKeys: ["serviceHours", "taskCount"],
+      fieldKeys: ["serviceHours", "taskCount", "tripCharge"],
     },
     {
       id: "materials",
       label: "Materials allowance",
       optional: false,
-      fieldKeys: ["lumberAllowance", "hardwareKitPrice", "laborRatePerHour"],
+      fieldKeys: ["lumberAllowance", "hardwareKitPrice", "patchKitPrice", "caulkTubes", "caulkPrice", "doorHardwareCount", "doorHardwarePrice", "laborRatePerHour"],
     },
   ],
   painting: [
@@ -192,13 +215,14 @@ export const TRADE_SCOPE_LAYOUT = {
       id: "surfaces",
       label: "Surfaces & coats",
       optional: false,
-      fieldKeys: ["wallSqFt", "ceilingSqFt", "coats"],
+      fieldKeys: ["wallSqFt", "ceilingSqFt", "coats", "trimLf", "doorCount", "caulkTubes"],
     },
+    { id: "exterior", label: "Exterior elevations", optional: true, enableKey: "includeExterior", fieldKeys: ["exteriorSqFt"] },
     {
       id: "materials",
       label: "Paint & prep",
       optional: false,
-      fieldKeys: ["paintPricePerGallon", "primerPricePerGallon", "prepKitPrice", "laborRatePerHour"],
+      fieldKeys: ["paintPricePerGallon", "primerPricePerGallon", "prepKitPrice", "trimPaintPricePerLf", "doorPaintPrice", "caulkPrice", "laborRatePerHour"],
     },
   ],
   plumbing: [
@@ -206,8 +230,9 @@ export const TRADE_SCOPE_LAYOUT = {
       id: "rough",
       label: "Pipe & fittings",
       optional: false,
-      fieldKeys: ["supplyPipeLf", "fittingsKitPrice", "pipePricePerLf"],
+      fieldKeys: ["supplyPipeLf", "drainPipeLf", "fittingsKitPrice", "pipePricePerLf", "drainPipePricePerLf", "shutoffCount", "shutoffPrice", "trapCount", "trapPrice"],
     },
+    { id: "camera", label: "Drain camera", optional: true, enableKey: "includeCamera", fieldKeys: ["cameraPrice"] },
     {
       id: "fixtures",
       label: "Fixtures",
@@ -231,6 +256,7 @@ export const TRADE_SCOPE_LAYOUT = {
       optional: false,
       fieldKeys: ["roofSqFt", "pitchFactor"],
     },
+    { id: "tearoff", label: "Tear-off & dumpster", optional: true, enableKey: "includeTearOff", fieldKeys: ["dumpsterCount", "dumpsterPrice"] },
     {
       id: "materials",
       label: "Roofing materials",
@@ -240,6 +266,12 @@ export const TRADE_SCOPE_LAYOUT = {
         "underlaymentRollPrice",
         "dripEdgePricePerLf",
         "ridgeCapPricePerLf",
+        "iceWaterRolls",
+        "iceWaterRollPrice",
+        "flashingLf",
+        "flashingPricePerLf",
+        "nailBoxCount",
+        "nailBoxPrice",
         "laborRatePerHour",
       ],
     },
@@ -249,7 +281,7 @@ export const TRADE_SCOPE_LAYOUT = {
       id: "trees",
       label: "Tree work",
       optional: false,
-      fieldKeys: ["treeCount", "avgHeightFt", "treeRemovalPriceEach"],
+      fieldKeys: ["treeCount", "avgHeightFt", "treeRemovalPriceEach", "pruneCount", "prunePriceEach", "cableCount", "cablePriceEach", "haulLoads"],
     },
     {
       id: "stumps",
@@ -270,13 +302,13 @@ export const TRADE_SCOPE_LAYOUT = {
       id: "debris",
       label: "Debris volume",
       optional: false,
-      fieldKeys: ["debrisCy", "truckLoads"],
+      fieldKeys: ["debrisCy", "truckLoads", "applianceCount", "mattressCount", "stairFlights", "donationItemCount"],
     },
     {
       id: "fees",
       label: "Disposal & hauling",
       optional: false,
-      fieldKeys: ["dumpFeePerLoad", "truckLoadPrice", "laborRatePerHour"],
+      fieldKeys: ["dumpFeePerLoad", "truckLoadPrice", "appliancePriceEach", "mattressPriceEach", "stairFeePerFlight", "laborRatePerHour"],
     },
   ],
   remodeling: [
@@ -284,7 +316,7 @@ export const TRADE_SCOPE_LAYOUT = {
       id: "room",
       label: "Room & demo",
       optional: false,
-      fieldKeys: ["roomSqFt", "demoDisposalPrice"],
+      fieldKeys: ["roomSqFt", "demoDisposalPrice", "protectionKitPrice", "dumpsterCount", "dumpsterPrice", "backsplashSqFt", "backsplashPricePerSqFt", "trimLf", "trimPricePerLf"],
     },
     {
       id: "cabinets",
@@ -309,6 +341,7 @@ export const TRADE_SCOPE_LAYOUT = {
     },
     { id: "labor", label: "Labor rate", optional: false, fieldKeys: ["laborRatePerHour"] },
   ],
+  ...EXTRA_TRADE_SCOPE_LAYOUT,
 };
 
 export function buildScopeModulesForTrade(tradeKey, inputFields = []) {

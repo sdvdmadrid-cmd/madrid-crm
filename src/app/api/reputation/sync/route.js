@@ -1,6 +1,7 @@
 import { privateJson, requirePrivateTenantApi } from "@/lib/api-zone-guard";
 import { syncTenantReviewsFromSources } from "@/lib/reputation-sync";
 import { syncTenantSocialLinksToWebsite } from "@/lib/reputation-store";
+import { revalidateTenantPublicWebsite } from "@/lib/revalidate-tenant-website";
 import {
   getReputationSyncAvailability,
   sanitizeSyncPlatformResult,
@@ -28,6 +29,11 @@ export async function POST(request) {
       await syncTenantSocialLinksToWebsite(auth.ctx.tenantDbId);
     } catch (syncErr) {
       console.warn("[api/reputation/sync] social sync", syncErr?.message || syncErr);
+    }
+    try {
+      await revalidateTenantPublicWebsite(auth.ctx.tenantDbId);
+    } catch (revalidateError) {
+      console.warn("[api/reputation/sync] revalidate", revalidateError?.message || revalidateError);
     }
 
     return privateJson({

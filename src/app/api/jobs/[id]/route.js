@@ -9,7 +9,7 @@ import { logSupabaseError, normalizeUuid } from "@/lib/supabase-db";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import {
   canDelete,
-  canWrite,
+  canRead,
   forbiddenResponse,
   getAuthenticatedTenantContext,
   getSubscriptionBlockedResponse,
@@ -115,6 +115,7 @@ export async function GET(request, { params }) {
         if (!authenticated) {
       return unauthenticatedResponse();
     }
+    if (!canRead(role)) return forbiddenResponse();
 
     const { id } = await params;
     if (!id) {
@@ -277,7 +278,7 @@ export async function DELETE(request, { params }) {
       return unauthenticatedResponse();
     }
 
-    if (!canWrite(role)) {
+    if (!canDelete(role)) {
       return forbiddenResponse();
     }
 

@@ -51,6 +51,8 @@ export async function POST(request) {
       tenantId: tenantDbId,
       userId,
       input,
+      cleanOnly: Boolean(body.cleanOnly),
+      targetLanguage: String(body.targetLanguage || "en").trim() || "en",
     });
 
     const description = result.description;

@@ -92,9 +92,15 @@ export function buildLocalBusinessJsonLd(site) {
   const socialUrls = [
     social.facebook,
     social.instagram,
+    social.twitter,
     social.yelp,
     social.tiktok,
     social.linkedin,
+    social.youtube,
+    social.google,
+    social.houzz,
+    social.angi,
+    social.thumbtack,
   ].filter(Boolean);
   if (socialUrls.length) {
     jsonLd.sameAs = [...(jsonLd.sameAs || []), ...socialUrls];

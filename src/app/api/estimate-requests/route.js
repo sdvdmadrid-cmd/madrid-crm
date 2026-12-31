@@ -1,6 +1,7 @@
 import { enforceSameOriginForMutation } from "@/lib/request-security";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import {
+  canRead,
   canWrite,
   forbiddenResponse,
   getAuthenticatedTenantContext,
@@ -32,6 +33,7 @@ export async function GET(request) {
     if (subscriptionBlocked) return subscriptionBlocked;
 const { tenantDbId, role, authenticated  } = context;
     if (!authenticated) return unauthenticatedResponse();
+    if (!canRead(role)) return forbiddenResponse();
 
     const url = new URL(request.url);
     const status = String(url.searchParams.get("status") || "")

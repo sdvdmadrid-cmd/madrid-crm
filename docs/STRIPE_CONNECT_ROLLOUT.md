@@ -35,7 +35,7 @@ Mode is determined by **key prefix**, not a separate `STRIPE_MODE` variable. Nev
 - `paymentsMode`: `connect`
 - Checkout requires contractor **`onboarded`** (`charges_enabled` + `payouts_enabled` from webhooks)
 - Onboarding creates Express accounts via Account Links
-- Platform fee via `FIELDBASE_PLATFORM_FEE_BPS` (default 75 = 0.75%)
+- Application fee = estimated Stripe processing (`FIELDBASE_STRIPE_PROCESSING_FEE_BPS` 290 + `FIELDBASE_STRIPE_PROCESSING_FEE_FIXED_CENTS` 30) + FieldBase margin (`FIELDBASE_PLATFORM_FEE_BPS`, default 75 = 0.75%, + `FIELDBASE_PLATFORM_FEE_FIXED_CENTS`). $1,000 → $36.80
 
 **Do not** set `true` before Stripe Dashboard shows Connect **Enabled** — contractors will see onboarding errors (`platform_connect_not_enabled`).
 

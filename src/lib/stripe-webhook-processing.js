@@ -3,6 +3,11 @@ import {
   processBillPaymentSideEffectsForTransaction,
 } from "@/lib/bill-payment-side-effects";
 import { computeBillStatus } from "@/lib/bill-payments";
+import { expireStaleInvoiceCheckouts } from "@/lib/invoice-checkout-sessions";
+import {
+  handleInvoiceReturnEvent,
+  INVOICE_RETURN_EVENT_TYPES,
+} from "@/lib/invoice-returns-sync";
 import {
   applyBillPaymentStatusFromStripe,
   applyPaymentStatusFromStripe,
@@ -1099,6 +1104,11 @@ async function dispatchStripeWebhookEvent(event) {
     }
   }
 
+  if (INVOICE_RETURN_EVENT_TYPES.has(event.type)) {
+    const result = await handleInvoiceReturnEvent(event);
+    return jsonResponse({ success: true, eventType: event.type, ...result });
+  }
+
   if (event.type.startsWith("checkout.session.")) {
     const session = event.data.object;
     if (String(session?.mode || "") === "subscription") {
@@ -1290,9 +1300,20 @@ async function dispatchStripeWebhookEvent(event) {
     });
   }
 
+  // An expired or failed checkout moved no money. Re-deriving the invoice here
+  // would only overwrite its Draft, Viewed or Overdue status.
+  if (nextStatus !== "paid") {
+    return jsonResponse({
+      success: true,
+      invoiceId: access.invoice.id,
+      paymentId: payment.id,
+      paymentStatus: nextStatus,
+    });
+  }
+
   // Invoice status comes only from syncInvoicePaymentSummary after the payment row is paid.
   // Do not write invoices.status = Paid here — partial payments and summary failures must not lie.
-  if (invoiceId && nextStatus === "paid" && session.id) {
+  if (invoiceId && session.id) {
     const { error: sessionLinkError } = await supabaseAdmin
       .from("invoices")
       .update({
@@ -1312,6 +1333,11 @@ async function dispatchStripeWebhookEvent(event) {
   }
 
   const summary = await syncInvoicePaymentSummary(access.invoice);
+  await expireStaleInvoiceCheckouts({
+    invoiceId: access.invoice.id,
+    tenantId: contractorId,
+    maxBalance: summary.balanceDue,
+  });
 
   return jsonResponse({
     success: true,

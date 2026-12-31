@@ -21,6 +21,8 @@ import {
   buildPublicWebsitePath,
 } from "@/lib/public-website-routing";
 import { resolvePublicSiteLocale } from "@/lib/public-site-copy";
+import { alignPublicWebsitePreviewForm } from "@/lib/public-site-locale-align";
+import { useStoredUiLanguage } from "@/lib/ui-language";
 import { analyzeWebsiteCompleteness } from "@/lib/website-builder-generation";
 import {
   enhanceWebsiteCopyParallel,
@@ -69,6 +71,8 @@ import {
 import WebsiteBuilderPreview, { SECTION_REGEN_MAP } from "./WebsiteBuilderPreview";
 import { WEBSITE_BUILDER_UI } from "./website-builder-ui";
 import styles from "./website-builder.module.css";
+import { emptySocialLinks, PUBLIC_SOCIAL_NETWORKS } from "@/lib/public-social-links";
+import SocialNetworkIcon from "@/components/site/SocialNetworkIcon";
 
 const WebsiteBuilderSetupPanel = dynamic(
   () => import("@/components/website-builder/WebsiteBuilderSetupPanel"),
@@ -105,7 +109,7 @@ const DEFAULT_OPEN = {
   services: false,
   gallery: false,
   trust: false,
-  social: false,
+  social: true,
   analytics: false,
   domain: false,
 };
@@ -121,16 +125,7 @@ const SECTION_FILTERS = {
 const AUTOSAVE_MS = 2200;
 
 function useUiLanguage() {
-  const [lang, setLang] = useState("en");
-  useEffect(() => {
-    try {
-      const stored = localStorage.getItem("ui_language") || "en";
-      const normalized = ["en", "es", "pl"].includes(stored) ? stored : "en";
-      if (normalized in WEBSITE_BUILDER_UI) setLang(normalized);
-    } catch {
-      /* noop */
-    }
-  }, []);
+  const [lang] = useStoredUiLanguage();
   return WEBSITE_BUILDER_UI[lang] || WEBSITE_BUILDER_UI.en;
 }
 
@@ -228,14 +223,7 @@ export default function WebsiteBuilderClient() {
     services: [],
     testimonials: [],
     trustBadges: [],
-    socialLinks: {
-      facebook: "",
-      instagram: "",
-      yelp: "",
-      tiktok: "",
-      linkedin: "",
-      google: "",
-    },
+    socialLinks: emptySocialLinks(),
     analytics: {
       ga4MeasurementId: "",
       plausibleDomain: "",
@@ -309,14 +297,7 @@ export default function WebsiteBuilderClient() {
       services: Array.isArray(data.services) ? data.services : [],
       testimonials: sanitizeWebsiteTestimonials(data.testimonials),
       trustBadges: Array.isArray(data.trustBadges) ? data.trustBadges : [],
-      socialLinks: data.socialLinks || {
-        facebook: "",
-        instagram: "",
-        yelp: "",
-        tiktok: "",
-        linkedin: "",
-        google: "",
-      },
+      socialLinks: { ...emptySocialLinks(), ...(data.socialLinks || {}) },
       analytics: data.analytics || {
         ga4MeasurementId: "",
         plausibleDomain: "",
@@ -385,8 +366,13 @@ export default function WebsiteBuilderClient() {
 
   const previewForm = useMemo(() => {
     const validation = validateWebsiteRenderPayload(form, siteMeta);
-    return applyWebsiteRenderRepairs(form, validation);
-  }, [form, siteMeta]);
+    const repaired = applyWebsiteRenderRepairs(form, validation);
+    return alignPublicWebsitePreviewForm(repaired, {
+      locale: resolvePublicSiteLocale(companyProfile?.documentLanguage),
+      industryKey,
+      companyProfile,
+    });
+  }, [form, siteMeta, companyProfile, industryKey]);
 
   useEffect(() => {
     if (!hasUnpublishedChanges) return undefined;
@@ -1730,7 +1716,11 @@ export default function WebsiteBuilderClient() {
 
   const handleOpenWorkspaceAgent = useCallback(() => {
     if (typeof window !== "undefined") {
-      window.dispatchEvent(new CustomEvent("fieldbase:open-workspace-agent"));
+      window.dispatchEvent(
+        new CustomEvent("fieldbase:open-workspace-agent", {
+          detail: { source: "website-builder" },
+        }),
+      );
     }
   }, []);
 
@@ -2140,14 +2130,6 @@ export default function WebsiteBuilderClient() {
                 onGalleryUploadClick={triggerGalleryUpload}
                 onFieldChange={handlePreviewFieldChange}
                 onServiceChange={handleServiceFieldChange}
-                reviewsEmptyTitle={t.reviewsEmptyTitle}
-                reviewsEmptyBody={t.reviewsEmptyBody}
-                previewCtaHeading={t.previewCtaHeading}
-                previewCtaSub={t.previewCtaSub}
-                previewRequestEyebrow={t.previewRequestEyebrow}
-                previewRequestTitle={t.previewRequestTitle}
-                previewRequestSub={t.previewRequestSub}
-                previewFormPlaceholder={t.previewFormPlaceholder}
                 portfolio={siteMeta.portfolio}
                 visualTheme={siteMeta.visualTheme}
                 heroBackdrop={heroBackdropResolved}
@@ -2560,16 +2542,14 @@ export default function WebsiteBuilderClient() {
             open={openSections.social !== false}
             onToggle={() => toggleSection("social")}
           >
-            {["facebook", "instagram", "yelp", "google"].map((key) => (
+            <p className={styles.label} style={{ marginBottom: 12 }}>
+              {t.socialHint}
+            </p>
+            {PUBLIC_SOCIAL_NETWORKS.map(({ key, label }) => (
               <div key={key} className={styles.field}>
-                <label className={styles.label}>
-                  {key === "facebook"
-                    ? t.socialFacebook
-                    : key === "instagram"
-                      ? t.socialInstagram
-                      : key === "yelp"
-                        ? t.socialYelp
-                        : t.socialGoogle}
+                <label className={styles.label} style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <SocialNetworkIcon platform={key} size={16} />
+                  {t[`social${key.charAt(0).toUpperCase()}${key.slice(1)}`] || label}
                 </label>
                 <input
                   className={styles.input}

@@ -1,10 +1,8 @@
 import "server-only";
 
 import { resolveOpenAiClient } from "@/lib/openai-client";
-import { resolveLocalAi } from "@/lib/local-ai";
 import { ensureOllamaReady } from "@/lib/ollama-supervisor";
 import { externalAiFallbackAllowed } from "@/lib/ollama-policy";
-import { runAiCompletion } from "@/lib/ai-service";
 import { WORKSPACE_OPERATIONS_TOOLS } from "./tools/definitions.js";
 import { executeWorkspaceTool } from "./tools/execute.js";
 import { localToolResultView, preferListedRecords } from "@/lib/local-ai-answer";
@@ -17,6 +15,12 @@ import {
   isHighImpactOperationsRequest,
   shouldRunOperationsAgent,
 } from "./operations-intent.js";
+import { detectAssistantLanguage } from "./assistant-language.js";
+import {
+  explainCalculatorFromSnapshot,
+  isQuestionOnlyMessage,
+} from "./calculator-explain.js";
+import { missingAssistantModelResult, resolveAssistantBrain } from "./resolve-brain.js";
 
 export { shouldRunOperationsAgent } from "./operations-intent.js";
 
@@ -25,18 +29,17 @@ const MINI_MODEL = process.env.OPENAI_MODEL_DEFAULT || "gpt-4.1-mini";
 const STRONG_MODEL = process.env.OPENAI_MODEL_STRONG || "gpt-4.1";
 
 function replyLanguage(message, fallback = "en") {
-  const text = String(message || "");
-  if (
-    /[áéíóúñ¿¡]/i.test(text) ||
-    /\b(hazme|muestrame|muéstrame|créame|creame|estimado|cotizaci[oó]n|presupuesto|factura|cliente|trabajo|agenda|nomina|nómina|sin pagar)\b/i.test(
-      text,
-    )
-  ) {
-    return "es";
-  }
-  if (/\b(zrób|faktura|klient|kosztorys|wynagrodzenie)\b/i.test(text)) return "pl";
-  return fallback === "es" || fallback === "pl" ? fallback : "en";
+  return detectAssistantLanguage(message, fallback);
 }
+
+const MUTATING_TOOLS = new Set([
+  "createClient",
+  "createJob",
+  "createEstimate",
+  "createInvoice",
+  "createAppointment",
+  "createContract",
+]);
 
 function isMissingModelError(err) {
   const code = String(err?.code || err?.error?.code || "");
@@ -56,37 +59,36 @@ export async function runOperationsAgent({
   context,
   language = "en",
   confirmPlan = null,
+  snapshot = null,
 }) {
   const spokenNow = replyLanguage(message, language);
+  const calculatorAnswer = explainCalculatorFromSnapshot({
+    message,
+    snapshot: snapshot || context?.snapshot || null,
+    language,
+  });
+  if (!confirmPlan && calculatorAnswer) {
+    return {
+      handled: true,
+      answer: calculatorAnswer,
+      actions: [],
+      summaries: [],
+      source: "calculator_explain",
+    };
+  }
   // Deterministic gate: high-impact create/send/pay/payroll asks always need
   // Apply plan first, even when local/OpenAI tools are unavailable.
   if (!confirmPlan && isHighImpactOperationsRequest(message)) {
     return buildHighImpactConfirmation(message, spokenNow);
   }
 
-  const local = await resolveLocalAi();
-  let client = local?.client || null;
-  let model = local?.model || MINI_MODEL;
-  let brain = local ? "local" : "openai";
+  const resolvedBrain = await resolveAssistantBrain({ tenantId });
+  let client = resolvedBrain.client;
+  let model = resolvedBrain.model || MINI_MODEL;
+  let brain = resolvedBrain.brain || "local";
   let localRecoveryUsed = false;
-  if (!client && externalAiFallbackAllowed()) {
-    try {
-      client = await resolveOpenAiClient({ tenantId });
-    } catch {
-      client = null;
-    }
-  }
   if (!client) {
-    return {
-      handled: true,
-      answer:
-        spokenNow === "es"
-          ? "El asistente local no está listo. No envié los datos de tu negocio fuera de esta computadora."
-          : "The local assistant is not ready. Business data was not sent off this computer.",
-      actions: [],
-      summaries: [],
-      source: "operations_agent_local",
-    };
+    return missingAssistantModelResult(spokenNow);
   }
   const source = () => (brain === "local" ? "operations_agent_local" : "operations_agent");
 
@@ -231,10 +233,22 @@ export async function runOperationsAgent({
       }
 
       let result;
-      try {
-        result = await executeWorkspaceTool(name, args, ctx);
-      } catch (err) {
-        result = { ok: false, error: err?.message || "Tool failed" };
+      if (isQuestionOnlyMessage(message) && MUTATING_TOOLS.has(name)) {
+        result = {
+          ok: false,
+          error:
+            spoken === "es"
+              ? "Esta pregunta no crea ni cambia registros. No agregué servicios, cantidades ni precios."
+              : spoken === "pl"
+                ? "To pytanie nie tworzy ani nie zmienia rekordow. Nie dodalem uslug, ilosci ani cen."
+                : "This question does not create or change records. I did not add services, quantities, or prices.",
+        };
+      } else {
+        try {
+          result = await executeWorkspaceTool(name, args, ctx);
+        } catch (err) {
+          result = { ok: false, error: err?.message || "Tool failed" };
+        }
       }
 
       if (result?.requiresConfirmation) {
@@ -288,26 +302,9 @@ export async function runOperationsAgent({
     }
   }
 
-  const fallback = await runAiCompletion({
-    request,
-    tenantId,
-    userId,
-    feature: "workspace_operations_summary",
-    modelTier: "mini",
-    messages: [
-      { role: "system", content: "Summarize tool results for the contractor in 2-4 sentences." },
-      {
-        role: "user",
-        content: JSON.stringify({ userMessage: message, results: lastToolResults }),
-      },
-    ],
-    maxTokens: 400,
-    temperature: 0.2,
-  }).catch(() => ({ text: "" }));
-
   return {
     handled: true,
-    answer: fallback.text || formatFallbackAnswer(lastToolResults, summaries),
+    answer: formatFallbackAnswer(lastToolResults, summaries),
     actions: collectedActions,
     summaries,
     source: source(),

@@ -1,4 +1,5 @@
-import { getTenantContext } from "@/lib/tenant";
+import { endedSessionResponse, getTenantContext } from "@/lib/tenant";
+import { resolveCachedSessionRole } from "@/lib/session-role";
 import { cookies } from "next/headers";
 import { buildSessionCookie, createSessionToken, getSessionFromRequest } from "@/lib/auth";
 import { isLogoutGuardCookieSet } from "@/lib/auth-logout-guard.js";
@@ -114,6 +115,18 @@ export async function GET(request) {
 
     const session = getTenantContext(request);
     const appSession = getSessionFromRequest(request);
+    let roleRecovered = false;
+
+    if (session?.authenticated && session.capabilities?.isWorker) {
+      const resolved = await resolveCachedSessionRole(appSession);
+      if (resolved.state === "ended") return endedSessionResponse();
+      if (resolved.role !== session.role) {
+        roleRecovered = true;
+        appSession.role = resolved.role;
+        session.role = resolved.role;
+        session.capabilities = getRoleCapabilities(resolved.role);
+      }
+    }
 
     if (!session?.authenticated) {
       if (isLogoutGuardCookieSet(request)) {
@@ -296,6 +309,7 @@ export async function GET(request) {
     };
 
     const sessionNeedsRefresh =
+      roleRecovered ||
       !appSession ||
       appSession?.hasBusinessAccess !== subscriptionAccess.hasBusinessAccess ||
       appSession?.isSubscribed !== effectiveIsSubscribed ||

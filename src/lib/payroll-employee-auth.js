@@ -1,10 +1,14 @@
 import "server-only";
 
+import { randomUUID } from "node:crypto";
+import { isAdminRole, isWorkerRole } from "@/lib/access-control";
 import { getProfileByUserId, upsertProfile } from "@/lib/profiles";
+import { getPayrollEmployeeById } from "@/lib/payroll-employee-resolve.js";
 import { generatePayrollWorkerPassword } from "@/lib/payroll-worker-password.js";
 import { PAYROLL_TABLES } from "@/lib/payroll-constants.js";
-import { findAuthUserByEmail } from "@/lib/supabase-auth";
+import { findAuthUserByEmail, normalizeAuthUser } from "@/lib/supabase-auth";
 import { supabaseAdmin } from "@/lib/supabase-admin";
+import { isAuthUserBanned } from "@/lib/worker-api-access";
 
 export { generatePayrollWorkerPassword } from "@/lib/payroll-worker-password.js";
 
@@ -46,6 +50,47 @@ async function assertUserNotLinkedToOtherEmployee({ tenantDbId, userId }) {
   }
 }
 
+function loginError(message, statusCode = 409) {
+  return Object.assign(new Error(message), { statusCode });
+}
+
+/**
+ * Only this company's own worker logins may be given a password or switched off here.
+ * Any sign of an owner or admin account is refused, including an owner whose profile
+ * was stored as "worker".
+ */
+function assertCompanyWorkerLogin({ user, profile, tenantDbId }) {
+  const company = String(tenantDbId || "").trim();
+  const login = normalizeAuthUser(user, profile);
+
+  if (login.tenantDbId && String(login.tenantDbId) !== company) {
+    throw loginError("This email is registered on another company account.");
+  }
+  if (
+    String(user.id) === company ||
+    isAdminRole(login.role) ||
+    isAdminRole(user.app_metadata?.role)
+  ) {
+    throw loginError(
+      "This email belongs to an admin or owner account and cannot be used for employee punch login.",
+    );
+  }
+  if (!login.tenantDbId || !isWorkerRole(login.role)) {
+    throw loginError("This email already has a FieldBase account that is not an employee login.");
+  }
+}
+
+/** A new session version ends every session opened with the old password. */
+function workerAppMetadata(user, tenantDbId) {
+  return {
+    ...(user?.app_metadata || {}),
+    tenant_id: String(tenantDbId),
+    tenant_db_id: String(tenantDbId),
+    role: "worker",
+    worker_session_version: randomUUID(),
+  };
+}
+
 /**
  * Create or refresh a worker auth account scoped to the company tenant.
  * Returns a one-time initial password for the owner to share with the employee.
@@ -77,19 +122,8 @@ export async function provisionPayrollWorkerAuth({
 
   if (existingUser?.id) {
     const profile = await getProfileByUserId(existingUser.id);
-    const profileTenant = String(profile?.tenantId || "").trim();
     const tenantDbIdStr = String(tenantDbId).trim();
-
-    if (profileTenant && profileTenant !== tenantDbIdStr) {
-      throw new Error("This email is registered on another company account.");
-    }
-
-    const role = String(profile?.role || existingUser.app_metadata?.role || "").toLowerCase();
-    if (role === "owner" || role === "admin" || role === "super_admin") {
-      throw new Error(
-        "This email belongs to an admin or owner account and cannot be used for employee punch login.",
-      );
-    }
+    assertCompanyWorkerLogin({ user: existingUser, profile, tenantDbId: tenantDbIdStr });
 
     await assertUserNotLinkedToOtherEmployee({
       tenantDbId: tenantDbIdStr,
@@ -101,12 +135,8 @@ export async function provisionPayrollWorkerAuth({
       {
         password: initialPassword,
         email_confirm: true,
-        app_metadata: {
-          ...(existingUser.app_metadata || {}),
-          tenant_id: tenantDbIdStr,
-          tenant_db_id: tenantDbIdStr,
-          role: "worker",
-        },
+        ban_duration: "none",
+        app_metadata: workerAppMetadata(existingUser, tenantDbIdStr),
         user_metadata: {
           ...(existingUser.user_metadata || {}),
           name: fullName,
@@ -196,12 +226,104 @@ export async function attachWorkerAuthToPayrollEmployee({
     .select("*")
     .single();
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    if (!workerAuth.linkedExistingAuth) await deletePayrollWorkerAuthUser(workerAuth.userId);
+    throw new Error(error.message);
+  }
 
   return {
     row: data,
     workerAuth,
   };
+}
+
+/**
+ * "Create login" and "New password" on the employees page.
+ * The password is returned once and is never stored or logged by FieldBase.
+ */
+export async function issuePayrollWorkerLogin({ tenantDbId, employeeId }) {
+  const employee = await getPayrollEmployeeById({ tenantDbId, employeeId });
+  if (!employee) throw loginError("Employee not found", 404);
+  if (String(employee.status || "").toLowerCase() !== "active") {
+    throw loginError("This employee is not active. Mark them active before giving them a login.");
+  }
+
+  let user = null;
+  if (employee.user_id) {
+    const { data, error } = await supabaseAdmin.auth.admin.getUserById(employee.user_id);
+    if (error && error.status !== 404) throw new Error(error.message);
+    user = data?.user || null;
+  }
+
+  if (!user) {
+    const { row, workerAuth } = await attachWorkerAuthToPayrollEmployee({
+      tenantDbId,
+      employeeId: employee.id,
+      email: employee.email,
+      firstName: employee.first_name,
+      lastName: employee.last_name,
+    });
+    return {
+      action: "created",
+      userId: workerAuth.userId,
+      email: String(row.email || "").trim().toLowerCase(),
+      initialPassword: workerAuth.initialPassword,
+    };
+  }
+
+  const profile = await getProfileByUserId(user.id);
+  assertCompanyWorkerLogin({ user, profile, tenantDbId });
+
+  const initialPassword = generatePayrollWorkerPassword();
+  const { error } = await supabaseAdmin.auth.admin.updateUserById(user.id, {
+    password: initialPassword,
+    ban_duration: "none",
+    app_metadata: workerAppMetadata(user, tenantDbId),
+  });
+  if (error) throw new Error(error.message);
+
+  return { action: "reset", userId: user.id, email: user.email, initialPassword };
+}
+
+/**
+ * Switches a worker login off when the employee is no longer active, and back on again.
+ * Owner and admin accounts linked to an employee record are left alone.
+ */
+export async function setPayrollWorkerLoginEnabled({ tenantDbId, userId, enabled }) {
+  const id = String(userId || "").trim();
+  if (!id) return { changed: false, reason: "no_login" };
+
+  const { data, error } = await supabaseAdmin.auth.admin.getUserById(id);
+  if (error && error.status !== 404) throw new Error(error.message);
+  const user = data?.user;
+  if (!user) return { changed: false, reason: "no_login" };
+  if (isAuthUserBanned(user) === !enabled) return { changed: false, reason: "already_set" };
+
+  try {
+    assertCompanyWorkerLogin({ user, profile: await getProfileByUserId(id), tenantDbId });
+  } catch (loginProblem) {
+    if (!loginProblem.statusCode) throw loginProblem;
+    return { changed: false, reason: "not_a_worker_login" };
+  }
+
+  if (!enabled) {
+    const { data: stillActive, error: activeError } = await supabaseAdmin
+      .from(PAYROLL_TABLES.EMPLOYEES)
+      .select("id")
+      .eq("tenant_id", tenantDbId)
+      .eq("user_id", id)
+      .eq("status", "active")
+      .limit(1);
+    if (activeError) throw new Error(activeError.message);
+    if (stillActive?.length) return { changed: false, reason: "still_active" };
+  }
+
+  const { error: updateError } = await supabaseAdmin.auth.admin.updateUserById(id, {
+    ban_duration: enabled ? "none" : "876000h",
+    ...(enabled ? {} : { app_metadata: workerAppMetadata(user, tenantDbId) }),
+  });
+  if (updateError) throw new Error(updateError.message);
+  return { changed: true };
 }
 
 export async function deletePayrollWorkerAuthUser(userId) {

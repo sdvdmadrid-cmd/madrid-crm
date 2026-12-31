@@ -218,6 +218,7 @@ const PUBLIC_FAST_PATH_PREFIXES = [
   "/quote/",
   "/estimate/",
   "/progress/",
+  "/pay/",
   "/legal",
   "/public/",
   "/api/site/",
@@ -854,8 +855,17 @@ export async function middleware(request) {
     }
   }
 
+  // Workers cannot subscribe, and a trial lives on the owner's login, not theirs.
+  // Their clock screen stays reachable; requireBusinessAccess exempts them the same way.
+  const isWorkerPortalPage =
+    sessionRole === "worker" && pathname.startsWith("/portal/");
+
   // ── Subscription / trial enforcement ──
-  if (sessionRole !== "super_admin" && !isSubscriptionBypassPathname(pathname)) {
+  if (
+    sessionRole !== "super_admin" &&
+    !isWorkerPortalPage &&
+    !isSubscriptionBypassPathname(pathname)
+  ) {
     const tenantDbId = String(session?.tenantDbId || session?.userId || "").trim();
     const revocationLookup = await fetchTenantAccessRevocationEdge(tenantDbId);
     const subscriptionLookup =

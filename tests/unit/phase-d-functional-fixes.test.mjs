@@ -134,11 +134,10 @@ describe("Phase D functional defect fixes", () => {
     assert.match(src, /linkQuery = linkQuery\.eq\("tenant_id", tenantDbId\)/);
   });
 
-  it("invoice send bounds Stripe checkout so email cannot hang", () => {
+  it("invoice send does not call Stripe, so the email cannot hang on it", () => {
     const src = read("src/app/api/invoices/[id]/send/route.js");
-    assert.match(src, /createCheckoutLinkWithTimeout/);
-    assert.match(src, /CHECKOUT_LINK_TIMEOUT_MS/);
-    assert.match(src, /Checkout link timed out/);
+    assert.match(src, /resolveInvoicePayLink/);
+    assert.doesNotMatch(src, /createStripeCheckoutSession|getStripeServerClient/);
   });
 
   it("email helper forces mock delivery under e2e bypass flags", () => {

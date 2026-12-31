@@ -100,6 +100,29 @@ export async function sendPayrollReminderEmail({
   });
 }
 
+/** One email per company, listing every newly found shift. */
+export async function sendShiftReviewEmail({ tenantId, to, shifts = [] }) {
+  const lines = shifts.map((shift) => `${shift.employeeName}: clocked in ${shift.clockedInAt}`);
+  const subject =
+    shifts.length === 1
+      ? `Clock-out time needed: ${shifts[0].employeeName}`
+      : `Clock-out time needed for ${shifts.length} shifts`;
+  const intro = "These shifts have no clock-out and are not paid until you set the time:";
+  return sendPayrollEmail({
+    tenantId,
+    to,
+    subject,
+    html: `
+    <p>${intro}</p>
+    <ul>${lines.map((line) => `<li>${escapeHtml(line)}</li>`).join("")}</ul>
+    <p><a href="${APP_BASE}/payroll/time">Set the clock-out time</a></p>
+  `,
+    text: `${intro}\n${lines.join("\n")}\n${APP_BASE}/payroll/time`,
+    eventType: "payroll_shift_review",
+    metadata: { shiftCount: shifts.length },
+  });
+}
+
 export async function sendPayrollApprovalEmail({
   tenantId,
   to,

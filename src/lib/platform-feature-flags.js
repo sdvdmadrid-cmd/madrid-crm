@@ -66,11 +66,6 @@ export const DEFAULT_PLATFORM_FEATURE_FLAGS = [
     description: "Enable Website Builder pages and APIs.",
   },
   {
-    key: "feature_cad_2d",
-    enabled: false,
-    description: "Enable CAD 2D drawing pages and APIs.",
-  },
-  {
     key: "feature_estimate_builder",
     enabled: true,
     description: "Enable Estimate Builder pages and APIs.",

@@ -6,7 +6,7 @@
 import { bearingDeg, parseOverpassBuildings } from "./cad-footprint.js";
 import { googleServerKey } from "./cad-satellite.js";
 
-const UA = "FieldBaseCAD/1.0 (outdoor design studio; contact: support@fieldbase.app)";
+const UA = "FieldBase/1.0 (site photo helpers; contact: support@fieldbase.app)";
 
 export const OVERPASS_ENDPOINTS = [
   process.env.CAD_OVERPASS_URL || "",

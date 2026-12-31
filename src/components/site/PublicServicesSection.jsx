@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { filterHomeownerFacingServices } from "@/lib/website-lead-form";
+import { getPublicSiteCopy, resolvePublicSiteLocale } from "@/lib/public-site-copy";
 
 const SERVICE_VISUALS = [
   { match: /lawn|mow|turf|aeration|overseed/i, emoji: "🌿", accent: "#15803d" },
@@ -70,27 +71,30 @@ export default function PublicServicesSection({
   services = [],
   themeColor = "#15803d",
   quoteHref = "#request-service",
-  title = "Our Services",
-  subtitle = "Professional outdoor services tailored to your property.",
-  quoteLabel = "Free Estimate",
+  title,
+  subtitle,
+  quoteLabel,
   galleryPhotos = [],
   editable = false,
   onServiceChange,
   renderTitle,
   renderDescription,
+  locale = "en",
 }) {
+  const copy = getPublicSiteCopy(resolvePublicSiteLocale(locale));
   const displayServices = filterHomeownerFacingServices(services).slice(0, 12);
+  const heading = title || copy.services.title;
+  const lead = subtitle || copy.services.subtitle;
+  const cta = quoteLabel || copy.services.getQuote;
 
   return (
     <section className="ps-services-section ps-reveal" id="services">
       <div className="ps-services-inner">
-        <p className="ps-services-eyebrow">What we do</p>
-        <h2 className="ps-services-title">{title}</h2>
-        <p className="ps-services-sub">{subtitle}</p>
+        <p className="ps-services-eyebrow">{copy.services.eyebrow}</p>
+        <h2 className="ps-services-title">{heading}</h2>
+        <p className="ps-services-sub">{lead}</p>
         {displayServices.length === 0 ? (
-          <p className="ps-services-empty">
-            Service details are being updated. Call or request a quote to discuss your project.
-          </p>
+          <p className="ps-services-empty">{copy.services.empty}</p>
         ) : (
           <div className="ps-services-grid">
             {displayServices.map((service, index) => {
@@ -106,7 +110,7 @@ export default function PublicServicesSection({
                 >
                   <ServiceCardMedia photoSrc={photoSrc} visual={visual} name={service.name} />
                   <div className="ps-service-card-body">
-                    <span className="ps-service-estimate-badge">Free Estimate</span>
+                    <span className="ps-service-estimate-badge">{copy.services.freeEstimate}</span>
                     <h3 className="ps-service-name">
                       {editable && renderTitle ? (
                         renderTitle(service, index)
@@ -124,7 +128,7 @@ export default function PublicServicesSection({
                       </p>
                     ) : null}
                     <a href={quoteHref} className="ps-service-cta">
-                      {quoteLabel}
+                      {cta}
                     </a>
                   </div>
                 </article>

@@ -57,6 +57,11 @@ import {
   readWebsiteDraftSnapshot,
   readWebsiteLiveSnapshot,
 } from "@/lib/website-draft-snapshot";
+import {
+  emptySocialLinks,
+  normalizePublicHttpUrl,
+  normalizeSocialLinks,
+} from "@/lib/public-social-links";
 
 const WEBSITE_TABLE = "contractor_websites";
 
@@ -125,24 +130,11 @@ function serializeWebsiteRow(row, profile, request, options = {}) {
   const industryProfile = getIndustryProfile(profile.businessType || "");
   const defaults = buildDefaultWebsiteContent(profile, siteMetaRow);
   const meta = readSiteMeta(row, pack);
-  const socialLinks =
+  const socialLinks = normalizeSocialLinks(
     row?.site_meta?.socialLinks && typeof row.site_meta.socialLinks === "object"
-      ? {
-          facebook: String(row.site_meta.socialLinks.facebook || "").slice(0, 500),
-          instagram: String(row.site_meta.socialLinks.instagram || "").slice(0, 500),
-          yelp: String(row.site_meta.socialLinks.yelp || "").slice(0, 500),
-          tiktok: String(row.site_meta.socialLinks.tiktok || "").slice(0, 500),
-          linkedin: String(row.site_meta.socialLinks.linkedin || "").slice(0, 500),
-          google: String(row.site_meta.socialLinks.google || "").slice(0, 500),
-        }
-      : {
-          facebook: "",
-          instagram: "",
-          yelp: "",
-          tiktok: "",
-          linkedin: "",
-          google: "",
-        };
+      ? row.site_meta.socialLinks
+      : emptySocialLinks(),
+  );
   const normalizedCtaText = normalizeWebsiteCta(row.cta_text, defaults.ctaText);
   const effectiveServices =
     Array.isArray(row.services) && row.services.length > 0
@@ -516,18 +508,23 @@ export async function POST(request) {
   }
   if (body.socialLinks && typeof body.socialLinks === "object") {
     const social = body.socialLinks;
-    const pickUrl = (v) => {
-      const s = String(v || "").trim();
-      return s.startsWith("http") ? s.slice(0, 500) : "";
-    };
-    nextMeta.socialLinks = {
-      facebook: pickUrl(social.facebook),
-      instagram: pickUrl(social.instagram),
-      yelp: pickUrl(social.yelp),
-      tiktok: pickUrl(social.tiktok),
-      linkedin: pickUrl(social.linkedin),
-      google: pickUrl(social.google),
-    };
+    const nextLinks = emptySocialLinks();
+    for (const key of Object.keys(nextLinks)) {
+      const raw = String(social[key] || "").trim();
+      if (!raw) {
+        nextLinks[key] = "";
+        continue;
+      }
+      const normalized = normalizePublicHttpUrl(raw);
+      if (!normalized) {
+        return Response.json(
+          { success: false, error: `Enter a valid ${key} URL, or leave it blank.` },
+          { status: 400 },
+        );
+      }
+      nextLinks[key] = normalized;
+    }
+    nextMeta.socialLinks = nextLinks;
     metaChanged = true;
   }
   if (body.siteMeta && typeof body.siteMeta === "object") {
@@ -651,6 +648,29 @@ export async function POST(request) {
     return Response.json({ success: false, error: "Unable to save website" }, { status: 500 });
   }
 
+  // Social URLs are operational links, like reputation settings. Publish them
+  // onto the live public site immediately so icons work without waiting on a
+  // full content publish.
+  let socialLinksWentLive = false;
+  if (body.socialLinks && typeof body.socialLinks === "object" && data?.id) {
+    const liveMeta =
+      data.site_meta && typeof data.site_meta === "object" ? { ...data.site_meta } : {};
+    liveMeta.socialLinks = nextMeta.socialLinks;
+    const { data: liveSocialRow, error: liveSocialError } = await supabaseAdmin
+      .from(WEBSITE_TABLE)
+      .update({
+        site_meta: liveMeta,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", data.id)
+      .select("*")
+      .single();
+    if (!liveSocialError && liveSocialRow) {
+      data = liveSocialRow;
+      socialLinksWentLive = true;
+    }
+  }
+
   const publishedSlug = data.slug || row.slug;
   const previousSlug = row.slug;
   // Public revalidation is only meaningful when the live snapshot
@@ -658,6 +678,7 @@ export async function POST(request) {
   const liveChanged =
     livePatch.slug ||
     livePatch.published !== undefined ||
+    socialLinksWentLive ||
     dbPatch.headline !== undefined; // legacy fallback path
   if (liveChanged && publishedSlug) {
     revalidatePublicWebsitePaths(publishedSlug, revalidatePath, revalidateTag);

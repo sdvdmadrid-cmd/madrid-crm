@@ -13,9 +13,9 @@ import {
   QUOTE_LOOKUP_LIMIT,
   normalizeBaseNumber,
   pickMaxQuoteSequence,
-  toCents,
 } from "@/lib/quote-numbering";
 import { fetchInvoicePartyDbFields } from "@/lib/invoice-party";
+import { storedInvoiceCentsFromEstimate } from "@/lib/invoice-tax";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 
 const QUOTES_TABLE = "quotes";
@@ -160,8 +160,9 @@ async function ensureInvoiceForApprovedEstimate({ estimate, quote, nowIso }) {
 
   const parsed = parseEstimateNotes(estimate.notes);
   const lineItems = Array.isArray(estimate.items) ? estimate.items : [];
-  const invoiceAmount = Math.round(toNumber(estimate.total) * 100) / 100;
-  const invoiceAmountCents = toCents(invoiceAmount);
+  const storedMoney = storedInvoiceCentsFromEstimate(estimate);
+  const invoiceAmount = storedMoney.amount;
+  const invoiceAmountCents = storedMoney.totalCents;
 
   const invoiceNumber =
     normalizeBaseNumber(
@@ -197,8 +198,8 @@ async function ensureInvoiceForApprovedEstimate({ estimate, quote, nowIso }) {
     amount: invoiceAmount,
     due_date: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
     items: lineItems,
-    subtotal_cents: invoiceAmountCents,
-    tax_cents: toCents(Math.max(0, toNumber(estimate.tax))),
+    subtotal_cents: storedMoney.subtotalCents,
+    tax_cents: storedMoney.taxCents,
     total_cents: invoiceAmountCents,
     notes: appendDisclaimer(scopeBase),
     preferred_payment_method: "bank_transfer",
@@ -245,11 +246,6 @@ async function ensureInvoiceForApprovedEstimate({ estimate, quote, nowIso }) {
   if (lastError) {
     throw new Error(lastError.message);
   }
-}
-
-function toNumber(value, fallback = 0) {
-  const n = Number(value);
-  return Number.isFinite(n) ? n : fallback;
 }
 
 async function nextInvoiceNumberForTenant(tenantId) {

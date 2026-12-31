@@ -1,4 +1,5 @@
 import "server-only";
+import { computeCardFeeBreakdown } from "@/lib/platform-fee";
 import { getStripeServerClient } from "@/lib/stripe-payments";
 import {
   CONNECT_ERROR_CODE,
@@ -36,19 +37,12 @@ export function isStripeConnectPlatformNotEnabledError(error) {
   );
 }
 
-/** Application fee in cents (destination charge). Default 0.75% + optional fixed. */
+/**
+ * Application fee in cents for a destination charge: estimated Stripe processing
+ * cost plus the FieldBase margin. See platform-fee.js for the settings.
+ */
 export function computePlatformFeeCents(amountCents) {
-  const total = Math.max(0, Math.round(Number(amountCents) || 0));
-  if (total <= 0) return 0;
-
-  const bps = Math.max(0, Number(process.env.FIELDBASE_PLATFORM_FEE_BPS || 75));
-  const fixed = Math.max(
-    0,
-    Number(process.env.FIELDBASE_PLATFORM_FEE_FIXED_CENTS || 0),
-  );
-  const fromPercent = Math.round((total * bps) / 10000);
-  const fee = fromPercent + fixed;
-  return Math.min(Math.max(0, fee), Math.max(0, total - 1));
+  return computeCardFeeBreakdown(amountCents).feeCents;
 }
 
 export async function getConnectStatusForTenant(tenantId) {

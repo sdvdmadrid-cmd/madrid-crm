@@ -53,6 +53,6 @@ export async function POST(request, { params }) {
     });
   } catch (error) {
     console.error("[api/payroll/runs/:id/calculate][POST]", error);
-    return Response.json({ success: false, error: error.message }, 500);
+    return Response.json({ success: false, error: error.message }, { status: 500 });
   }
 }

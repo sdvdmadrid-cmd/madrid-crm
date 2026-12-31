@@ -167,6 +167,24 @@ test("serializeEstimateBase tolerates a row with no notes blob", () => {
   assert.deepEqual(payload.services, []);
 });
 
+test("serializeEstimateBase keeps stored contractor line items", () => {
+  const payload = serializeEstimateBase(
+    rowFixture({
+      items: [
+        { id: "mat", name: "Material", qty: 1, unitPrice: 100, price: 100 },
+      ],
+      subtotal: 132.16,
+      tax: 0,
+      total: 132.16,
+    }),
+  );
+  assert.equal(payload.services.length, 1);
+  assert.equal(payload.services[0].unitPrice, 100);
+  assert.equal(payload.services[0].price, 100);
+  assert.equal(payload.subtotal, 132.16);
+  assert.equal(payload.total, 132.16);
+});
+
 test("serializeEstimateBase tolerates an undefined / null row", () => {
   // Some PDF routes pass `data` directly without an existence check;
   // the helper should not throw on a falsy input.

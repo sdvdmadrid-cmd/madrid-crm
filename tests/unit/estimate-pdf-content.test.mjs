@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  customerFacingEstimateNotes,
   deriveServiceTitleFromScope,
   displayServiceLineName,
+  lineItemShortDescription,
   parseScopeOfWorkBlocks,
   buildPaymentSchedule,
   estimateServiceLineAmounts,
@@ -42,6 +44,34 @@ describe("estimate-pdf-content", () => {
     const amounts = estimateServiceLineAmounts({ qty: 3, unitPrice: 40 });
     assert.equal(amounts.unit, 40);
     assert.equal(amounts.lineTotal, 120);
+  });
+
+  it("strips a repeated Scope of work label from customer notes", () => {
+    const cleaned = customerFacingEstimateNotes(
+      "Roof replacement for Preview Customer.\n\nScope of work:\nRoofing ~27.6 squares.",
+    );
+    assert.equal(
+      cleaned,
+      "Roof replacement for Preview Customer.\nRoofing ~27.6 squares.",
+    );
+    assert.equal(/scope of work:/i.test(cleaned), false);
+  });
+
+  it("shows a short line description when it differs from the item name", () => {
+    assert.equal(
+      lineItemShortDescription({
+        name: "Architectural shingles",
+        description: "27.6 squares",
+      }),
+      "27.6 squares",
+    );
+    assert.equal(
+      lineItemShortDescription({
+        description: "Architectural shingles",
+        details: "Tear-off and install",
+      }),
+      "Tear-off and install",
+    );
   });
 
   it("builds payment schedule from total", () => {

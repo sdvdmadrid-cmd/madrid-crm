@@ -5,10 +5,13 @@ import {
   normalizeReviewPlatform,
   serializeReview,
 } from "@/lib/reputation-store";
+import { normalizePublicHttpUrl } from "@/lib/public-social-links";
+import { revalidateTenantPublicWebsite } from "@/lib/revalidate-tenant-website";
 
 /**
- * Import reviews from pasted text or structured JSON (private dashboard only).
- * URL sync fetches metadata when possible; full OAuth sync is future work.
+ * Import reviews from pasted text or structured JSON.
+ * Manual / pasted reviews can be published on the public website when
+ * the company leaves Show on website enabled. Live Google/Yelp sync is separate.
  */
 export async function POST(request) {
   const auth = await requirePrivateTenantApi(request, { write: true });
@@ -16,13 +19,24 @@ export async function POST(request) {
 
   try {
     const body = await request.json();
-    const sourceUrl = String(body.sourceUrl || "").trim().slice(0, 500);
-    const platform =
-      normalizeReviewPlatform(body.platform) !== "other"
-        ? normalizeReviewPlatform(body.platform)
-        : detectPlatformFromUrl(sourceUrl);
+    const rawSourceUrl = String(body.sourceUrl || "").trim();
+    const sourceUrl = rawSourceUrl ? normalizePublicHttpUrl(rawSourceUrl) : "";
+    if (rawSourceUrl && !sourceUrl) {
+      return privateJson(
+        { success: false, error: "Enter a valid review or profile URL" },
+        { status: 400 },
+      );
+    }
 
-    const items = Array.isArray(body.reviews) ? body.reviews : [];
+    const requestedPlatform = normalizeReviewPlatform(body.platform);
+    const platform =
+      requestedPlatform !== "other" && requestedPlatform !== "manual"
+        ? requestedPlatform
+        : detectPlatformFromUrl(sourceUrl) !== "other"
+          ? detectPlatformFromUrl(sourceUrl)
+          : requestedPlatform;
+
+    const items = Array.isArray(body.reviews) ? [...body.reviews] : [];
     if (!items.length && body.reviewText) {
       items.push({
         authorName: body.authorName,
@@ -41,11 +55,14 @@ export async function POST(request) {
       );
     }
 
+    const showOnWebsite = body.showOnWebsite !== false;
     const now = new Date().toISOString();
     const rows = items
       .map((item) => ({
         tenant_id: auth.ctx.tenantDbId,
-        platform,
+        platform: platform === "twitter" || platform === "youtube" || platform === "linkedin"
+          ? "other"
+          : platform,
         source_url: sourceUrl,
         author_name: String(item.authorName || "Customer").trim().slice(0, 120) || "Customer",
         rating:
@@ -58,7 +75,7 @@ export async function POST(request) {
         verified: false,
         pinned: false,
         hidden: false,
-        show_on_website: false,
+        show_on_website: showOnWebsite,
         metadata: {
           importedAt: now,
           importMode: body.mode || "paste",
@@ -79,6 +96,12 @@ export async function POST(request) {
       .select("*");
 
     if (error) throw error;
+
+    try {
+      await revalidateTenantPublicWebsite(auth.ctx.tenantDbId);
+    } catch (revalidateError) {
+      console.warn("[api/reputation/import] revalidate", revalidateError?.message || revalidateError);
+    }
 
     return privateJson({
       success: true,

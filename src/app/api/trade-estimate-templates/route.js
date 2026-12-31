@@ -6,6 +6,7 @@ import {
   listTradeEstimateTemplates,
 } from "@/lib/trade-estimate-templates-core.js";
 import { getCompanyProfileByTenant } from "@/lib/company-profile-store.js";
+import { resolveTradeProfessionKey } from "@/lib/trade-profession.js";
 import {
   canRead,
   canWrite,
@@ -30,8 +31,10 @@ export async function GET(request) {
       success: true,
       data: {
         templates: listTradeEstimateTemplates(),
-        tradeProfession:
-          prefs.tradeProfession || profile?.businessType || "",
+        tradeProfession: (() => {
+          const raw = prefs.tradeProfession || profile?.businessType || "";
+          return raw ? resolveTradeProfessionKey(raw) : "";
+        })(),
         starterEstimateId: prefs.tradeStarterEstimateId || null,
       },
     });

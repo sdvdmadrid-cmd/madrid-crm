@@ -23,8 +23,17 @@ import {
   getCachedPublicReviewsBySlug,
   getCachedPublicWebsiteBySlug,
 } from "@/lib/public-website-cache";
-import { fillPublicSiteTemplate, getPublicSiteCopy, resolvePublicSiteLocale } from "@/lib/public-site-copy";
-import { alignPublicWebsiteSurfaceCopy } from "@/lib/public-site-locale-align";
+import {
+  fillPublicSiteTemplate,
+  getPublicSiteCopy,
+  localizePublicIndustryLabel,
+  resolvePublicSiteLocale,
+} from "@/lib/public-site-copy";
+import {
+  alignPublicGalleryCaption,
+  alignPublicWebsiteServices,
+  alignPublicWebsiteSurfaceCopy,
+} from "@/lib/public-site-locale-align";
 import {
   getWebsiteBuilderPack,
   resolveWebsiteIndustryKey,
@@ -149,6 +158,10 @@ export default async function PublicContractorSitePage({ params }) {
     data.companyProfile?.resolvedLogoUrl ||
     resolveCompanyLogoUrl(data.companyProfile);
   const industryProfile = getIndustryProfile(data.companyProfile?.businessType || "");
+  const industryLabel = localizePublicIndustryLabel(
+    data.industryLabel || industryProfile.label,
+    locale,
+  );
   const industryPack = getWebsiteBuilderPack(
     resolveWebsiteIndustryKey(data.companyProfile?.businessType),
   );
@@ -162,7 +175,7 @@ export default async function PublicContractorSitePage({ params }) {
   });
   const headline = alignedCopy.headline || "";
   const subheadline = alignedCopy.subheadline || "";
-  const aboutText = data.aboutText || "";
+  const aboutText = alignedCopy.aboutText || "";
   const ctaText = normalizePublicCta(alignedCopy.ctaText, copy.hero.requestEstimate);
   const requestServiceOptions = resolveWebsiteRequestServices({
     services: data.services,
@@ -183,11 +196,20 @@ export default async function PublicContractorSitePage({ params }) {
   if (!services.length && data.industryKey === "landscaping_hardscaping") {
     services = LANDSCAPING_DEFAULT_SERVICES.map((s) => ({ ...s }));
   }
-  const galleryPhotos = Array.isArray(data.galleryPhotos) ? data.galleryPhotos : [];
-  const heroDisplayPhotos =
+  const galleryPhotos = (Array.isArray(data.galleryPhotos) ? data.galleryPhotos : []).map(
+    (photo) => ({
+      ...photo,
+      alt: alignPublicGalleryCaption(photo?.alt, locale, industryProfile.label),
+    }),
+  );
+  const heroDisplayPhotos = (
     Array.isArray(data.heroPhotos) && data.heroPhotos.length > 0
       ? data.heroPhotos
-      : galleryPhotos.slice(0, 4);
+      : galleryPhotos.slice(0, 4)
+  ).map((photo) => ({
+    ...photo,
+    alt: alignPublicGalleryCaption(photo?.alt, locale, industryProfile.label),
+  }));
   const heroBackdrop = resolveHeroBackdropMode(
     { heroBackdrop: data.heroBackdrop },
     heroDisplayPhotos,
@@ -201,11 +223,15 @@ export default async function PublicContractorSitePage({ params }) {
     trustBadges.length > 0
       ? trustBadges.slice(0, 4).map((badge) => ({
           number: typeof badge === "object" ? badge.label || badge.number : badge,
-          label: data.industryLabel || industryProfile.label,
+          label: industryLabel,
         }))
       : getContractorStats(copy);
 
-  const displayServices = services;
+  const displayServices = alignPublicWebsiteServices(services, {
+    locale,
+    industryKey,
+    companyProfile: data.companyProfile,
+  });
 
   return (
     <PublicSiteLeadExperience
@@ -343,6 +369,8 @@ export default async function PublicContractorSitePage({ params }) {
           themeColor={theme}
           requestHref={quoteFormHref}
           locale={locale}
+          socialLinks={data.socialLinks || {}}
+          googleReviewsUrl={data.companyProfile?.googleReviewsUrl || ""}
         />
 
         {/* ── Hero ── */}
@@ -352,10 +380,10 @@ export default async function PublicContractorSitePage({ params }) {
           <div className="s-hero-inner">
             <div className="s-hero-left">
               <div className="s-hero-badge">
-                ⭐ {industryProfile.label} · {copy.hero.licensedInsured}
+                ⭐ {industryLabel} · {copy.hero.licensedInsured}
               </div>
-              <h1>{headline || `Professional ${industryProfile.label}`}</h1>
-              <p className="s-hero-sub">{subheadline || `Quality ${industryProfile.label.toLowerCase()} services you can count on. Licensed, insured, and trusted by local homeowners and businesses.`}</p>
+              <h1>{headline || `${copy.hero.licensedInsured} ${industryLabel}`}</h1>
+              <p className="s-hero-sub">{subheadline || copy.about.fallback}</p>
               <p className="s-hero-pill">🎉 {copy.hero.freeEstimates}</p>
               <div className="s-hero-btns">
                 <a href={quoteFormHref} className="s-btn-primary">
@@ -396,14 +424,14 @@ export default async function PublicContractorSitePage({ params }) {
                     {String(photo.src || "").trim() ? (
                       <img
                         src={photo.src}
-                        alt={photo.alt || `${industryProfile.label} photo ${i + 1}`}
+                        alt={alignPublicGalleryCaption(photo.alt, locale, industryProfile.label) || `${industryLabel} ${i + 1}`}
                         loading={i === 0 ? "eager" : "lazy"}
                         decoding="async"
                         fetchPriority={i === 0 ? "high" : "low"}
                         style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }}
                       />
                     ) : null}
-                    <div className="s-hero-photo-caption">{photo.alt || industryProfile.label}</div>
+                    <div className="s-hero-photo-caption">{alignPublicGalleryCaption(photo.alt, locale, industryProfile.label) || industryLabel}</div>
                   </div>
                 ))}
               </div>
@@ -432,14 +460,15 @@ export default async function PublicContractorSitePage({ params }) {
           title={copy.services.title}
           subtitle={
             data.industryKey === "landscaping_hardscaping"
-              ? "From weekly lawn care to custom patios, retaining walls, and drainage — every project starts with a free on-site estimate."
+              ? copy.services.landscapingSubtitle
               : copy.services.subtitle
           }
           quoteLabel={
             data.industryKey === "landscaping_hardscaping"
-              ? "Request Quote"
+              ? copy.services.requestQuote
               : copy.services.getQuote
           }
+          locale={locale}
           galleryPhotos={galleryPhotos}
         />
 
@@ -491,6 +520,8 @@ export default async function PublicContractorSitePage({ params }) {
         <PremiumGallery
           photos={galleryPhotos}
           portfolio={data.portfolio}
+          locale={locale}
+          industryLabel={industryProfile.label}
           title={copy.gallery.title}
           subtitle={fillPublicSiteTemplate(copy.gallery.subtitle, {
             company: companyName || (locale === "es" ? "nuestro equipo" : "our team"),
@@ -506,9 +537,9 @@ export default async function PublicContractorSitePage({ params }) {
           <PublicReviewsSection
             reviews={publicReviews}
             stats={reviewStats}
-            title="Customer reviews"
+            title={copy.reviews.title}
             subtitle={fillPublicSiteTemplate(copy.gallery.subtitle, {
-              company: companyName || "our team",
+              company: companyName || (locale === "es" ? "nuestro equipo" : "our team"),
             })}
           />
         ) : null}
@@ -517,14 +548,17 @@ export default async function PublicContractorSitePage({ params }) {
           <PublicReviewsCta
             googleUrl={data.socialLinks?.google || data.companyProfile?.googleReviewsUrl}
             yelpUrl={data.socialLinks?.yelp}
-            title={locale === "es" ? "Reseñas verificadas" : "Verified reviews"}
-            subtitle={
-              locale === "es"
-                ? "Lee opiniones reales en Google y Yelp."
-                : "Read real customer reviews on Google and Yelp."
-            }
+            title={copy.reviews.title}
+            subtitle={copy.reviews.readMore}
           />
-        ) : null}
+        ) : (
+          <PublicReviewsCta
+            googleUrl={data.socialLinks?.google || data.companyProfile?.googleReviewsUrl}
+            yelpUrl={data.socialLinks?.yelp}
+            title={copy.reviews.more}
+            subtitle={copy.reviews.openOriginal}
+          />
+        )}
 
         <WaveDivider fromColor="#eff6ff" toColor="#1e293b" />
 
@@ -561,7 +595,7 @@ export default async function PublicContractorSitePage({ params }) {
               )}
               <div className="s-contact-chip">
                 <span>🏷️</span>
-                <span>{industryProfile.label}</span>
+                <span>{industryLabel}</span>
               </div>
               <div className="s-contact-chip">
                 <span>📝</span>

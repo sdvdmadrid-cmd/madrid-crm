@@ -9,7 +9,7 @@ import {
   computeEstimateFinancials,
   getUsStateLabel,
 } from "@/lib/estimate-pricing";
-import { useStoredUiLanguage } from "@/lib/ui-language";
+import { resolvePublicSiteLocale } from "@/lib/public-site-copy";
 
 // ── i18n ──────────────────────────────────────────────────────────────────────
 const UI_I18N = {
@@ -359,12 +359,14 @@ function blurReset(e) {
 export default function QuoteClientPage() {
   const params = useParams();
   const token = String(params?.token || "");
-  const [uiLanguage] = useStoredUiLanguage();
-  const t = UI_I18N[uiLanguage] || UI_I18N.en;
+  const [payload, setPayload] = useState(null);
+  const documentLocale = resolvePublicSiteLocale(
+    payload?.companyProfile?.documentLanguage,
+  );
+  const t = UI_I18N[documentLocale] || UI_I18N.en;
 
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
-  const [payload, setPayload] = useState(null);
 
   const [activePanel, setActivePanel] = useState(null); // null | "approve" | "changes"
   const [submitting, setSubmitting] = useState(false);

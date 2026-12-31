@@ -2,6 +2,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { getPublicSiteCopy } from "@/lib/public-site-copy";
 import { PUBLIC_SITE_NAV_LINKS, parseInPageHash } from "@/lib/public-site-navigation";
+import PublicSocialIcons from "@/components/site/PublicSocialIcons";
 
 export default function PublicSiteNav({
   slug,
@@ -12,6 +13,8 @@ export default function PublicSiteNav({
   themeColor = "#1d4ed8",
   requestHref,
   locale = "en",
+  socialLinks = {},
+  googleReviewsUrl = "",
 }) {
   const copy = getPublicSiteCopy(locale);
   const navCopy = copy.nav;
@@ -56,6 +59,11 @@ export default function PublicSiteNav({
       </div>
 
       <div className="s-nav-actions">
+        <PublicSocialIcons
+          socialLinks={socialLinks}
+          googleReviewsUrl={googleReviewsUrl}
+          variant="nav"
+        />
         {phone ? (
           <a href={`tel:${phone.replace(/\s/g, "")}`} className="s-nav-phone">
             {phone}

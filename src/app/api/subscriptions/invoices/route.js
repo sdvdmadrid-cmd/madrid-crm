@@ -2,6 +2,7 @@ import "server-only";
 
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import {
+  canRead,
   forbiddenResponse,
   getAuthenticatedTenantContext,
   unauthenticatedResponse,
@@ -20,6 +21,7 @@ export async function GET(request) {
     if (!context.authenticated) {
       return unauthenticatedResponse();
     }
+    if (!canRead(context.role)) return forbiddenResponse();
 
     const invoices = await getSubscriptionInvoices(context.tenantDbId, 24);
 

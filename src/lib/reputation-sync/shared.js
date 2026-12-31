@@ -1,4 +1,4 @@
-/** Reviews eligible for the public website must come from a platform API sync. */
+/** True when a review was pulled from a live Google or Yelp API sync. */
 export function isApiSyncedReview(row) {
   const meta = row?.metadata || {};
   return meta.syncSource === "api" && row?.verified === true;

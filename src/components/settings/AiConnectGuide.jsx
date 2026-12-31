@@ -1,6 +1,8 @@
 "use client";
 
+import { useTranslation } from "react-i18next";
 import styles from "@/app/connect-ai/connect-ai.module.css";
+import "@/i18n";
 
 const OPENAI_KEYS_URL = "https://platform.openai.com/api-keys";
 
@@ -17,14 +19,13 @@ export default function AiConnectGuide({
   baseUrl = "",
   onBaseUrlChange,
 }) {
+  const { t } = useTranslation();
   const hasCode = Boolean(codeFromQr && codeFromQr.length >= 6);
 
   return (
     <>
       <p className={styles.lead}>
-        {hasCode
-          ? "Ya casi: en 2 pasos activas tu IA en FieldBase (asistente, estimados y web sin topes de la plataforma). Pagas OpenAI en tu cuenta — nosotros solo conectamos."
-          : "Escanea el QR desde FieldBase (Ajustes → Conecta tu IA) o pide el enlace a quien administra la cuenta."}
+        {hasCode ? t("connectAi.leadWithCode") : t("connectAi.leadNoCode")}
       </p>
 
       {!hasCode ? (

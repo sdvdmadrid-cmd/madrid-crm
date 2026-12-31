@@ -23,24 +23,23 @@ describe("payroll geofence", () => {
   it("accepts punch inside configured geofence", () => {
     const gps = { lat: 41.8785, lng: -87.6295, accuracy: 12 };
     const result = evaluatePunchGeofence(SITE, gps);
-    assert.equal(result.allowed, true);
     assert.equal(result.status, GEOFENCE_STATUS.OK);
+    assert.equal(result.warning, null);
     assert.ok(result.distanceMeters < 200);
   });
 
-  it("rejects punch outside geofence with clear error", () => {
+  it("warns about a punch outside the work area and never decides to reject it", () => {
     const gps = { lat: 42.36, lng: -71.06, accuracy: 20 };
     const result = evaluatePunchGeofence(SITE, gps);
-    assert.equal(result.allowed, false);
     assert.equal(result.status, GEOFENCE_STATUS.OUTSIDE);
-    assert.match(result.error, /outside the work area/i);
+    assert.match(result.warning, /outside the work area/i);
+    assert.equal("allowed" in result, false);
   });
 
   it("allows punch without GPS and surfaces warning", () => {
     const result = evaluatePunchGeofence(SITE, null);
-    assert.equal(result.allowed, true);
     assert.equal(result.status, GEOFENCE_STATUS.MISSING_GPS);
-    assert.match(result.warning, /without GPS/i);
+    assert.match(result.warning, /no location/i);
   });
 
   it("parses per-business workGeofence from payroll settings metadata", () => {
@@ -82,6 +81,6 @@ describe("payroll geofence", () => {
     const gps = normalizePunchGps(body.metadata);
     assert.ok(gps);
     const evalResult = evaluatePunchGeofence(SITE, gps);
-    assert.equal(evalResult.allowed, true);
+    assert.equal(evalResult.status, GEOFENCE_STATUS.OK);
   });
 });

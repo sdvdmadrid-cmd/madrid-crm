@@ -32,6 +32,8 @@ import {
   InlineEditable,
   PreviewSection,
 } from "./WebsiteBuilderInlineEditable";
+import { getPublicSiteCopy, resolvePublicSiteLocale } from "@/lib/public-site-copy";
+import { alignPublicGalleryCaption } from "@/lib/public-site-locale-align";
 
 const SECTION_REGEN_MAP = {
   hero: "hero",
@@ -80,14 +82,14 @@ export default function WebsiteBuilderPreview({
   onGenerateHeroSlot,
   generatingSlotId = "",
   portfolio = null,
-  reviewsEmptyTitle = "No reviews published yet.",
-  reviewsEmptyBody = "Connect Google, Facebook, or another review source to show verified customer testimonials on your live site.",
-  previewCtaHeading = "Ready for your free quote?",
-  previewCtaSub = "Customers fill out a short job request — service, details, and contact info.",
-  previewRequestEyebrow = "Job request form · Live on your public site",
-  previewRequestTitle = "Request a quote",
-  previewRequestSub = "This is what homeowners use to describe their project and contact you.",
-  previewFormPlaceholder = "Save your website once to activate the quote form for customers.",
+  reviewsEmptyTitle,
+  reviewsEmptyBody,
+  previewCtaHeading,
+  previewCtaSub,
+  previewRequestEyebrow,
+  previewRequestTitle,
+  previewRequestSub,
+  previewFormPlaceholder,
   visualTheme = "slate-pro",
   heroBackdrop = "solid-black",
 }) {
@@ -120,22 +122,39 @@ export default function WebsiteBuilderPreview({
   );
 
   const heroSlots = Array.isArray(form.heroPhotos) ? form.heroPhotos : [];
-  const heroWithSrc = heroSlots.filter((p) => p?.src);
+  const siteLocale = resolvePublicSiteLocale(locale);
   const galleryPhotos = useMemo(() => {
-    if (editable) {
-      return normalizeGalleryPhotos(form.galleryPhotos);
-    }
-    return resolvePublicGalleryPhotos(form.galleryPhotos, portfolio);
-  }, [form.galleryPhotos, portfolio, editable]);
+    const source = editable
+      ? normalizeGalleryPhotos(form.galleryPhotos)
+      : resolvePublicGalleryPhotos(form.galleryPhotos, portfolio);
+    return source.map((photo) => ({
+      ...photo,
+      alt: alignPublicGalleryCaption(photo?.alt, siteLocale, industryLabel),
+    }));
+  }, [form.galleryPhotos, portfolio, editable, siteLocale, industryLabel]);
+  const localizedHeroSlots = heroSlots.map((photo) => ({
+    ...photo,
+    alt: alignPublicGalleryCaption(photo?.alt, siteLocale, industryLabel),
+  }));
+  const localizedHeroWithSrc = localizedHeroSlots.filter((p) => p?.src);
   const heroPhotos =
-    heroWithSrc.length > 0
-      ? heroWithSrc
+    localizedHeroWithSrc.length > 0
+      ? localizedHeroWithSrc
       : galleryPhotos.length > 0
         ? galleryPhotos.slice(0, 4)
         : [];
 
   const patch = onFieldChange || (() => {});
-  const ctaLabel = String(form.ctaText || "").trim() || "Get your free quote";
+  const copy = getPublicSiteCopy(siteLocale);
+  const ctaLabel = String(form.ctaText || "").trim() || copy.hero.requestEstimate;
+  const emptyReviewsTitle = reviewsEmptyTitle || copy.reviews.emptyTitle;
+  const emptyReviewsBody = reviewsEmptyBody || copy.reviews.emptyBody;
+  const ctaHeading = previewCtaHeading || copy.preview.ctaHeading;
+  const ctaSub = previewCtaSub || copy.preview.ctaSub;
+  const requestEyebrow = previewRequestEyebrow || copy.preview.requestEyebrow;
+  const requestTitle = previewRequestTitle || copy.preview.requestTitle;
+  const requestSub = previewRequestSub || copy.preview.requestSub;
+  const formPlaceholder = previewFormPlaceholder || copy.preview.formPlaceholder;
   const [leadModalOpen, setLeadModalOpen] = useState(false);
 
   const openQuoteForm = useCallback(() => {
@@ -309,15 +328,15 @@ export default function WebsiteBuilderPreview({
                 data-preview-nav={PUBLIC_SITE_SECTIONS.services}
                 onClick={(e) => e.stopPropagation()}
               >
-                Our Services
+                {copy.hero.ourServices}
               </a>
             </div>
           </div>
 
           {heroPhotos.length > 0 ? (
             <div className={styles.previewHeroMedia}>
-              {heroSlots.length > 0
-                ? heroSlots.map((photo, index) => (
+              {localizedHeroSlots.length > 0
+                ? localizedHeroSlots.map((photo, index) => (
                     <div
                       key={`hero-${index}`}
                       className={`preview-photo-card ${editable ? styles.photoCardEditable : ""}`}
@@ -354,15 +373,18 @@ export default function WebsiteBuilderPreview({
         services={form.services || []}
         themeColor={theme}
         quoteHref="#preview-request-form"
-        title="Our Services"
+        title={copy.services.title}
         subtitle={
           industryKey === "landscaping_hardscaping"
-            ? "From weekly lawn care to custom patios, retaining walls, and drainage — every project starts with a free on-site estimate."
-            : "Professional services tailored to your property — request a free estimate to get started."
+            ? copy.services.landscapingSubtitle
+            : copy.services.subtitle
         }
         quoteLabel={
-          industryKey === "landscaping_hardscaping" ? "Request Quote" : ctaLabel
+          industryKey === "landscaping_hardscaping"
+            ? copy.services.requestQuote
+            : copy.services.getQuote
         }
+        locale={siteLocale}
         galleryPhotos={galleryPhotos}
         editable={editable}
         renderTitle={(service, index) => (
@@ -395,13 +417,15 @@ export default function WebsiteBuilderPreview({
           <PremiumGallery
             photos={galleryPhotos}
             portfolio={portfolio}
-            title="Recent Work"
-            subtitle="Photos sync from your portfolio and featured gallery."
-            emptyTitle="No project photos yet"
-            emptyBody="Upload real photos of your completed projects so homeowners trust your work."
+            locale={siteLocale}
+            industryLabel={industryLabel}
+            title={copy.gallery.title}
+            subtitle={copy.gallery.previewSubtitle}
+            emptyTitle={copy.gallery.previewEmptyTitle}
+            emptyBody={copy.gallery.previewEmptyBody}
             builderEditable={editable}
             onUploadClick={editable ? onGalleryUploadClick : null}
-            uploadLabel="Upload project photos"
+            uploadLabel={copy.gallery.uploadLabel}
           />
         </div>
       </PreviewSection>
@@ -429,16 +453,16 @@ export default function WebsiteBuilderPreview({
           </div>
         ) : (
           <div className={styles.reviewsEmptyState}>
-            <p className={styles.reviewsEmptyTitle}>{reviewsEmptyTitle}</p>
-            <p className={styles.reviewsEmptyBody}>{reviewsEmptyBody}</p>
+            <p className={styles.reviewsEmptyTitle}>{emptyReviewsTitle}</p>
+            <p className={styles.reviewsEmptyBody}>{emptyReviewsBody}</p>
           </div>
         )}
       </PreviewSection>
 
       <div className="preview-cta-section">
-        <h2>{previewCtaHeading}</h2>
+        <h2>{ctaHeading}</h2>
         <p style={{ color: "#94a3b8", marginBottom: 16, fontSize: 14 }}>
-          {previewCtaSub}
+          {ctaSub}
         </p>
         <QuoteCtaButton className="preview-cta-btn" onOpenQuote={openQuoteForm}>
           {ctaLabel} →
@@ -447,20 +471,20 @@ export default function WebsiteBuilderPreview({
 
       <div id="preview-request-form" className="preview-request-shell ps-reveal ps-visible">
         <div className="preview-request-card preview-request-cardPremium">
-          <p className="preview-request-eyebrow">{previewRequestEyebrow}</p>
-          <h3>{previewRequestTitle}</h3>
-          <p className="preview-request-sub">{previewRequestSub}</p>
+          <p className="preview-request-eyebrow">{requestEyebrow}</p>
+          <h3>{requestTitle}</h3>
+          <p className="preview-request-sub">{requestSub}</p>
           {slug ? (
             <PremiumLeadForm
               slug={slug}
               serviceOptions={requestServices}
               themeColor={theme}
-              locale={locale}
+              locale={siteLocale}
               liveSubmit={false}
             />
           ) : (
             <div className={styles.previewFormPlaceholder}>
-              <p>{previewFormPlaceholder}</p>
+              <p>{formPlaceholder}</p>
               <QuoteCtaButton className="preview-cta-btn preview-cta-btnLarge" onOpenQuote={openQuoteForm}>
                 {ctaLabel}
               </QuoteCtaButton>
@@ -489,7 +513,7 @@ export default function WebsiteBuilderPreview({
         onClose={() => setLeadModalOpen(false)}
         slug={slug}
         serviceOptions={requestServices}
-        locale={locale}
+        locale={siteLocale}
         themeColor={theme}
         companyName={companyName}
       />

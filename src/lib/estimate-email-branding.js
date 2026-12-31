@@ -33,6 +33,7 @@ export async function getEstimateBrandingByTenant(tenantId) {
     companyName: "",
     logoUrl: "",
     logoPlacement: "top_left",
+    documentLanguage: "en",
   };
 
   const id = String(tenantId || "").trim();
@@ -41,7 +42,7 @@ export async function getEstimateBrandingByTenant(tenantId) {
   try {
     const { data, error } = await supabaseAdmin
       .from("company_profiles")
-      .select("company_name, logo_url, logo_data_url, logo_placement")
+      .select("company_name, logo_url, logo_data_url, logo_placement, document_language")
       .eq("tenant_id", id)
       .maybeSingle();
 
@@ -52,6 +53,7 @@ export async function getEstimateBrandingByTenant(tenantId) {
       logoUrl:
         sanitizeLogoUrl(data.logo_url) || sanitizeLogoUrl(data.logo_data_url),
       logoPlacement: sanitizePlacement(data.logo_placement),
+      documentLanguage: String(data.document_language || "en").trim() || "en",
     };
   } catch (err) {
     console.warn("[estimate-email-branding] failed to load profile", {

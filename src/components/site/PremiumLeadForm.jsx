@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import TurnstileField from "@/components/security/TurnstileField";
 import LeadMapMarkup from "@/components/site/LeadMapMarkup";
-import { getPublicSiteCopy } from "@/lib/public-site-copy";
+import { getPublicSiteCopy, localizePublicLeadLabel } from "@/lib/public-site-copy";
 import {
   LEAD_CONTACT_PREFERENCES,
   LEAD_SERVICE_OTHER,
@@ -508,13 +508,23 @@ export default function PremiumLeadForm({
   ];
 
   const reviewLines = useMemo(() => {
-    const timelineLabel =
-      timelineOptions.find((o) => o.id === form.timeline)?.label || form.timeline;
-    const prefLabel =
+    const timelineLabel = localizePublicLeadLabel(
+      timelineOptions.find((o) => o.id === form.timeline)?.label || form.timeline,
+      locale,
+    );
+    const prefLabel = localizePublicLeadLabel(
       contactPrefs.find((o) => o.id === form.contactPreference)?.label ||
-      form.contactPreference;
+        form.contactPreference,
+      locale,
+    );
     return [
-      { label: formCopy.service, value: form.serviceNeeded },
+      {
+        label: formCopy.service,
+        value:
+          form.serviceNeeded === LEAD_SERVICE_OTHER
+            ? formCopy.other || form.serviceNeeded
+            : localizePublicLeadLabel(form.serviceNeeded, locale),
+      },
       { label: formCopy.message, value: form.description },
       { label: formCopy.timeline, value: timelineLabel },
       { label: formCopy.contactPreference, value: prefLabel },
@@ -526,7 +536,7 @@ export default function PremiumLeadForm({
       { label: formCopy.phone, value: form.phone },
       { label: formCopy.emailOptional, value: form.email || "—" },
     ];
-  }, [form, timelineOptions, contactPrefs, formCopy]);
+  }, [form, timelineOptions, contactPrefs, formCopy, locale]);
 
   if (configLoading) {
     return (
@@ -659,7 +669,7 @@ export default function PremiumLeadForm({
                     <option key={option} value={option} style={{ color: "#0f172a" }}>
                       {option === LEAD_SERVICE_OTHER
                         ? formCopy.other || LEAD_SERVICE_OTHER
-                        : option}
+                        : localizePublicLeadLabel(option, locale)}
                     </option>
                   ))}
                 </select>
@@ -717,7 +727,7 @@ export default function PremiumLeadForm({
                   <option value="">{formCopy.selectTimeline}</option>
                     {timelineOptions.map((opt) => (
                       <option key={opt.id} value={opt.id} style={{ color: "#0f172a" }}>
-                        {opt.label}
+                        {localizePublicLeadLabel(opt.label, locale)}
                       </option>
                     ))}
                   </select>
@@ -870,7 +880,7 @@ export default function PremiumLeadForm({
                         checked={form.contactPreference === pref.id}
                         onChange={handleChange}
                       />
-                      <span>{pref.label}</span>
+                      <span>{localizePublicLeadLabel(pref.label, locale)}</span>
                     </label>
                   ))}
                 </div>

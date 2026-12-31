@@ -2,6 +2,7 @@ import "server-only";
 import fs from "node:fs";
 import path from "node:path";
 import Stripe from "stripe";
+import { isCancelledInvoice } from "@/lib/invoice-pay-state";
 import {
   computeInvoicePaymentState,
   normalizeMoney,
@@ -9,6 +10,8 @@ import {
   serializeInvoiceRow,
   validatePaymentInput,
 } from "@/lib/invoice-payments";
+import { returnFieldsForPaymentRow } from "@/lib/invoice-payment-returns";
+import { buildInvoicePayLink } from "@/lib/invoice-public-access";
 import {
   computePlatformFeeCents,
   getConnectStatusForTenant,
@@ -439,6 +442,7 @@ function mapCompletedPaymentRowToInvoicePayment(row) {
     notes:
       meta.notes ||
       (isStripe ? "Paid via Stripe Checkout" : "Recorded manual payment"),
+    ...(isStripe ? returnFieldsForPaymentRow(row) : {}),
   });
 }
 
@@ -473,9 +477,29 @@ export function summarizeInvoicePayments(invoice, paymentRows = []) {
   };
 }
 
+const ledgerVersion = (rows) =>
+  rows.map((row) => `${row.id}:${row.status}:${row.updated_at}`).join("|");
+
+/**
+ * Two webhooks for one invoice can run at the same time, for example a payment and
+ * its refund. Reading the ledger again after writing keeps the slower one from
+ * leaving an out-of-date summary behind.
+ */
 export async function syncInvoicePaymentSummary(invoice) {
-  const paymentRows = await listInvoicePayments(invoice.id, invoice.tenant_id);
+  let paymentRows = await listInvoicePayments(invoice.id, invoice.tenant_id);
+  for (let attempt = 0; ; attempt += 1) {
+    const summary = await writeInvoicePaymentSummary(invoice, paymentRows);
+    const latestRows = await listInvoicePayments(invoice.id, invoice.tenant_id);
+    if (ledgerVersion(latestRows) === ledgerVersion(paymentRows)) return summary;
+    if (attempt >= 4) throw new Error("Invoice payments kept changing");
+    paymentRows = latestRows;
+  }
+}
+
+async function writeInvoicePaymentSummary(invoice, paymentRows) {
   const summary = summarizeInvoicePayments(invoice, paymentRows);
+  // Recording money must not reopen an invoice the contractor cancelled.
+  if (isCancelledInvoice(invoice)) summary.status = invoice.status;
 
   const { error } = await supabaseAdmin
     .from(INVOICES)
@@ -580,6 +604,12 @@ export async function recordManualInvoicePayment({ access, body }) {
   return { invoice: serializeInvoiceRow(updated || access.invoice) };
 }
 
+/**
+ * @param {boolean} [options.includeClientDetails] false for public links, which
+ *   can be forwarded: the Stripe page then shows no client name or email
+ * @param {number|null} [options.expiresInMinutes] Stripe allows 30 minutes to 24
+ *   hours; its default is 24 hours
+ */
 export async function createStripeCheckoutSessionForInvoice({
   request,
   invoice,
@@ -588,6 +618,8 @@ export async function createStripeCheckoutSessionForInvoice({
   successUrl = null,
   cancelUrl = null,
   userId = null,
+  includeClientDetails = true,
+  expiresInMinutes = null,
 }) {
   const stripe = getStripeServerClient();
   if (!stripe) {
@@ -719,6 +751,7 @@ export async function createStripeCheckoutSessionForInvoice({
 
   let stripeSessionCreated = false;
   try {
+    const payLink = buildInvoicePayLink(invoice.id, safeBase);
     const stripeClient = requireStripeClient();
     const paymentIntentData = {
       statement_descriptor_suffix: getStatementDescriptorSuffix(),
@@ -736,10 +769,14 @@ export async function createStripeCheckoutSessionForInvoice({
         success_url: resolvedSuccessUrl,
         cancel_url: resolvedCancelUrl,
         payment_intent_data: paymentIntentData,
-        customer_email:
-          String(invoice.client_email || "")
-            .trim()
-            .toLowerCase() || undefined,
+        ...(expiresInMinutes
+          ? { expires_at: Math.floor(Date.now() / 1000) + expiresInMinutes * 60 }
+          : {}),
+        customer_email: includeClientDetails
+          ? String(invoice.client_email || "")
+              .trim()
+              .toLowerCase() || undefined
+          : undefined,
         client_reference_id: paymentId,
         line_items: [
           {
@@ -752,7 +789,9 @@ export async function createStripeCheckoutSessionForInvoice({
                   invoice.invoice_title ||
                   invoice.invoice_number ||
                   "Invoice payment",
-                description: `Invoice ${invoice.invoice_number || invoice.id} for ${invoice.client_name || "Client"}`,
+                description: includeClientDetails
+                  ? `Invoice ${invoice.invoice_number || invoice.id} for ${invoice.client_name || "Client"}`
+                  : `Invoice ${invoice.invoice_number || ""}`.trim(),
               },
             },
           },
@@ -799,7 +838,7 @@ export async function createStripeCheckoutSessionForInvoice({
           .from(INVOICES)
           .update({
             last_checkout_session_id: session.id,
-            last_checkout_url: session.url || "",
+            last_checkout_url: payLink,
             updated_at: new Date().toISOString(),
           })
           .eq("id", invoice.id)

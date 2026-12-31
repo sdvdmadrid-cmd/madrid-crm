@@ -3,7 +3,12 @@ import "server-only";
 import { roundMoney } from "./payroll-money.js";
 import { getPayrollPlSummary } from "./payroll-accounting.js";
 import { listJobProfitRollups } from "./project-pl.js";
-import { invoiceAmount, invoicePaidDate, isInvoicePaid } from "./project-pl-utils.js";
+import {
+  invoiceAmount,
+  invoiceCollectedAmount,
+  invoicePaidDate,
+  isInvoicePaid,
+} from "./project-pl-utils.js";
 import { supabaseAdmin } from "./supabase-admin.js";
 import { JOB_EXPENSE_TABLE } from "./job-expense-constants.js";
 
@@ -30,12 +35,13 @@ function summarizeInvoicesForMonth(invoices, startDate, endDate) {
     const status = String(inv.status || "").toLowerCase();
 
     if (paidAt && paidAt >= startDate && paidAt <= endDate) {
-      revenueThisMonth += total;
+      revenueThisMonth += invoiceCollectedAmount(inv);
     } else if (status === "paid" && created >= startDate && created <= endDate) {
-      revenueThisMonth += total;
+      revenueThisMonth += invoiceCollectedAmount(inv);
     }
 
-    if (!isInvoicePaid(inv)) {
+    const partlyOpen = status !== "paid" && Number(inv.balance_due) > 0;
+    if (partlyOpen || !isInvoicePaid(inv)) {
       outstandingInvoices += 1;
       accountsReceivable += Number(inv.balance_due ?? total);
     }
@@ -100,7 +106,7 @@ export async function getExecutiveDashboardMetrics(tenantDbId) {
       .limit(500),
     supabaseAdmin
       .from("invoices")
-      .select("id, amount, status, balance_due, created_at, updated_at, stripe_last_payment_at")
+      .select("id, amount, status, balance_due, paid_amount, created_at, updated_at, stripe_last_payment_at")
       .eq("tenant_id", tenantDbId)
       .gt("balance_due", 0)
       .limit(500),
@@ -121,7 +127,7 @@ export async function getExecutiveDashboardMetrics(tenantDbId) {
 
   const paidMonthRes = await supabaseAdmin
     .from("invoices")
-    .select("id, amount, status, balance_due, created_at, updated_at, stripe_last_payment_at")
+    .select("id, amount, status, balance_due, paid_amount, created_at, updated_at, stripe_last_payment_at")
     .eq("tenant_id", tenantDbId)
     .ilike("status", "paid")
     .gte("updated_at", monthStartIso)

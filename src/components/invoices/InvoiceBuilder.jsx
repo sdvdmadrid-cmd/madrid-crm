@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import ClientPickerField from "@/components/clients/ClientPickerField";
 import InvoiceLineItemsEditor from "@/components/invoices/InvoiceLineItemsEditor";
+import InvoiceReturnNote from "@/components/invoices/InvoiceReturnNote";
 import styles from "@/app/invoices/invoices.module.css";
 
 export default function InvoiceBuilder({
@@ -72,7 +73,7 @@ export default function InvoiceBuilder({
             </h1>
             {isEdit && effectiveStatus ? (
               <span
-                className={`${styles.statusBadge} ${styles[`statusBadge_${String(effectiveStatus).toLowerCase()}`] || ""}`}
+                className={`${styles.statusBadge} ${styles[`statusBadge_${String(effectiveStatus).toLowerCase().replaceAll(" ", "")}`] || ""}`}
               >
                 {t(`invoices.statusOptions.${effectiveStatus}`, {
                   defaultValue: effectiveStatus,
@@ -80,6 +81,7 @@ export default function InvoiceBuilder({
               </span>
             ) : null}
           </header>
+          {selectedInvoice ? <InvoiceReturnNote invoice={selectedInvoice} /> : null}
 
           <section className={styles.builderBlock}>
             <div className={styles.builderFieldGrid}>

@@ -3,6 +3,7 @@ import {
   isApiResponseCacheEnabled,
   setApiResponseCache,
 } from "@/lib/api-response-cache";
+import { describeCardFee } from "@/lib/platform-fee";
 import { getConnectStatusForTenant } from "@/lib/stripe-connect";
 import {
   canManageSensitive,
@@ -45,7 +46,7 @@ export async function GET(request) {
     const status = await getConnectStatusForTenant(context.tenantDbId);
     const payload = {
       success: true,
-      data: status,
+      data: { ...status, cardFee: describeCardFee() },
     };
     await setApiResponseCache(key, payload, CACHE_TTL_SECONDS);
 

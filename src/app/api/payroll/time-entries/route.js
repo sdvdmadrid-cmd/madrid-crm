@@ -8,6 +8,7 @@ import {
   clockIn,
   clockOut,
   createManualTimeEntry,
+  getEmployeeNames,
   listTimeEntries,
 } from "@/lib/payroll-time-service";
 import { applyMutationCsrfGuard } from "@/lib/mutation-guard";
@@ -68,7 +69,16 @@ export async function GET(request) {
       restrictToEmployeeId,
     });
 
-    return json({ success: true, data: result });
+    const names = await getEmployeeNames({
+      tenantDbId,
+      employeeIds: result.items.map((item) => item.employeeId),
+    });
+    const items = result.items.map((item) => ({
+      ...item,
+      employeeName: names.get(item.employeeId) || "",
+    }));
+
+    return json({ success: true, data: { ...result, items } });
   } catch (error) {
     console.error("[api/payroll/time-entries][GET]", error);
     return json({ success: false, error: error.message }, 500);
@@ -154,8 +164,8 @@ export async function POST(request) {
     });
     return json({ success: true, data: entry });
   } catch (error) {
-    console.error("[api/payroll/time-entries][POST]", error);
-    const status = error?.code === "GEOFENCE_OUTSIDE" ? 400 : 500;
+    const status = Number(error?.statusCode) || 500;
+    if (status === 500) console.error("[api/payroll/time-entries][POST]", error);
     return json({ success: false, error: error.message, code: error?.code || null }, status);
   }
 }

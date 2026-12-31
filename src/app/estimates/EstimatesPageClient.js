@@ -59,14 +59,6 @@ const COLUMN_HEADER_CLASS = {
   declined: est.columnHeaderDeclined,
 };
 
-const STATUS_LABELS = {
-  draft: "Draft",
-  sent: "Sent",
-  approved: "Approved",
-  declined: "Declined",
-  changes_requested: "Changes",
-};
-
 function formatMoney(amount) {
   return new Intl.NumberFormat("en-US", {
     style: "currency",
@@ -83,6 +75,14 @@ function formatDateTime(value) {
 
 export default function EstimatesPageClient({ initialList = null }) {
   const { t } = useTranslation();
+  const statusLabel = (status) => {
+    const key = String(status || "draft").toLowerCase();
+    if (key === "changes_requested") return t("estimatesPage.changes");
+    if (["draft", "sent", "approved", "declined"].includes(key)) {
+      return t(`estimatesPage.${key}`);
+    }
+    return t("estimatesPage.draft");
+  };
   const router = useRouter();
   const searchParams = useSearchParams();
   const filterClientId = String(searchParams.get("clientId") || "").trim();
@@ -584,15 +584,15 @@ export default function EstimatesPageClient({ initialList = null }) {
   }
 
   const KANBAN_COLS = [
-    { key: "draft", label: "Draft", dot: "#94a3b8" },
-    { key: "sent", label: "Sent", dot: "#3b82f6" },
-    { key: "changes_requested", label: "Changes", dot: "#f59e0b" },
-    { key: "approved", label: "Approved", dot: "#10b981" },
-    { key: "declined", label: "Declined", dot: "#f43f5e" },
+    { key: "draft", label: t("estimatesPage.draft"), dot: "#94a3b8" },
+    { key: "sent", label: t("estimatesPage.sent"), dot: "#3b82f6" },
+    { key: "changes_requested", label: t("estimatesPage.changes"), dot: "#f59e0b" },
+    { key: "approved", label: t("estimatesPage.approved"), dot: "#10b981" },
+    { key: "declined", label: t("estimatesPage.declined"), dot: "#f43f5e" },
   ];
 
   return (
-    <main className={`${ws.page} ${ws.pageFullBleed}`}>
+    <main className={`${ws.page} ${ws.pageFullBleed} ${est.estimatesShell}`}>
       <div className={ws.topBar}>
         <div>
           <h1 className={ws.title}>{t("estimatesPage.title")}</h1>
@@ -600,14 +600,14 @@ export default function EstimatesPageClient({ initialList = null }) {
         </div>
         <div className={ws.actions}>
           <button type="button" onClick={loadEstimates} className={ws.btnSecondary}>
-            Refresh
+            {t("estimatesPage.refresh")}
           </button>
           <button
             type="button"
             onClick={() => router.push("/estimates/new")}
             className={ws.btnPrimary}
           >
-            + New Estimate
+            {t("estimatesPage.newEstimate")}
           </button>
         </div>
       </div>
@@ -622,32 +622,32 @@ export default function EstimatesPageClient({ initialList = null }) {
         <input
           type="search"
           className={est.toolbarSearch}
-          placeholder="Search client, estimate #, address, email…"
+          placeholder={t("estimatesPage.searchPlaceholder")}
           value={filterQuery}
           onChange={(event) => setFilterQuery(event.target.value)}
-          aria-label="Search estimates"
+          aria-label={t("estimatesPage.searchAria")}
         />
         <select
           className={est.toolbarSelect}
           value={statusFilter}
           onChange={(event) => setStatusFilter(event.target.value)}
-          aria-label="Filter by status"
+          aria-label={t("estimatesPage.filterStatus")}
         >
-          <option value="all">All statuses</option>
-          <option value="draft">Draft</option>
-          <option value="sent">Sent</option>
-          <option value="changes_requested">Changes requested</option>
-          <option value="approved">Approved</option>
-          <option value="declined">Declined</option>
+          <option value="all">{t("estimatesPage.allStatuses")}</option>
+          <option value="draft">{t("estimatesPage.draft")}</option>
+          <option value="sent">{t("estimatesPage.sent")}</option>
+          <option value="changes_requested">{t("estimatesPage.changesRequested")}</option>
+          <option value="approved">{t("estimatesPage.approved")}</option>
+          <option value="declined">{t("estimatesPage.declined")}</option>
         </select>
         <label className={est.toolbarCheck}>
           <input
             type="checkbox"
             checked={hideTestData}
             onChange={(event) => setHideTestData(event.target.checked)}
-            aria-label="Hide test data"
+            aria-label={t("estimatesPage.hideTestData")}
           />
-          Hide test data
+          {t("estimatesPage.hideTestData")}
         </label>
         {filterClientId ? (
           <button
@@ -655,84 +655,92 @@ export default function EstimatesPageClient({ initialList = null }) {
             className={ws.btnSecondary}
             onClick={() => router.push("/estimates")}
           >
-            Clear client filter
+            {t("estimatesPage.clearClientFilter")}
           </button>
         ) : null}
         <span className={est.toolbarMeta}>
           {loading
-            ? "Loading…"
-            : `${totalVisible} shown${listTotal > estimates.length ? ` · ${estimates.length}/${listTotal}` : ""}`}
-          {filterClientId ? " · filtered by client" : ""}
+            ? t("estimatesPage.loading")
+            : listTotal > estimates.length
+              ? t("estimatesPage.shownOf", {
+                  count: totalVisible,
+                  loaded: estimates.length,
+                  total: listTotal,
+                })
+              : t("estimatesPage.shown", { count: totalVisible })}
+          {filterClientId ? t("estimatesPage.filteredByClient") : ""}
         </span>
       </div>
 
       {filterClientId ? (
         <div className={ws.noticeInfo} style={{ margin: "0 16px 8px" }}>
-          Showing estimates linked to this client only.
+          {t("estimatesPage.clientOnly")}
         </div>
       ) : null}
 
       <div className={est.kanbanWrap}>
-        <div className={est.kanbanScroll}>
-          <div className={est.kanbanRow}>
-          {KANBAN_COLS.map((col) => {
-            const cards = kanbanColumns[col.key] || [];
-            return (
-              <div key={col.key} className={est.column}>
-                <div className={`${est.columnHeader} ${COLUMN_HEADER_CLASS[col.key] || ""}`}>
-                  <span className={est.dot} style={{ background: col.dot }} />
-                  <span className={est.columnLabel}>{col.label}</span>
-                  <span className={est.columnCount}>{cards.length}</span>
+        <div className={est.kanbanMain}>
+          <div className={est.kanbanScroll}>
+            <div className={est.kanbanRow}>
+            {KANBAN_COLS.map((col) => {
+              const cards = kanbanColumns[col.key] || [];
+              return (
+                <div key={col.key} className={est.column}>
+                  <div className={`${est.columnHeader} ${COLUMN_HEADER_CLASS[col.key] || ""}`}>
+                    <span className={est.dot} style={{ background: col.dot }} />
+                    <span className={est.columnLabel}>{col.label}</span>
+                    <span className={est.columnCount}>{cards.length}</span>
+                  </div>
+                  <div className={est.cards}>
+                    {loading ? (
+                      <div className={est.emptyCol}>{t("estimatesPage.loading")}</div>
+                    ) : cards.length === 0 ? (
+                      <div className={est.emptyCol}>{t("estimatesPage.noEstimates")}</div>
+                    ) : (
+                      cards.map((estimate) => (
+                        <button
+                          key={estimate.id}
+                          type="button"
+                          onClick={() => openEstimateDetail(estimate)}
+                          className={est.estimateCard}
+                        >
+                          <div className={est.cardClient}>
+                            {estimate.clientName || t("estimatesPage.unnamedClient")}
+                          </div>
+                          <div className={est.cardAddress}>
+                            {estimate.address || t("estimatesPage.noAddress")}
+                          </div>
+                          <div className={est.cardAmount}>{formatMoney(estimate.total)}</div>
+                          <div className={est.cardDate}>
+                            {estimate.updatedAt
+                              ? new Date(estimate.updatedAt).toLocaleDateString()
+                              : "—"}
+                          </div>
+                        </button>
+                      ))
+                    )}
+                  </div>
                 </div>
-                <div className={est.cards}>
-                  {loading ? (
-                    <div className={est.emptyCol}>Loading…</div>
-                  ) : cards.length === 0 ? (
-                    <div className={est.emptyCol}>No estimates</div>
-                  ) : (
-                    cards.map((estimate) => (
-                      <button
-                        key={estimate.id}
-                        type="button"
-                        onClick={() => openEstimateDetail(estimate)}
-                        className={est.estimateCard}
-                      >
-                        <div className={est.cardClient}>
-                          {estimate.clientName || "Unnamed client"}
-                        </div>
-                        <div className={est.cardAddress}>
-                          {estimate.address || "No address"}
-                        </div>
-                        <div className={est.cardAmount}>{formatMoney(estimate.total)}</div>
-                        <div className={est.cardDate}>
-                          {estimate.updatedAt
-                            ? new Date(estimate.updatedAt).toLocaleDateString()
-                            : "—"}
-                        </div>
-                      </button>
-                    ))
-                  )}
-                </div>
-              </div>
-            );
-          })}
+              );
+            })}
+            </div>
           </div>
-        </div>
 
-        {estimates.length < listTotal && !loading ? (
-          <div style={{ padding: "16px 24px", textAlign: "center" }}>
-            <button
-              type="button"
-              className={ws.btnSecondary}
-              onClick={loadMoreEstimates}
-              disabled={loadingMore}
-            >
-              {loadingMore
-                ? "Loading…"
-                : t("estimatesPage.loadMore", { defaultValue: "Load more" })}
-            </button>
-          </div>
-        ) : null}
+          {estimates.length < listTotal && !loading ? (
+            <div className={est.loadMore}>
+              <button
+                type="button"
+                className={ws.btnSecondary}
+                onClick={loadMoreEstimates}
+                disabled={loadingMore}
+              >
+                {loadingMore
+                  ? t("estimatesPage.loading")
+                  : t("estimatesPage.loadMore")}
+              </button>
+            </div>
+          ) : null}
+        </div>
 
         {selectedEstimate ? (
           <>
@@ -760,9 +768,9 @@ export default function EstimatesPageClient({ initialList = null }) {
                         {selectedEstimate.estimateNumber}
                       </span>
                     ) : null}
-                    {selectedEstimate.clientName || "Unnamed client"}
+                    {selectedEstimate.clientName || t("estimatesPage.unnamedClient")}
                   </div>
-                  <div className={ws.subtitle}>{selectedEstimate.address || "No address"}</div>
+                  <div className={ws.subtitle}>{selectedEstimate.address || t("estimatesPage.noAddress")}</div>
                 </div>
                 <button
                   type="button"
@@ -778,29 +786,29 @@ export default function EstimatesPageClient({ initialList = null }) {
                 <span
                   className={`${ws.badge} ${STATUS_BADGE_STYLES[String(selectedEstimate.status || "draft").toLowerCase()] || STATUS_BADGE_STYLES.draft}`}
                 >
-                  {STATUS_LABELS[String(selectedEstimate.status || "draft").toLowerCase()] || "Draft"}
+                  {statusLabel(selectedEstimate.status)}
                 </span>
 
                 <div className={est.detailBox}>
                   <div className={est.serviceRow}>
-                    <span>Subtotal</span>
+                    <span>{t("estimatesPage.subtotal")}</span>
                     <span>{formatMoney(selectedEstimate.subtotal ?? selectedEstimate.total)}</span>
                   </div>
                   {Number(selectedEstimate.tax || 0) > 0 ? (
                     <div className={est.serviceRow} style={{ marginTop: 6 }}>
-                      <span>Tax</span>
+                      <span>{t("estimatesPage.tax")}</span>
                       <span>{formatMoney(selectedEstimate.tax)}</span>
                     </div>
                   ) : null}
                   <div className={est.serviceRow} style={{ marginTop: 8, fontWeight: 800, color: "#f8fafc" }}>
-                    <span>Total</span>
+                    <span>{t("estimatesPage.total")}</span>
                     <span>{formatMoney(selectedEstimate.total)}</span>
                   </div>
                 </div>
 
                 {selectedEstimate.clientEmail || selectedEstimate.clientPhone ? (
                   <div className={est.detailBox}>
-                    <div className={est.detailLabel}>Client contact</div>
+                    <div className={est.detailLabel}>{t("estimatesPage.clientContact")}</div>
                     {selectedEstimate.clientEmail ? (
                       <div style={{ fontSize: 12, color: "#cbd5e1" }}>Email: {selectedEstimate.clientEmail}</div>
                     ) : null}
@@ -812,7 +820,7 @@ export default function EstimatesPageClient({ initialList = null }) {
 
                 {Array.isArray(selectedEstimate.services) && selectedEstimate.services.length > 0 ? (
                   <div style={{ marginTop: 12 }}>
-                    <div className={est.detailLabel}>Services</div>
+                    <div className={est.detailLabel}>{t("estimatesPage.services")}</div>
                     <div style={{ display: "grid", gap: 6 }}>
                       {selectedEstimate.services.map((service, idx) => (
                         <div key={service.id || idx} className={est.serviceRow}>
@@ -826,7 +834,7 @@ export default function EstimatesPageClient({ initialList = null }) {
 
                 {selectedEstimate.notes ? (
                   <div style={{ marginTop: 12 }}>
-                    <div className={est.detailLabel}>Job description</div>
+                    <div className={est.detailLabel}>{t("estimatesPage.jobDescription")}</div>
                     <p
                       style={{
                         margin: 0,
@@ -845,7 +853,7 @@ export default function EstimatesPageClient({ initialList = null }) {
                 ) : null}
 
                 <div style={{ marginTop: 12 }}>
-                  <div className={est.detailLabel}>Timeline</div>
+                  <div className={est.detailLabel}>{t("estimatesPage.timeline")}</div>
                   <div style={{ fontSize: 11, color: "#94a3b8", display: "grid", gap: 4 }}>
                     {selectedEstimate.audit?.sentAt ? <div>Sent: {formatDateTime(selectedEstimate.audit.sentAt)}</div> : null}
                     {selectedEstimate.audit?.changesRequestedAt ? (
@@ -882,7 +890,7 @@ export default function EstimatesPageClient({ initialList = null }) {
                 </div>
 
                 <div style={{ marginTop: 14 }}>
-                  <div className={est.detailLabel}>History</div>
+                  <div className={est.detailLabel}>{t("estimatesPage.history")}</div>
                   {revisionsLoading ? (
                     <div style={{ fontSize: 11, color: "#94a3b8" }}>Loading history…</div>
                   ) : revisionsError ? (
@@ -962,7 +970,9 @@ export default function EstimatesPageClient({ initialList = null }) {
                 {pendingStatusAction && pendingStatusAction.estimateId === selectedEstimate.id ? (
                   <div className={est.detailBox}>
                     <div style={{ fontSize: 12, fontWeight: 600, color: "#e2e8f0" }}>
-                      Move to {STATUS_LABELS[pendingStatusAction.nextStatus]}?
+                      {t("estimatesPage.moveTo", {
+                        status: statusLabel(pendingStatusAction.nextStatus),
+                      })}
                     </div>
                     <div style={{ marginTop: 10, display: "flex", gap: 8 }}>
                       <button
@@ -973,7 +983,7 @@ export default function EstimatesPageClient({ initialList = null }) {
                         className={ws.btnPrimary}
                         style={{ flex: 1 }}
                       >
-                        Confirm
+                        {t("estimatesPage.confirm")}
                       </button>
                       <button
                         type="button"
@@ -981,7 +991,7 @@ export default function EstimatesPageClient({ initialList = null }) {
                         className={ws.btnSecondary}
                         style={{ flex: 1 }}
                       >
-                        Cancel
+                        {t("estimatesPage.cancel")}
                       </button>
                     </div>
                   </div>
@@ -996,8 +1006,8 @@ export default function EstimatesPageClient({ initialList = null }) {
                         data-testid="convert-estimate-to-job"
                       >
                         {convertingId === selectedEstimate.id
-                          ? "Creating job…"
-                          : "Convert to Job"}
+                          ? t("estimatesPage.creatingJob")
+                          : t("estimatesPage.convertToJob")}
                       </button>
                     ) : null}
                     <button
@@ -1009,10 +1019,12 @@ export default function EstimatesPageClient({ initialList = null }) {
                       style={{ width: "100%", marginBottom: 8 }}
                     >
                       {schedulingVisitId === selectedEstimate.id
-                        ? "Scheduling visit…"
+                        ? t("estimatesPage.schedulingVisit")
                         : selectedEstimate.scheduledVisitDate
-                          ? `Reschedule visit (${selectedEstimate.scheduledVisitDate})`
-                          : "Schedule site visit"}
+                          ? t("estimatesPage.rescheduleVisit", {
+                              date: selectedEstimate.scheduledVisitDate,
+                            })
+                          : t("estimatesPage.scheduleVisit")}
                     </button>
                     <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
                       <button
@@ -1023,10 +1035,10 @@ export default function EstimatesPageClient({ initialList = null }) {
                         style={{ gridColumn: "1 / -1", opacity: sendingEmailId === selectedEstimate.id ? 0.6 : 1 }}
                       >
                         {sendingEmailId === selectedEstimate.id
-                          ? "Sending…"
+                          ? t("estimatesPage.sending")
                           : selectedEstimate.audit?.sentAt
-                            ? "✉ Resend to client"
-                            : "✉ Send to client"}
+                            ? t("estimatesPage.resendToClient")
+                            : t("estimatesPage.sendToClient")}
                       </button>
                       <button
                         type="button"
@@ -1034,25 +1046,25 @@ export default function EstimatesPageClient({ initialList = null }) {
                         disabled={pipelineBusyId === selectedEstimate.id}
                         className={ws.btnPrimary}
                       >
-                        Approve
+                        {t("estimatesPage.approve")}
                       </button>
                       <button
                         type="button"
                         onClick={() => queueStatusAction(selectedEstimate, "declined")}
                         className={ws.btnDanger}
                       >
-                        Decline
+                        {t("estimatesPage.decline")}
                       </button>
                     </div>
                     <details className={est.moreActions}>
-                      <summary>More actions</summary>
+                      <summary>{t("estimatesPage.moreActions")}</summary>
                       <div className={est.moreActionsBody}>
                         <button
                           type="button"
                           onClick={() => queueStatusAction(selectedEstimate, "changes_requested")}
                           className={ws.btnSecondary}
                         >
-                          Request changes
+                          {t("estimatesPage.requestChanges")}
                         </button>
                         <button
                           type="button"
@@ -1202,7 +1214,7 @@ export default function EstimatesPageClient({ initialList = null }) {
                         disabled={contractBusy}
                         className={ws.btnSecondary}
                       >
-                        Cancel
+                        {t("estimatesPage.cancel")}
                       </button>
                       {contractPrintBody ? (
                         <button

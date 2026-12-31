@@ -23,11 +23,8 @@ test.describe("Reputation module audit", () => {
     await expect(page.getByRole("button", { name: /Save connections/i })).toBeVisible();
 
     await page.getByTestId("reputation-tab-reviews").click();
-    await expect(page.getByLabel(/Search synced reviews/i)).toBeVisible();
+    await expect(page.getByLabel(/Search reviews/i)).toBeVisible();
     await expect(page.getByRole("link", { name: /Website builder/i })).toBeVisible();
-    await expect(
-      page.getByText(/Import review to private archive/i),
-    ).toBeVisible();
   });
 
   test("GET reputation APIs return tenant-scoped data", async ({ page }) => {
@@ -87,9 +84,7 @@ test.describe("Reputation module audit", () => {
     }
 
     await page.getByTestId("reputation-tab-reviews").click();
-    await expect(
-      page.getByText(/Import review to private archive/i),
-    ).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByLabel(/Search reviews/i)).toBeVisible({ timeout: 15_000 });
   });
 });
 

@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { sanitizeRedirectPath } from "@/lib/auth-redirect";
+import { REGISTRATION_TRADE_OPTIONS } from "@/lib/trade-profession";
+import ProfessionMenuPicker from "@/components/estimates/ProfessionMenuPicker.jsx";
 
 const DEV_LOGIN_ENABLED =
   process.env.NEXT_PUBLIC_DEV_LOGIN_ENABLED === "true";
@@ -597,34 +599,39 @@ export default function LoginAccessPanel({
                   <label htmlFor="register-industry" style={labelStyle}>
                     {t("auth.industryPlaceholder")}
                   </label>
-                  <select
+                  <ProfessionMenuPicker
                     id="register-industry"
+                    variant="signup"
+                    items={REGISTRATION_TRADE_OPTIONS.map((opt) => ({
+                      value: opt.value,
+                      label: t(`auth.industries.${opt.labelKey}`),
+                      hint:
+                        opt.value === "semi_hauling"
+                          ? t("professionMenu.semiHaulingHint")
+                          : opt.value === "junk_removal"
+                            ? t("professionMenu.junkRemovalHint")
+                            : "",
+                    }))}
                     value={registerForm?.industry || "landscaping_hardscaping"}
-                    onChange={(event) =>
+                    onChange={(industry) =>
                       onRegisterFormChange({
                         ...registerForm,
-                        industry: event.target.value,
+                        industry,
                       })
                     }
-                    style={inputStyle}
-                  >
-                    <option value="concrete">{t("auth.industries.concrete")}</option>
-                    <option value="drywall">{t("auth.industries.drywall")}</option>
-                    <option value="landscaping_hardscaping">{t("auth.industries.landscapingHardscaping")}</option>
-                    <option value="cleaning">{t("auth.industries.cleaning")}</option>
-                    <option value="construction">{t("auth.industries.construction")}</option>
-                    <option value="remodeling">{t("auth.industries.remodeling")}</option>
-                    <option value="general_contractor">{t("auth.industries.generalContractor")}</option>
-                    <option value="electrical">{t("auth.industries.electrical")}</option>
-                    <option value="hvac">{t("auth.industries.hvac")}</option>
-                    <option value="handyman">{t("auth.industries.handyman")}</option>
-                    <option value="painting">{t("auth.industries.painting")}</option>
-                    <option value="plumbing">{t("auth.industries.plumbing")}</option>
-                    <option value="roofing">{t("auth.industries.roofing")}</option>
-                    <option value="tree_care">{t("auth.industries.treeCare")}</option>
-                    <option value="junk_removal">{t("auth.industries.junkRemoval")}</option>
-                    <option value="other">{t("auth.industries.other")}</option>
-                  </select>
+                    searchPlaceholder={t("professionMenu.search")}
+                    emptyLabel={t("professionMenu.empty")}
+                    selectedLabel={t("professionMenu.selected")}
+                    groupLabels={{
+                      build: t("professionMenu.build"),
+                      outdoor: t("professionMenu.outdoor"),
+                      hauling: t("professionMenu.hauling"),
+                      systems: t("professionMenu.systems"),
+                      cleaning: t("professionMenu.cleaning"),
+                      services: t("professionMenu.services"),
+                      more: t("professionMenu.more"),
+                    }}
+                  />
                 </div>
 
                 {error

@@ -19,6 +19,63 @@ function StatusBadge({ variant, children }) {
   );
 }
 
+function formatUsdCents(cents, language) {
+  return new Intl.NumberFormat(language, {
+    style: "currency",
+    currency: "USD",
+  }).format(cents / 100);
+}
+
+function formatRate(bps, fixedCents, language) {
+  const percent = `${new Intl.NumberFormat(language, {
+    maximumFractionDigits: 2,
+  }).format(bps / 100)}%`;
+  return fixedCents > 0
+    ? `${percent} + ${formatUsdCents(fixedCents, language)}`
+    : percent;
+}
+
+function CardFeeDisclosure({ fee }) {
+  const { t, i18n } = useTranslation();
+  const usd = (cents) => formatUsdCents(cents, i18n.language);
+  const { example } = fee;
+
+  return (
+    <section className={styles.feeBox} aria-labelledby="card-fee-title">
+      <h3 id="card-fee-title">{t("settingsPayments.fee.title")}</h3>
+      <p>{t("settingsPayments.fee.body")}</p>
+      <dl className={styles.details}>
+        <div>
+          <dt>{t("settingsPayments.fee.processing")}</dt>
+          <dd>
+            {formatRate(fee.processingBps, fee.processingFixedCents, i18n.language)}
+          </dd>
+        </div>
+        <div>
+          <dt>{t("settingsPayments.fee.margin")}</dt>
+          <dd>{formatRate(fee.marginBps, fee.marginFixedCents, i18n.language)}</dd>
+        </div>
+      </dl>
+      <h4>
+        {t("settingsPayments.fee.exampleTitle", {
+          amount: usd(example.chargeCents),
+        })}
+      </h4>
+      <dl className={styles.details}>
+        <div>
+          <dt>{t("settingsPayments.fee.exampleFee")}</dt>
+          <dd>{usd(example.feeCents)}</dd>
+        </div>
+        <div>
+          <dt>{t("settingsPayments.fee.exampleReceive")}</dt>
+          <dd>{usd(example.contractorReceivesCents)}</dd>
+        </div>
+      </dl>
+      <p>{t("settingsPayments.fee.note")}</p>
+    </section>
+  );
+}
+
 export default function ContractorPaymentsSettings() {
   const { t } = useTranslation();
   const searchParams = useSearchParams();
@@ -224,6 +281,8 @@ export default function ContractorPaymentsSettings() {
           <li>{t("settingsPayments.features.payoutsToYou")}</li>
         </ul>
 
+        {status?.cardFee ? <CardFeeDisclosure fee={status.cardFee} /> : null}
+
         <div className={styles.actions}>
           {phase === "coming_soon" ? (
             <p className={styles.hint}>{t("settingsPayments.comingSoonHint")}</p>
@@ -232,7 +291,7 @@ export default function ContractorPaymentsSettings() {
             <button
               type="button"
               className={styles.primaryBtn}
-              disabled={actionLoading || loading || phase === "coming_soon"}
+              disabled={actionLoading || loading || !status?.cardFee}
               onClick={startOnboarding}
             >
               {actionLoading

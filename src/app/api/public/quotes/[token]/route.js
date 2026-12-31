@@ -247,6 +247,7 @@ export async function GET(_request, { params }) {
             phone: companyProfile?.phone || "",
             businessAddress: companyProfile?.businessAddress || "",
             poBoxAddress: companyProfile?.poBoxAddress || "",
+            documentLanguage: companyProfile?.documentLanguage || "en",
           },
         },
       }),

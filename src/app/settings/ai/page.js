@@ -60,6 +60,9 @@ export default function SettingsAiConnectPage() {
           <p style={{ fontWeight: 700, margin: "0 0 0.5rem", textAlign: "center" }}>
             {t("settingsAi.pitchTitle")}
           </p>
+          <p style={{ margin: "0 0 0.65rem", lineHeight: 1.45, fontSize: "0.92rem" }}>
+            {t("settingsAi.pitchHero")}
+          </p>
           <ul style={{ margin: "0 0 0.5rem", paddingLeft: "1.2rem", lineHeight: 1.5 }}>
             <li>{t("settingsAi.pitch1")}</li>
             <li>{t("settingsAi.pitch2")}</li>
@@ -77,12 +80,17 @@ export default function SettingsAiConnectPage() {
         style={{ maxWidth: 420, margin: "0 auto", textAlign: "center" }}
       >
         {data?.connected ? (
-          <p className={styles.cardDesc} style={{ color: "#15803d", fontWeight: 600 }}>
-            {t("settingsAi.connected", {
-              provider: data.provider || "openai",
-              last4: data.keyLast4 || "****",
-            })}
-          </p>
+          <>
+            <p className={styles.cardDesc} style={{ color: "#15803d", fontWeight: 600 }}>
+              {t("settingsAi.connected", {
+                provider: data.provider || "openai",
+                last4: data.keyLast4 || "****",
+              })}
+            </p>
+            <p className={styles.cardDesc} style={{ fontSize: "0.88rem", lineHeight: 1.45 }}>
+              {t("settingsAi.connectedVisualTip")}
+            </p>
+          </>
         ) : (
           <p className={styles.cardDesc}>{t("settingsAi.notConnected")}</p>
         )}

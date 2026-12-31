@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import InvoiceBuilder from "@/components/invoices/InvoiceBuilder";
 import InvoiceClientPaymentsGuide from "@/components/invoices/InvoiceClientPaymentsGuide";
 import InvoiceListCard from "@/components/invoices/InvoiceListCard";
+import InvoiceRefundDialog from "@/components/invoices/InvoiceRefundDialog";
 import styles from "./invoices.module.css";
 import { useTranslation } from "react-i18next";
 import { apiFetch, getJsonOrThrow } from "@/lib/client-auth";
@@ -28,13 +29,21 @@ import {
   sumInvoiceLineItemsTotals,
 } from "@/lib/invoice-line-items";
 import {
+  customerDocumentServices,
+  foldOverheadAndProfitLines,
+} from "@/lib/trade-estimate-pricing";
+import { customerDocumentPretaxTotal } from "@/lib/estimate-stored-totals";
+import {
   COMPUTED_INVOICE_STATUSES,
+  computeInvoicePaymentState,
+  invoiceBalance,
   normalizeMoney,
   resolveInvoiceStatus,
 } from "@/lib/invoice-payments";
 import {
   computeManualInvoiceTotals,
   normalizeTaxRate,
+  resolveInvoiceTotalsForEdit,
   taxRateFromState,
 } from "@/lib/invoice-tax";
 import { buildFieldBasePoweredByHtml } from "@/lib/fieldbase-document-branding";
@@ -87,7 +96,9 @@ function invoiceRecordToForm(invoice = {}, { preserveInvoiceDate = false } = {})
     dueDate: invoice.dueDate || "",
     status: invoice.status || "Draft",
     preferredPaymentMethod: invoice.preferredPaymentMethod || "cash",
-    lineItems: normalizeInvoiceLineItemsForForm(invoice.lineItems),
+    lineItems: normalizeInvoiceLineItemsForForm(
+      foldOverheadAndProfitLines(invoice.lineItems),
+    ),
     notes: invoice.notes || "",
     internalNotes: invoice.internalNotes || "",
   };
@@ -110,6 +121,10 @@ const INVOICE_STATUS_VALUES = [
   "Viewed",
   "Partial",
   "Paid",
+  "Partly refunded",
+  "Refunded",
+  "Disputed",
+  "Dispute lost",
   "Overdue",
   "Cancelled",
 ];
@@ -153,7 +168,7 @@ const REFERENCE_REQUIRED_METHODS = new Set([
 const NOTES_REQUIRED_METHODS = new Set(["cash", "other"]);
 
 const initialPaymentDraft = (invoice) => ({
-  amount: String(invoice.balanceDue || invoice.amount || ""),
+  amount: String(invoiceBalance(invoice) || ""),
   method: invoice.preferredPaymentMethod || "bank_transfer",
   date: todayIso(),
   reference: "",
@@ -181,6 +196,7 @@ export default function InvoicesPageClient({ initialList = null }) {
   const [paymentDraftById, setPaymentDraftById] = useState({});
   const [openPaymentFormId, setOpenPaymentFormId] = useState("");
   const [savingPaymentId, setSavingPaymentId] = useState("");
+  const [refundInvoice, setRefundInvoice] = useState(null);
   const searchParams = useSearchParams();
   const showClientPaymentsBanner =
     searchParams.get("focus") === "client-payments";
@@ -216,13 +232,20 @@ export default function InvoicesPageClient({ initialList = null }) {
 
   const formTotals = useMemo(() => {
     const lineSubtotal = sumInvoiceLineItemsTotals(form.lineItems);
-    const live = computeManualInvoiceTotals({
+    const live = resolveInvoiceTotalsForEdit({
       lineSubtotal,
       amount: form.amount,
       taxRate: form.taxRate,
+      stored: selectedInvoice,
     });
     const paid = Number(selectedInvoice?.paidAmount || 0);
-    const balance = Math.max(0, Number((live.total - paid).toFixed(2)));
+    const { refundedAmount, disputeLostAmount } = computeInvoicePaymentState(
+      selectedInvoice || {},
+    );
+    const balance = Math.max(
+      0,
+      Number((live.total - paid - refundedAmount - disputeLostAmount).toFixed(2)),
+    );
     return {
       subtotal: live.subtotal,
       tax: live.tax,
@@ -358,7 +381,16 @@ export default function InvoicesPageClient({ initialList = null }) {
       printableInvoice = invoice;
     }
 
-    const printableItems = normalizeInvoiceLineItemsForSave(printableInvoice.lineItems);
+    const printableItems = normalizeInvoiceLineItemsForSave(
+      customerDocumentServices(
+        printableInvoice.lineItems,
+        customerDocumentPretaxTotal(
+          printableInvoice.subtotal,
+          printableInvoice.tax,
+          printableInvoice.amount || printableInvoice.total,
+        ),
+      ),
+    );
     const lineRows = printableItems
       .map((line) => {
         const qty = Number(line.quantity ?? line.qty ?? 1) || 1;
@@ -376,6 +408,17 @@ export default function InvoicesPageClient({ initialList = null }) {
       ? `<table><thead><tr><th>${escapeHtml(t("invoices.lineItems.title", { defaultValue: "Line items" }))}</th><th>${escapeHtml(t("invoices.labels.amount", { defaultValue: "Amount" }))}</th></tr></thead><tbody>${lineRows}</tbody></table>`
       : "";
     const partyHtml = buildInvoicePartyHtmlBlock(printableInvoice);
+    const returned = computeInvoicePaymentState(printableInvoice);
+    const returnRows = [
+      ["invoices.returns.refundedLabel", returned.refundedAmount],
+      ["invoices.returns.lostLabel", returned.disputeLostAmount],
+    ]
+      .filter(([, value]) => value > 0)
+      .map(
+        ([key, value]) =>
+          `<tr><th>${escapeHtml(t(key))}</th><td>$${value.toFixed(2)}</td></tr>`,
+      )
+      .join("");
     const bodyHtml = `
       <h1>${escapeHtml(t("invoices.listTitle", { defaultValue: "Invoice" }))}</h1>
       <p class="meta">${escapeHtml(printableInvoice.invoiceNumber || "")} · ${escapeHtml(printableInvoice.clientName || "")}</p>
@@ -383,7 +426,8 @@ export default function InvoicesPageClient({ initialList = null }) {
       <table><tbody>
         <tr><th>${escapeHtml(t("invoices.labels.amount", { defaultValue: "Amount" }))}</th><td>$${Number(printableInvoice.amount || 0).toFixed(2)}</td></tr>
         <tr><th>${escapeHtml(t("invoices.labels.paid", { defaultValue: "Paid" }))}</th><td>$${Number(printableInvoice.paidAmount || 0).toFixed(2)}</td></tr>
-        <tr><th>${escapeHtml(t("invoices.labels.balance", { defaultValue: "Balance" }))}</th><td>$${Number(printableInvoice.balanceDue || printableInvoice.amount || 0).toFixed(2)}</td></tr>
+        <tr><th>${escapeHtml(t("invoices.labels.balance", { defaultValue: "Balance" }))}</th><td>$${invoiceBalance(printableInvoice).toFixed(2)}</td></tr>
+        ${returnRows}
         <tr><th>${escapeHtml(t("invoices.labels.dueDate", { defaultValue: "Due date" }))}</th><td>${escapeHtml(printableInvoice.dueDate || "—")}</td></tr>
         <tr><th>${escapeHtml(t("invoices.labels.status", { defaultValue: "Status" }))}</th><td>${escapeHtml(printableInvoice.status || "")}</td></tr>
       </tbody></table>
@@ -426,7 +470,7 @@ export default function InvoicesPageClient({ initialList = null }) {
 
   const validatePaymentDraft = (draft, invoice) => {
     const amount = Number(String(draft.amount || "").replace(/[^0-9.]/g, ""));
-    const balance = Number(invoice.balanceDue || invoice.amount || 0);
+    const balance = invoiceBalance(invoice);
     const method = String(draft.method || "other").toLowerCase();
 
     if (!Number.isFinite(amount) || amount <= 0)
@@ -602,10 +646,11 @@ export default function InvoicesPageClient({ initialList = null }) {
       return null;
     }
 
-    const liveTotals = computeManualInvoiceTotals({
+    const liveTotals = resolveInvoiceTotalsForEdit({
       lineSubtotal: lineTotal,
       amount: form.amount || lineTotal,
       taxRate: form.taxRate,
+      stored: selectedInvoice,
     });
     const payload = {
       ...form,
@@ -714,6 +759,23 @@ export default function InvoicesPageClient({ initialList = null }) {
     }
   };
 
+  useEffect(() => {
+    if (typeof window === "undefined") return undefined;
+    window.__fieldbaseInvoiceSnapshot = () => ({
+      notes: form?.notes || "",
+      lineItems: (Array.isArray(form?.lineItems) ? form.lineItems : []).map((row) => ({
+        description: row.description || row.label || "",
+        qty: row.quantity ?? row.qty,
+        unitPrice: row.unitPrice ?? row.rate,
+      })),
+    });
+    return () => {
+      if (window.__fieldbaseInvoiceSnapshot) {
+        delete window.__fieldbaseInvoiceSnapshot;
+      }
+    };
+  }, [form]);
+
   const runInvoiceAI = async () => {
     setAiLoading(true);
     setError("");
@@ -778,7 +840,9 @@ export default function InvoicesPageClient({ initialList = null }) {
       amount: invoice.amount || "",
       dueDate: invoice.dueDate || "",
       preferredPaymentMethod: invoice.preferredPaymentMethod || "bank_transfer",
-      lineItems: normalizeInvoiceLineItemsForForm(invoice.lineItems),
+      lineItems: normalizeInvoiceLineItemsForForm(
+      foldOverheadAndProfitLines(invoice.lineItems),
+    ),
       notes: invoice.notes || "",
       internalNotes: invoice.internalNotes || "",
       status: "Draft",
@@ -815,6 +879,8 @@ export default function InvoicesPageClient({ initialList = null }) {
     }));
     setError("");
   };
+
+  const closeRefund = useCallback(() => setRefundInvoice(null), []);
 
   const registerPayment = async (invoice) => {
     const draft = paymentDraftById[invoice._id] || initialPaymentDraft(invoice);
@@ -872,7 +938,7 @@ export default function InvoicesPageClient({ initialList = null }) {
       const res = await apiFetch(`/api/invoices/${invoice._id}/checkout`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ amount: invoice.balanceDue || invoice.amount }),
+        body: JSON.stringify({ amount: invoiceBalance(invoice) }),
       });
       const result = await getJsonOrThrow(
         res,
@@ -883,6 +949,21 @@ export default function InvoicesPageClient({ initialList = null }) {
         throw new Error(t("invoices.errors.stripeCheckoutMissing"));
       }
       return checkoutUrl;
+    },
+    [t],
+  );
+
+  /** Link for the client. It keeps working after a Stripe checkout expires. */
+  const getInvoicePayLink = useCallback(
+    async (invoice) => {
+      const res = await apiFetch(`/api/invoices/${invoice._id}/pay-link`, {
+        cache: "no-store",
+      });
+      const result = await getJsonOrThrow(
+        res,
+        t("invoices.errors.startOnlinePayment"),
+      );
+      return result.data.url;
     },
     [t],
   );
@@ -959,9 +1040,9 @@ export default function InvoicesPageClient({ initialList = null }) {
 
       let checkoutUrl = "";
       try {
-        checkoutUrl = await getInvoiceCheckoutUrl(invoice);
+        checkoutUrl = await getInvoicePayLink(invoice);
       } catch {
-        checkoutUrl = String(invoice.lastCheckoutUrl || "").trim();
+        // The text still goes out with the other payment instructions.
       }
 
       let companyProfile = {};
@@ -980,9 +1061,7 @@ export default function InvoicesPageClient({ initialList = null }) {
         invoice,
         checkoutUrl,
       });
-      const amount = Number(invoice.balanceDue || invoice.amount || 0).toFixed(
-        2,
-      );
+      const amount = invoiceBalance(invoice).toFixed(2);
       const smsBody = [
         t("invoices.messages.invoiceTextMessage", {
           invoice: invoice.invoiceNumber || t("invoices.labels.untitled"),
@@ -1004,18 +1083,18 @@ export default function InvoicesPageClient({ initialList = null }) {
 
   const resolveInvoiceShareData = useCallback(
     async (invoice) => {
-      const checkoutUrl = await getInvoiceCheckoutUrl(invoice);
-      const amount = Number(invoice.balanceDue || invoice.amount || 0).toFixed(2);
+      const payLink = await getInvoicePayLink(invoice);
+      const amount = invoiceBalance(invoice).toFixed(2);
       return {
         title: `${t("invoices.title")}: ${invoice.invoiceNumber || t("invoices.labels.untitled")}`,
         text: t("invoices.messages.invoiceShareText", {
           invoice: invoice.invoiceNumber || t("invoices.labels.untitled"),
           amount,
         }),
-        url: checkoutUrl,
+        url: payLink,
       };
     },
-    [getInvoiceCheckoutUrl, t],
+    [getInvoicePayLink, t],
   );
 
   const lookupEstimate = useCallback(async (rawValue) => {
@@ -1258,6 +1337,7 @@ export default function InvoicesPageClient({ initialList = null }) {
                   onShare={() => resolveInvoiceShareData(invoice)}
                   onChargeOnline={() => payOnline(invoice)}
                   onRegisterPayment={() => startRegisterPayment(invoice)}
+                  onRefund={() => setRefundInvoice(invoice)}
                   onDelete={() => {
                     if (
                       window.confirm(
@@ -1278,6 +1358,21 @@ export default function InvoicesPageClient({ initialList = null }) {
 
       {error && builderOpen ? (
         <div className={styles.builderErrorToast}>{error}</div>
+      ) : null}
+
+      {refundInvoice ? (
+        <InvoiceRefundDialog
+          invoice={refundInvoice}
+          onClose={closeRefund}
+          onRefunded={(updated, amount) => {
+            setInvoices((current) =>
+              current.map((item) => (item._id === updated._id ? updated : item)),
+            );
+            setRefundInvoice(null);
+            setPaymentNoticeTone("success");
+            setPaymentNotice(t("invoices.refund.done", { amount }));
+          }}
+        />
       ) : null}
 
       {openPaymentFormId ? (

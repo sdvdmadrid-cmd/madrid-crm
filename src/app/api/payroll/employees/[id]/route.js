@@ -5,7 +5,7 @@ import {
   encryptSsn,
 } from "@/lib/payroll-pii";
 import {
-  buildEmployeeInsertRow,
+  buildEmployeeUpdateRow,
   serializePayrollEmployee,
 } from "@/lib/payroll-serializer";
 import {
@@ -13,6 +13,7 @@ import {
   deletePayrollEmployeePermanently,
   listEmployeePayrollHistory,
 } from "@/lib/payroll-service";
+import { setPayrollWorkerLoginEnabled } from "@/lib/payroll-employee-auth.js";
 import { applyMutationCsrfGuard } from "@/lib/mutation-guard";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { scopeByTenant } from "@/lib/tenant-scope";
@@ -87,16 +88,13 @@ export async function PATCH(request, { params }) {
     const context = await getAuthenticatedTenantContext(request);
     const subscriptionBlocked = getSubscriptionBlockedResponse(context);
     if (subscriptionBlocked) return subscriptionBlocked;
-    const { authenticated, tenantDbId, role, userId  } = context;
+    const { authenticated, tenantDbId, role } = context;
         if (!authenticated) return unauthenticatedResponse();
     if (!canWrite(role)) return forbiddenResponse();
 
     const { id } = await params;
     const body = await request.json();
-    const row = buildEmployeeInsertRow(body, tenantDbId, { createdByUserId: userId });
-    delete row.created_by;
-    delete row.tenant_id;
-    delete row.user_id;
+    const row = buildEmployeeUpdateRow(body);
 
     if (body.ssn && canManageSensitive(role)) {
       if (!canUsePayrollEncryption()) {
@@ -134,6 +132,17 @@ export async function PATCH(request, { params }) {
 
     if (error) throw new Error(error.message);
     if (!data) return json({ success: false, error: "Employee not found" }, 404);
+
+    if (row.status !== undefined && data.user_id) {
+      // The clock also checks for an active record, so access stops even if this fails.
+      await setPayrollWorkerLoginEnabled({
+        tenantDbId: data.tenant_id,
+        userId: data.user_id,
+        enabled: data.status === "active",
+      }).catch((loginError) => {
+        console.error("[api/payroll/employees/:id][PATCH] login update failed", loginError?.message);
+      });
+    }
 
     return json({ success: true, data: serializePayrollEmployee(data) });
   } catch (error) {

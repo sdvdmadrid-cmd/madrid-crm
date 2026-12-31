@@ -5,6 +5,8 @@ import { buildEstimatePdfBuffer, pdfFilenameForEstimate } from "@/lib/estimate-p
 import { serializeEstimateBase } from "@/lib/estimate-serializer";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import {
+  canRead,
+  forbiddenResponse,
   getAuthenticatedTenantContext,
   getSubscriptionBlockedResponse,
   unauthenticatedResponse,
@@ -45,6 +47,7 @@ export async function GET(request, { params }) {
     if (subscriptionBlocked) return subscriptionBlocked;
     const { tenantDbId, role, authenticated  } = context;
         if (!authenticated) return unauthenticatedResponse();
+    if (!canRead(role)) return forbiddenResponse();
 
     const { id } = await params;
     if (!id) return jsonResponse({ success: false, error: "Invalid estimate id" }, 400);

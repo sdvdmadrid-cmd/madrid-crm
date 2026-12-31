@@ -34,18 +34,36 @@ export async function getReviewSources(tenantId) {
 }
 
 export async function upsertReviewSources(tenantId, patch = {}) {
+  const existing = await getReviewSources(tenantId);
   const now = new Date().toISOString();
+  const nextPlaceId =
+    patch.googlePlaceId !== undefined
+      ? String(patch.googlePlaceId || "").trim().slice(0, 200)
+      : existing?.googlePlaceId || "";
+  const nextGoogleUrl =
+    patch.googleProfileUrl !== undefined
+      ? String(patch.googleProfileUrl || "").trim().slice(0, 500)
+      : existing?.googleProfileUrl || "";
+  const nextYelpUrl =
+    patch.yelpProfileUrl !== undefined
+      ? String(patch.yelpProfileUrl || "").trim().slice(0, 500)
+      : existing?.yelpProfileUrl || "";
+  const nextYelpId =
+    patch.yelpBusinessId !== undefined
+      ? String(patch.yelpBusinessId || "").trim().slice(0, 200)
+      : existing?.yelpBusinessId || "";
+
   const row = {
     tenant_id: tenantId,
-    google_place_id: String(patch.googlePlaceId || "").trim().slice(0, 200) || null,
-    google_profile_url: String(patch.googleProfileUrl || "").trim().slice(0, 500) || null,
-    yelp_business_id: String(patch.yelpBusinessId || "").trim().slice(0, 200) || null,
-    yelp_profile_url: String(patch.yelpProfileUrl || "").trim().slice(0, 500) || null,
+    google_place_id: nextPlaceId || null,
+    google_profile_url: nextGoogleUrl || null,
+    yelp_business_id: nextYelpId || null,
+    yelp_profile_url: nextYelpUrl || null,
     updated_at: now,
   };
 
-  if (patch.yelpProfileUrl && !row.yelp_business_id) {
-    row.yelp_business_id = parseYelpBusinessIdFromUrl(patch.yelpProfileUrl) || null;
+  if (nextYelpUrl && !row.yelp_business_id) {
+    row.yelp_business_id = parseYelpBusinessIdFromUrl(nextYelpUrl) || null;
   }
 
   const { data, error } = await supabaseAdmin

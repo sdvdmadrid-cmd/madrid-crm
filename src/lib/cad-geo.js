@@ -1,6 +1,6 @@
 /**
  * Ground scale for satellite site photos.
- * Uses WGS84 meters-per-degree at the site latitude so CAD inches match the photo, not pixels.
+ * Uses WGS84 meters-per-degree at the site latitude so ground inches match the photo, not pixels.
  */
 
 export const INCHES_PER_METER = 39.3700787402;

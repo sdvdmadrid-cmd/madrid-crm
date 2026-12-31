@@ -222,13 +222,15 @@
 
 .socialRow {
   display: grid;
-  grid-template-columns: 100px 1fr auto;
+  grid-template-columns: 140px 1fr auto;
   gap: 10px;
   align-items: center;
 }
 
 .socialLabel {
-  text-transform: capitalize;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   font-weight: 700;
   color: var(--fb-text-muted, #6b7280);
   font-size: 14px;

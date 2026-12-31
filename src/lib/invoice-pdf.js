@@ -15,8 +15,41 @@ import {
   hasDisplayableInvoiceLineItems,
   normalizeInvoiceLineItemsForSave,
 } from "./invoice-line-items.js";
+import { customerDocumentServices } from "./trade-estimate-pricing.js";
+import { customerDocumentPretaxTotal } from "./estimate-stored-totals.js";
+import { customerFacingEstimateNotes } from "./estimate-pdf-content.js";
 import { renderInvoicePartySection } from "./invoice-party.js";
 import { buildInvoicePaymentInstructions } from "./invoice-client-payment-instructions.js";
+
+const FOOTER_RESERVE = 48;
+
+function contentBottom(doc) {
+  return doc.page.height - doc.page.margins.bottom - FOOTER_RESERVE;
+}
+
+function resetPdfCursor(doc) {
+  doc.x = doc.page.margins.left;
+}
+
+function ensureInvoicePdfSpace(doc, height) {
+  if (doc.y + height > contentBottom(doc)) {
+    doc.addPage();
+    resetPdfCursor(doc);
+    doc.y = doc.page.margins.top;
+  }
+}
+
+function writeFlowText(doc, text, pageWidth, options = {}) {
+  resetPdfCursor(doc);
+  const value = String(text ?? "");
+  const height = doc.heightOfString(value, { width: pageWidth, ...options });
+  ensureInvoicePdfSpace(doc, height + 2);
+  resetPdfCursor(doc);
+  doc.text(value, doc.page.margins.left, doc.y, {
+    width: pageWidth,
+    ...options,
+  });
+}
 
 function renderInvoicePdfFooter(doc, companyName = "") {
   const pageWidth = doc.page.width - doc.page.margins.left - doc.page.margins.right;
@@ -41,7 +74,12 @@ function renderInvoicePdfFooter(doc, companyName = "") {
 }
 
 function renderInvoiceLineItemsTable(doc, invoice, pageWidth) {
-  const items = normalizeInvoiceLineItemsForSave(invoice.lineItems);
+  const items = normalizeInvoiceLineItemsForSave(
+    customerDocumentServices(
+      invoice.lineItems,
+      customerDocumentPretaxTotal(invoice.subtotal, invoice.tax, invoice.amount ?? invoice.total),
+    ),
+  );
   if (!hasDisplayableInvoiceLineItems(items)) return;
 
   const tableLeft = doc.page.margins.left;
@@ -51,8 +89,11 @@ function renderInvoiceLineItemsTable(doc, invoice, pageWidth) {
   const colTotalW = 72;
   const headerH = 22;
 
+  resetPdfCursor(doc);
   doc.moveDown(0.8);
-  doc.font("Helvetica-Bold").fontSize(11).fillColor("#0f172a").text("Line Items");
+  ensureInvoicePdfSpace(doc, headerH + 36);
+  doc.font("Helvetica-Bold").fontSize(11).fillColor("#0f172a");
+  writeFlowText(doc, "Line Items", pageWidth);
   doc.moveDown(0.25);
 
   const headerY = doc.y;
@@ -69,15 +110,25 @@ function renderInvoiceLineItemsTable(doc, invoice, pageWidth) {
     align: "right",
   });
   doc.y = headerY + headerH + 4;
+  resetPdfCursor(doc);
 
   doc.font("Helvetica").fontSize(10).fillColor("#0f172a");
   for (const item of items) {
-    const rowY = doc.y;
     const qty = Number(item.quantity ?? item.qty ?? 1) || 1;
     const unit = Number(item.unitPrice || 0);
     const lineTotal = computeInvoiceLineItemTotal(item);
     const label = getInvoiceLineItemDescription(item);
+    const descHeight = doc.heightOfString(label, { width: colDescW - 8 });
+    const rowH = Math.max(16, descHeight + 6);
 
+    if (doc.y + rowH > contentBottom(doc)) {
+      doc.addPage();
+      resetPdfCursor(doc);
+      doc.y = doc.page.margins.top;
+      doc.font("Helvetica").fontSize(10).fillColor("#0f172a");
+    }
+
+    const rowY = doc.y;
     doc.text(label, tableLeft + 8, rowY, { width: colDescW - 8 });
     doc.text(String(qty), tableLeft + colDescW, rowY, { width: colQtyW, align: "right" });
     doc.text(formatMoney(unit), tableLeft + colDescW + colQtyW, rowY, {
@@ -88,7 +139,8 @@ function renderInvoiceLineItemsTable(doc, invoice, pageWidth) {
       width: colTotalW,
       align: "right",
     });
-    doc.y = rowY + 16;
+    doc.y = rowY + rowH;
+    resetPdfCursor(doc);
   }
 }
 
@@ -100,12 +152,20 @@ function renderInvoicePaymentSection(doc, invoice, companyProfile, checkoutUrl, 
   });
   if (!textLines.length) return;
 
+  resetPdfCursor(doc);
   doc.moveDown(0.8);
-  doc.font("Helvetica-Bold").fontSize(11).fillColor("#0f172a").text("How to pay");
+  doc.font("Helvetica-Bold").fontSize(11).fillColor("#0f172a");
+  writeFlowText(doc, "How to pay", pageWidth);
   doc.moveDown(0.25);
   doc.font("Helvetica").fontSize(10).fillColor("#475569");
   for (const line of textLines) {
-    doc.text(String(line), { width: pageWidth });
+    const isPayLink = Boolean(checkoutUrl) && String(line).includes(checkoutUrl);
+    writeFlowText(
+      doc,
+      String(line),
+      pageWidth,
+      isPayLink ? { link: checkoutUrl } : {},
+    );
   }
 }
 
@@ -143,13 +203,26 @@ export async function buildInvoicePdfBuffer({
   });
 
   renderInvoicePartySection(doc, invoice, pageWidth);
+  resetPdfCursor(doc);
 
   doc.moveDown(0.5);
-  doc.font("Helvetica-Bold").fontSize(11).text("Amount Due");
-  doc.font("Helvetica-Bold").fontSize(14).text(formatMoney(invoice.balanceDue ?? invoice.amount));
+  doc.font("Helvetica-Bold").fontSize(11).fillColor("#0f172a");
+  writeFlowText(doc, "Amount Due", pageWidth);
+  doc.font("Helvetica-Bold").fontSize(14).fillColor("#0f172a");
+  writeFlowText(doc, formatMoney(invoice.balanceDue ?? invoice.amount), pageWidth);
   doc.font("Helvetica").fontSize(10).fillColor("#475569");
-  doc.text(`Paid: ${formatMoney(invoice.paidAmount || 0)}`);
-  doc.text(`Invoice total: ${formatMoney(invoice.amount || 0)}`);
+  writeFlowText(doc, `Paid: ${formatMoney(invoice.paidAmount || 0)}`, pageWidth);
+  if (invoice.refundedAmount > 0) {
+    writeFlowText(doc, `Refunded: ${formatMoney(invoice.refundedAmount)}`, pageWidth);
+  }
+  if (invoice.disputeLostAmount > 0) {
+    writeFlowText(
+      doc,
+      `Returned by the card company: ${formatMoney(invoice.disputeLostAmount)}`,
+      pageWidth,
+    );
+  }
+  writeFlowText(doc, `Invoice total: ${formatMoney(invoice.amount || 0)}`, pageWidth);
 
   renderInvoiceLineItemsTable(doc, invoice, pageWidth);
 
@@ -157,16 +230,17 @@ export async function buildInvoicePdfBuffer({
     doc,
     invoice,
     companyProfile,
-    checkoutUrl || invoice.lastCheckoutUrl || "",
+    checkoutUrl,
     pageWidth,
   );
 
   if (invoice.notes) {
+    resetPdfCursor(doc);
     doc.moveDown(0.8);
-    doc.font("Helvetica-Bold").fontSize(11).fillColor("#0f172a").text("Work Performed");
-    doc.font("Helvetica").fontSize(10).fillColor("#475569").text(String(invoice.notes), {
-      width: pageWidth,
-    });
+    doc.font("Helvetica-Bold").fontSize(11).fillColor("#0f172a");
+    writeFlowText(doc, "Work Performed", pageWidth);
+    doc.font("Helvetica").fontSize(10).fillColor("#475569");
+    writeFlowText(doc, customerFacingEstimateNotes(invoice.notes), pageWidth);
   }
 
   renderInvoicePdfFooter(doc, companyName);

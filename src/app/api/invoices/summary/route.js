@@ -4,6 +4,8 @@ import {
 } from "@/lib/invoice-revenue-summary";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import {
+  canRead,
+  forbiddenResponse,
   getAuthenticatedTenantContext,
   getSubscriptionBlockedResponse,
   unauthenticatedResponse,
@@ -47,6 +49,7 @@ export async function GET(request) {
     if (subscriptionBlocked) return subscriptionBlocked;
     const { authenticated, tenantDbId, role  } = context;
         if (!authenticated) return unauthenticatedResponse();
+    if (!canRead(role)) return forbiddenResponse();
 
     const scope = new URL(request.url).searchParams.get("scope") || "tenant";
     const cacheKey = summaryCacheKey(tenantDbId, role, scope);

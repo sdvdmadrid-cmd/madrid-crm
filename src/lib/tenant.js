@@ -6,9 +6,10 @@ import {
   canWriteOperationalData,
   getRoleCapabilities,
   isSuperAdminRole,
+  isWorkerRole,
   normalizeAppRole,
 } from "@/lib/access-control";
-import { getSessionFromRequest } from "@/lib/auth";
+import { clearSessionCookie, getSessionFromRequest } from "@/lib/auth";
 import { applyComplimentarySessionFields } from "@/lib/complimentary-access";
 import {
   getSupabaseUserFromRequest,
@@ -21,6 +22,12 @@ import {
   SUBSCRIPTION_ALLOWED_PAGE_PREFIXES,
 } from "@/lib/subscription-access-core";
 import { requireBusinessAccess } from "@/lib/subscription-access";
+import { resolveCachedSessionRole } from "@/lib/session-role";
+import {
+  isWorkerRequestAllowed,
+  isWorkerSessionCurrent,
+  workerForbiddenResponse,
+} from "@/lib/worker-api-access";
 
 function isBusinessApiPath(request) {
   try {
@@ -36,7 +43,71 @@ function isBusinessApiPath(request) {
   }
 }
 
+function anonymousContext() {
+  return {
+    tenantId: null,
+    tenantDbId: null,
+    role: null,
+    userId: null,
+    email: null,
+    name: "",
+    businessType: "",
+    isSubscribed: false,
+    billPaymentsSubscribed: false,
+    trialEndDate: null,
+    isSuperAdmin: false,
+    authenticated: false,
+    capabilities: getRoleCapabilities(null),
+  };
+}
+
+/**
+ * Closed requests carry no identity, so a route that forgets to return the blocked
+ * response still answers as if nobody were signed in.
+ */
+function closedContext(response) {
+  return { ...anonymousContext(), subscriptionBlockedResponse: response };
+}
+
+function workerCheckUnavailableResponse() {
+  return Response.json(
+    { success: false, error: "Unable to check this login right now. Please try again." },
+    { status: 503, headers: { "Cache-Control": "private, no-store" } },
+  );
+}
+
+/** Signs the browser out too, so an ended worker session cannot loop back in. */
+export function endedSessionResponse() {
+  return Response.json(
+    { success: false, error: "Unauthenticated", code: "SESSION_ENDED" },
+    {
+      status: 401,
+      headers: { "Cache-Control": "private, no-store", "Set-Cookie": clearSessionCookie() },
+    },
+  );
+}
+
+/** Rebuilds a cookie-only context when the cached "worker" role turns out to be an owner. */
+async function resolveFallbackContext(session, fallback) {
+  if (!isWorkerRole(fallback.role)) return fallback;
+  const resolved = await resolveCachedSessionRole(session);
+  if (resolved.state === "ended") return closedContext(endedSessionResponse());
+  if (resolved.state === "unknown") return closedContext(workerCheckUnavailableResponse());
+  if (resolved.role === fallback.role) return fallback;
+  const capabilities = getRoleCapabilities(resolved.role);
+  return {
+    ...fallback,
+    role: resolved.role,
+    isAdmin: capabilities.isAdmin,
+    isSuperAdmin: capabilities.isSuperAdmin,
+    capabilities,
+  };
+}
+
 async function enforceBusinessAccessForRequest(request, context) {
+  if (context?.authenticated && isWorkerRole(context.role)) {
+    return isWorkerRequestAllowed(request) ? context : closedContext(workerForbiddenResponse());
+  }
   if (!request || !context?.authenticated || !isBusinessApiPath(request)) {
     return context;
   }
@@ -82,21 +153,7 @@ export function getTenantContext(request) {
   // No header fallback — never trust client-supplied tenant/role headers.
   // The middleware enforces auth on protected routes; unauthenticated callers
   // hitting public routes (webhooks etc.) must supply tenantId explicitly.
-  return {
-    tenantId: null,
-    tenantDbId: null,
-    role: null,
-    userId: null,
-    email: null,
-    name: "",
-    businessType: "",
-    isSubscribed: false,
-    billPaymentsSubscribed: false,
-    trialEndDate: null,
-    isSuperAdmin: false,
-    authenticated: false,
-    capabilities: getRoleCapabilities(null),
-  };
+  return anonymousContext();
 }
 
 export async function getAuthenticatedTenantContext(request) {
@@ -106,6 +163,8 @@ export async function getAuthenticatedTenantContext(request) {
   }
 
   const fallback = getTenantContext(request);
+  const cookieOnlyContext = async () =>
+    enforceBusinessAccessForRequest(request, await resolveFallbackContext(session, fallback));
 
   try {
     const { user, error } = await getSupabaseUserFromRequest(request);
@@ -114,11 +173,11 @@ export async function getAuthenticatedTenantContext(request) {
         "[tenant] Failed to resolve Supabase user from request",
         error,
       );
-      return enforceBusinessAccessForRequest(request, fallback);
+      return cookieOnlyContext();
     }
 
     if (!user?.id) {
-      return enforceBusinessAccessForRequest(request, fallback);
+      return cookieOnlyContext();
     }
 
     const profile = await resolveProfileForUser(user, {
@@ -127,6 +186,10 @@ export async function getAuthenticatedTenantContext(request) {
     });
     const normalized = normalizeAuthUser(user, profile);
     const capabilities = getRoleCapabilities(normalized.role);
+
+    if (isWorkerRole(normalized.role) && !isWorkerSessionCurrent({ session, user })) {
+      return closedContext(endedSessionResponse());
+    }
 
     return enforceBusinessAccessForRequest(
       request,
@@ -151,7 +214,7 @@ export async function getAuthenticatedTenantContext(request) {
     );
   } catch (error) {
     console.error("[tenant] Unexpected Supabase user resolution error", error);
-    return enforceBusinessAccessForRequest(request, fallback);
+    return cookieOnlyContext();
   }
 }
 

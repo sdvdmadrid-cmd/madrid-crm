@@ -43,7 +43,9 @@ function ConnectAiForm() {
       if (!res.ok || !payload.success) {
         throw new Error(payload.error || "No se pudo conectar");
       }
-      setSuccess("Listo. Tu OpenAI quedó ligado a tu empresa. Ya puedes cerrar esta página.");
+      setSuccess(
+        "Listo. Diseño sobre fotos, estimados visuales y mockups usan tu clave — puedes cerrar esta página.",
+      );
       setApiKey("");
     } catch (err) {
       setError(err.message || "Error al conectar");

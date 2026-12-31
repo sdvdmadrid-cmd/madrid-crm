@@ -12,7 +12,7 @@ import { createInvoiceFromJob } from "./job-invoice-service.js";
 import { supabaseAdmin } from "./supabase-admin.js";
 import { PAYROLL_TABLES } from "./payroll-constants.js";
 import { serializePayrollEmployee } from "./payroll-serializer.js";
-import { buildRunLineFromTimeEntries, groupTimeEntriesByEmployee } from "./payroll-time-utils.js";
+import { importTimeEntriesForRun } from "./payroll-time-service.js";
 
 export async function aiSearchPayrollEmployees(tenantDbId, query = "") {
   const { data, error } = await supabaseAdmin
@@ -155,52 +155,8 @@ export async function aiRunPayrollForWeek(tenantDbId, role, userId, scheduleType
 
   if (error) throw new Error(error.message);
 
-  const { data: employees } = await supabaseAdmin
-    .from(PAYROLL_TABLES.EMPLOYEES)
-    .select("id, hourly_rate")
-    .eq("tenant_id", tenantDbId)
-    .eq("status", "active");
-
-  const { data: timeEntries } = await supabaseAdmin
-    .from(PAYROLL_TABLES.TIME_ENTRIES)
-    .select("employee_id, hours, hourly_rate, entry_type")
-    .eq("tenant_id", tenantDbId)
-    .in("status", ["submitted", "approved"])
-    .gte("created_at", `${period.periodStart}T00:00:00Z`)
-    .lte("created_at", `${period.periodEnd}T23:59:59Z`);
-
-  const grouped = groupTimeEntriesByEmployee(
-    (timeEntries || []).map((entry) => ({
-      employeeId: entry.employee_id,
-      hours: entry.hours,
-      entryType: entry.entry_type,
-      hourlyRate: entry.hourly_rate,
-    })),
-  );
-
-  const now = new Date().toISOString();
-  for (const emp of employees || []) {
-    const entries = grouped.get(emp.id);
-    if (!entries?.length) continue;
-
-    const line = buildRunLineFromTimeEntries(entries, settings, resolvedSchedule);
-    const totalHours =
-      line.hoursRegular + line.hoursOvertime + line.ptoHours + line.sickHours;
-    if (totalHours <= 0) continue;
-
-    await supabaseAdmin.from(PAYROLL_TABLES.RUN_ITEMS).insert({
-      tenant_id: tenantDbId,
-      run_id: run.id,
-      employee_id: emp.id,
-      hours_regular: line.hoursRegular,
-      hours_overtime: line.hoursOvertime,
-      pto_hours: line.ptoHours,
-      sick_hours: line.sickHours,
-      hourly_rate: line.hourlyRate || emp.hourly_rate,
-      created_at: now,
-      updated_at: now,
-    });
-  }
+  // Marks the entries as taken, so another run cannot pay the same hours again.
+  await importTimeEntriesForRun({ tenantDbId, role, runId: run.id, actorUserId: userId });
 
   const calculated = await calculatePayrollRun({ tenantDbId, role, runId: run.id });
 

@@ -5,6 +5,7 @@ import {
 } from "@/lib/bills-expenses-service";
 import { applyMutationCsrfGuard } from "@/lib/mutation-guard";
 import {
+  canRead,
   canWrite,
   forbiddenResponse,
   getAuthenticatedTenantContext,
@@ -25,6 +26,7 @@ export async function GET(request) {
     if (subscriptionBlocked) return subscriptionBlocked;
     const { authenticated, tenantDbId, role  } = context;
         if (!authenticated) return unauthenticatedResponse();
+    if (!canRead(role)) return forbiddenResponse();
 
     const { searchParams } = new URL(request.url);
     const format = String(searchParams.get("format") || "").toLowerCase();

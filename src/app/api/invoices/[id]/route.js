@@ -1,3 +1,5 @@
+import { expireStaleInvoiceCheckouts } from "@/lib/invoice-checkout-sessions";
+import { isCancelledInvoice } from "@/lib/invoice-pay-state";
 import {
   computeInvoicePaymentState,
   normalizeMoney,
@@ -15,10 +17,11 @@ import {
   sumInvoiceLineItemsTotals,
 } from "@/lib/invoice-line-items";
 import {
-  computeManualInvoiceTotals,
   invoiceMoneyToCents,
   normalizeTaxRate,
+  resolveInvoiceTotalsForEdit,
 } from "@/lib/invoice-tax";
+import { foldOverheadAndProfitLines } from "@/lib/trade-estimate-pricing";
 import { normalizeBaseNumber } from "@/lib/quote-numbering";
 import { enforceSameOriginForMutation } from "@/lib/request-security";
 import { supabaseAdmin } from "@/lib/supabase-admin";
@@ -30,6 +33,7 @@ import {
 import {
   canDelete,
   canManageSensitive,
+  canRead,
   forbiddenResponse,
   getAuthenticatedTenantContext,
   getSubscriptionBlockedResponse,
@@ -71,6 +75,7 @@ export async function GET(request, { params }) {
         if (!authenticated) {
       return unauthenticatedResponse();
     }
+    if (!canRead(role)) return forbiddenResponse();
 
     const { id } = await params;
     if (!id) return badId();
@@ -174,18 +179,17 @@ export async function PATCH(request, { params }) {
       : Array.isArray(existing.items)
         ? existing.items
         : [];
-    const lineSubtotal = sumInvoiceLineItemsTotals(lineItems);
+    const lineSubtotal = sumInvoiceLineItemsTotals(
+      foldOverheadAndProfitLines(lineItems),
+    );
     const taxRate = normalizeTaxRate(
       "taxRate" in body ? body.taxRate : body.tax_rate ?? existing.tax_rate,
     );
-    const money = computeManualInvoiceTotals({
+    const money = resolveInvoiceTotalsForEdit({
       lineSubtotal,
       amount: merged.amount,
-      taxRate:
-        taxRate ||
-        (Number(existing.subtotal_cents) > 0 && Number(existing.tax_cents) > 0
-          ? (Number(existing.tax_cents) / Number(existing.subtotal_cents)) * 100
-          : 0),
+      taxRate,
+      stored: existing,
     });
     const normalizedAmount =
       money.total > 0 ? money.total : normalizeMoney(merged.amount);
@@ -358,6 +362,19 @@ export async function PATCH(request, { params }) {
 
     if (!data) return notFound();
 
+    // A checkout opened before this edit must not collect more than is owed now.
+    const payableBefore = isCancelledInvoice(existing)
+      ? 0
+      : computeInvoicePaymentState(existing).balanceDue;
+    const payableNow = isCancelledInvoice(data) ? 0 : paymentState.balanceDue;
+    if (payableNow < payableBefore) {
+      await expireStaleInvoiceCheckouts({
+        invoiceId: data.id,
+        tenantId: data.tenant_id,
+        maxBalance: payableNow,
+      });
+    }
+
     return new Response(
       JSON.stringify({ success: true, data: serialize(data) }),
       {
@@ -395,6 +412,9 @@ export async function DELETE(request, { params }) {
 
     const { id } = await params;
     if (!id) return badId();
+
+    // Before the delete, because payment rows (and their session ids) cascade.
+    await expireStaleInvoiceCheckouts({ invoiceId: id, tenantId: tenantDbId });
 
     let query = supabaseAdmin.from(INVOICES).delete().eq("id", id);
     if ((role || "").toLowerCase() !== "super_admin") {

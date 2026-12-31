@@ -3,6 +3,7 @@ import {
   isCronAuthorized,
   unauthorizedCronResponse,
 } from "@/lib/cron-auth";
+import { retryOwedDisputeRecoveries } from "@/lib/invoice-returns-sync";
 import { recoverPendingStripeWebhookEvents } from "@/lib/stripe-webhook-processing";
 
 export const runtime = "nodejs";
@@ -21,6 +22,16 @@ function parseLimit(value, fallback) {
   const n = Number(value);
   if (!Number.isFinite(n)) return fallback;
   return Math.min(Math.max(Math.trunc(n), 1), 100);
+}
+
+/** Its own failure must not hide the result of the webhook recovery. */
+async function retryDisputes(limit) {
+  try {
+    return await retryOwedDisputeRecoveries({ limit });
+  } catch (error) {
+    console.error("[api/payments/webhooks/stripe/recover] dispute retry", error);
+    return { scanned: 0, failed: 1 };
+  }
 }
 
 /**
@@ -60,6 +71,8 @@ async function handleRecover(request) {
       maxAttempts,
     });
 
+    const disputeRecoveries = await retryDisputes(limit);
+
     const recovered = result.results.filter((row) => row.status === "recovered").length;
     const busy = result.results.filter((row) => row.status === "busy").length;
     const failed = result.results.filter((row) => row.status === "failed").length;
@@ -74,6 +87,7 @@ async function handleRecover(request) {
       busy,
       failed,
       results: result.results,
+      disputeRecoveries,
       sideEffects: {
         scanned: sideEffects.scanned || 0,
         completed: sideEffectCompleted,

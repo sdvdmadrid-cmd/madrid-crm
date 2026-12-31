@@ -1,4 +1,6 @@
 import { serializeInvoiceTaxFields } from "./invoice-tax.js";
+import { customerDocumentServices } from "./trade-estimate-pricing.js";
+import { customerDocumentPretaxTotal } from "./estimate-stored-totals.js";
 
 const ALLOWED_PAYMENT_METHODS = new Set([
   "bank_transfer",
@@ -56,7 +58,40 @@ export function sanitizePaymentEntry(value = {}) {
       .slice(0, 500),
     date,
     createdAt: new Date().toISOString(),
+    ...sanitizeReturnFields(value, amount),
   };
+}
+
+/** Only card payments with a refund or dispute carry these fields. */
+function sanitizeReturnFields(value, amount) {
+  const refundedAmount = Math.min(normalizeMoney(value.refundedAmount), amount);
+  const disputeLostAmount = Math.min(
+    normalizeMoney(value.disputeLostAmount),
+    normalizeMoney(amount - refundedAmount),
+  );
+  const disputed = normalizeMoney(value.openDispute?.amount);
+  const recovery = sanitizeRecovery(value.disputeRecovery);
+  return {
+    ...(recovery ? { disputeRecovery: recovery } : {}),
+    ...(refundedAmount > 0 ? { refundedAmount } : {}),
+    ...(disputeLostAmount > 0 ? { disputeLostAmount } : {}),
+    ...(disputed > 0
+      ? {
+          openDispute: {
+            amount: disputed,
+            dueBy: String(value.openDispute.dueBy || "").slice(0, 40),
+          },
+        }
+      : {}),
+  };
+}
+
+const RECOVERY_RESULTS = ["taken", "owed", "review", "mistaken"];
+
+/** What was, or still has to be, taken from the contractor after a dispute. */
+function sanitizeRecovery(value) {
+  const entries = RECOVERY_RESULTS.map((key) => [key, normalizeMoney(value?.[key])]);
+  return entries.some(([, amount]) => amount > 0) ? Object.fromEntries(entries) : null;
 }
 
 export function validatePaymentInput(value = {}, options = {}) {
@@ -141,7 +176,10 @@ export function serializeInvoiceRow(doc = {}) {
     propertyAddress: doc.property_address || "",
     amount: amount ? String(amount) : "",
     dueDate: doc.due_date ? String(doc.due_date).slice(0, 10) : "",
-    lineItems: Array.isArray(doc.items) ? doc.items : [],
+    lineItems: customerDocumentServices(
+      Array.isArray(doc.items) ? doc.items : [],
+      customerDocumentPretaxTotal(taxFields.subtotal, taxFields.tax, amount),
+    ),
     notes: doc.notes || "",
     preferredPaymentMethod: normalizePaymentMethod(doc.preferred_payment_method),
     payments: Array.isArray(doc.payments) ? doc.payments : [],
@@ -168,11 +206,35 @@ export const MANUAL_INVOICE_STATUSES = new Set([
   "Cancelled",
 ]);
 
-export const COMPUTED_INVOICE_STATUSES = new Set([
+/** Decided by payments, refunds and disputes. Sending an invoice must not reset them. */
+export const PAYMENT_INVOICE_STATUSES = new Set([
   "Paid",
   "Partial",
+  "Refunded",
+  "Partly refunded",
+  "Disputed",
+  "Dispute lost",
+]);
+
+export const COMPUTED_INVOICE_STATUSES = new Set([
+  ...PAYMENT_INVOICE_STATUSES,
   "Overdue",
 ]);
+
+/**
+ * What the client still owes. Old rows can hold a zero balance although nothing
+ * was paid, so zero is only trusted once a payment decided the status.
+ */
+export function invoiceBalance(invoice = {}) {
+  const balance = normalizeMoney(invoice.balanceDue);
+  if (balance > 0 || PAYMENT_INVOICE_STATUSES.has(invoice.status)) return balance;
+  return normalizeMoney(invoice.amount);
+}
+
+/** Card checkouts are recorded with the Stripe session or payment id as reference. */
+export function isStripeCardPayment(entry = {}) {
+  return /^(cs|pi)_/.test(String(entry.reference || ""));
+}
 
 export function isInvoiceOverdue(invoice = {}, balanceDue = 0) {
   const amount = normalizeMoney(invoice.amount);
@@ -183,28 +245,57 @@ export function isInvoiceOverdue(invoice = {}, balanceDue = 0) {
   return Number.isFinite(due.getTime()) && due < new Date();
 }
 
+function resolvePaymentStatus({ amount, paidAmount, balanceDue, returns }) {
+  if (returns.openDispute) return "Disputed";
+  const returned = returns.refundedAmount + returns.disputeLostAmount;
+  // Returning a double payment still leaves the invoice fully paid.
+  if (returned > 0 && !(amount > 0 && paidAmount >= amount)) {
+    if (returns.disputeLostAmount > 0) return "Dispute lost";
+    return paidAmount > 0 ? "Partly refunded" : "Refunded";
+  }
+  if (amount > 0 && balanceDue <= 0) return "Paid";
+  if (paidAmount > 0 && balanceDue > 0) return "Partial";
+  return "";
+}
+
+/**
+ * `paidAmount` is what the contractor still has. `balanceDue` is what was never
+ * paid: money that went back to the client does not become owed again.
+ */
 export function computeInvoicePaymentState(invoice = {}) {
   const amount = normalizeMoney(invoice.amount);
   const payments = sanitizePaymentList(invoice.payments || []);
-  const paidAmount = Number(
-    payments
-      .reduce((sum, item) => sum + normalizeMoney(item.amount), 0)
-      .toFixed(2),
-  );
-  const balanceDue = Number(Math.max(0, amount - paidAmount).toFixed(2));
+  const total = (read) =>
+    Number(payments.reduce((sum, item) => sum + (read(item) || 0), 0).toFixed(2));
 
-  let status = "Sent";
-  if (amount > 0 && balanceDue <= 0) {
-    status = "Paid";
-  } else if (paidAmount > 0 && balanceDue > 0) {
-    status = "Partial";
-  }
+  const receivedAmount = total((item) => item.amount);
+  const disputes = payments.map((item) => item.openDispute).filter(Boolean);
+  const returns = {
+    refundedAmount: total((item) => item.refundedAmount),
+    disputeLostAmount: total((item) => item.disputeLostAmount),
+    openDispute: disputes.length
+      ? {
+          amount: total((item) => item.openDispute?.amount),
+          dueBy: disputes.map((item) => item.dueBy).filter(Boolean).sort()[0] || "",
+        }
+      : null,
+    disputeRecovery: Object.fromEntries(
+      RECOVERY_RESULTS.map((key) => [key, total((item) => item.disputeRecovery?.[key])]),
+    ),
+  };
+  const paidAmount = normalizeMoney(
+    receivedAmount - returns.refundedAmount - returns.disputeLostAmount,
+  );
+  const balanceDue = normalizeMoney(Math.max(0, amount - receivedAmount));
 
   return {
     payments,
     paidAmount,
+    receivedAmount,
+    ...returns,
     balanceDue,
-    status,
+    status:
+      resolvePaymentStatus({ amount, paidAmount, balanceDue, returns }) || "Sent",
   };
 }
 
@@ -215,18 +306,22 @@ export function resolveInvoiceStatus(invoice = {}, options = {}) {
   ).trim();
   const amount = normalizeMoney(invoice.amount);
   const paymentState = computeInvoicePaymentState(invoice);
-  const { paidAmount, balanceDue } = paymentState;
+  const { receivedAmount, balanceDue } = paymentState;
 
   if (requested === "Cancelled" || invoice.status === "Cancelled") {
     return "Cancelled";
   }
 
-  if (amount > 0 && balanceDue <= 0) return "Paid";
-  if (paidAmount > 0 && balanceDue > 0) return "Partial";
+  const paymentStatus = resolvePaymentStatus({
+    ...paymentState,
+    amount,
+    returns: paymentState,
+  });
+  if (paymentStatus) return paymentStatus;
 
   if (isInvoiceOverdue(invoice, balanceDue)) return "Overdue";
 
-  if (requested === "Draft" && paidAmount <= 0) return "Draft";
+  if (requested === "Draft" && receivedAmount <= 0) return "Draft";
   if (MANUAL_INVOICE_STATUSES.has(requested)) return requested;
   if (MANUAL_INVOICE_STATUSES.has(invoice.status)) return invoice.status;
 

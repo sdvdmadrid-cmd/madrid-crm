@@ -1,3 +1,4 @@
+import { calculatePayrollRun } from "@/lib/payroll-service";
 import { importTimeEntriesForRun } from "@/lib/payroll-time-service";
 import { applyMutationCsrfGuard } from "@/lib/mutation-guard";
 import {
@@ -29,10 +30,11 @@ export async function POST(request, { params }) {
       runId: id,
       actorUserId: userId,
     });
+    if (result.reopened) await calculatePayrollRun({ tenantDbId, role, runId: id });
 
     return Response.json({ success: true, data: result });
   } catch (error) {
     console.error("[api/payroll/runs/:id/import-time][POST]", error);
-    return Response.json({ success: false, error: error.message }, 500);
+    return Response.json({ success: false, error: error.message }, { status: 500 });
   }
 }

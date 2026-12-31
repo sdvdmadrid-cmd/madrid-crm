@@ -10,6 +10,11 @@ import { isPlatformFeatureEnabled } from "@/lib/platform-feature-flags";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { buildAiErrorPayload, normalizeAiErrorCode } from "@/lib/ai-errors";
 import { getRequestLanguage, runAiCompletion } from "@/lib/ai-service";
+import { invoiceBalance } from "@/lib/invoice-payments";
+import {
+  invoiceCollectedAmount,
+  isCancelledInvoiceStatus,
+} from "@/lib/project-pl-utils";
 
 async function getTenantCrmSnapshot(tenantId) {
   const [
@@ -31,7 +36,7 @@ async function getTenantCrmSnapshot(tenantId) {
       .limit(120),
     supabaseAdmin
       .from("invoices")
-      .select("id,status,total_cents,created_at")
+      .select("id,status,amount,paid_amount,balance_due,created_at")
       .eq("tenant_id", tenantId)
       .order("created_at", { ascending: false })
       .limit(120),
@@ -41,15 +46,14 @@ async function getTenantCrmSnapshot(tenantId) {
   if (jobsError) throw new Error(jobsError.message);
   if (invoicesError) throw new Error(invoicesError.message);
 
-  const paidRevenue = invoices.reduce((sum, row) => {
-    const status = String(row.status || "").toLowerCase();
-    if (status !== "paid") return sum;
-    return sum + Number(row.total_cents || 0);
-  }, 0);
+  const paidRevenue = invoices.reduce(
+    (sum, row) => sum + invoiceCollectedAmount(row),
+    0,
+  );
 
   const openInvoices = invoices.filter((row) => {
-    const status = String(row.status || "").toLowerCase();
-    return status !== "paid";
+    const balance = invoiceBalance({ ...row, balanceDue: row.balance_due });
+    return balance > 0 && !isCancelledInvoiceStatus(row.status);
   }).length;
 
   return {
@@ -58,7 +62,7 @@ async function getTenantCrmSnapshot(tenantId) {
     jobsOpen: jobs.filter((row) => String(row.status || "").toLowerCase() !== "completed").length,
     invoicesTotal: invoices.length,
     invoicesOpen: openInvoices,
-    paidRevenueUsd: Number((paidRevenue / 100).toFixed(2)),
+    paidRevenueUsd: Number(paidRevenue.toFixed(2)),
     latestClients: clients.slice(0, 10).map((row) => row.name).filter(Boolean),
   };
 }

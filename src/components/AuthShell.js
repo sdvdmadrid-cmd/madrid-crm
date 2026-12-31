@@ -291,6 +291,7 @@ export default function AuthShell({ children }) {
   const isPublicEstimatePage = pathname?.startsWith("/estimate/");
   // Public job progress timeline shared with clients (tokenized URL).
   const isPublicProgressPage = pathname?.startsWith("/progress/");
+  const isPublicInvoicePayPage = pathname?.startsWith("/pay/");
   const isPublicSitePage =
     pathname?.startsWith("/site/") || pathname?.startsWith("/sites/");
   const isPublicBillPaymentsPage = pathname?.startsWith("/public/bill-payments");
@@ -303,6 +304,7 @@ export default function AuthShell({ children }) {
     isPublicQuotePage ||
     isPublicEstimatePage ||
     isPublicProgressPage ||
+    isPublicInvoicePayPage ||
     isPublicSitePage ||
     isPublicBillPaymentsPage ||
     isPublicLegalPage ||
@@ -333,7 +335,7 @@ export default function AuthShell({ children }) {
   const [submitting, setSubmitting] = useState(false);
   const websiteStatus = usePublishedWebsiteStatus(
     Boolean(authUser) &&
-      String(authUser?.role || "").toLowerCase() !== "super_admin",
+      !["super_admin", "worker"].includes(String(authUser?.role || "").toLowerCase()),
   );
 
   const safeAuthReplace = useCallback(
@@ -1616,13 +1618,6 @@ export default function AuthShell({ children }) {
     estimates: [
       "M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7",
       "M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z",
-    ],
-    cad: [
-      "M3 3h7v7H3z",
-      "M14 3h7v7h-7z",
-      "M3 14h7v7H3z",
-      "M17 14v7",
-      "M14 17h7",
     ],
     calendar: [
       "M8 2v4",

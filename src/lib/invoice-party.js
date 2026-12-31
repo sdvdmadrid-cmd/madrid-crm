@@ -394,6 +394,7 @@ export function renderInvoicePartySection(doc, invoice, pageWidth) {
   const rightEnd = doc.y;
 
   doc.y = Math.max(leftEnd, rightEnd) + 14;
+  doc.x = doc.page.margins.left;
 }
 
 export function buildInvoicePartyHtmlBlock(invoice = {}) {

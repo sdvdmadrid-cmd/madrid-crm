@@ -15,6 +15,27 @@ describe("invoice-line-items", () => {
     );
   });
 
+  it("keeps a stored line total when leftover cents would drift from qty × unit", () => {
+    assert.equal(
+      computeInvoiceLineItemTotal({
+        quantity: 27.8,
+        unitPrice: 165.2,
+        price: 4592.44,
+      }),
+      4592.44,
+    );
+    const [row] = normalizeInvoiceLineItemsForSave([
+      {
+        description: "Architectural shingles",
+        quantity: 27.8,
+        unitPrice: 165.2,
+        price: 4592.44,
+      },
+    ]);
+    assert.equal(row.price, 4592.44);
+    assert.equal(computeInvoiceLineItemTotal(row), 4592.44);
+  });
+
   it("drops empty rows on save", () => {
     assert.deepEqual(
       normalizeInvoiceLineItemsForSave([

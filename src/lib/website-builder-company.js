@@ -39,6 +39,8 @@ export function normalizeWebsiteCompanyProfile(profile) {
     logoDataUrl: profile.logoDataUrl || profile.logo_data_url || "",
     logoPlacement: profile.logoPlacement || profile.logo_placement || "top-left",
     businessCity: getCompanyCityLine(profile),
+    documentLanguage:
+      profile.documentLanguage || profile.document_language || "en",
   };
 }
 

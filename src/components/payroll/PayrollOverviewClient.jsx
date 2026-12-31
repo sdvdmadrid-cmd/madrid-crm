@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useTranslation } from "react-i18next";
 import PayrollNav from "@/components/payroll/PayrollNav";
+import ShiftReviewPanel from "@/components/payroll/ShiftReviewPanel";
 import { apiFetch } from "@/lib/client-auth";
 import styles from "@/app/payroll/payroll.module.css";
 import "@/i18n";
@@ -64,6 +65,8 @@ export default function PayrollOverviewClient() {
       </header>
 
       <PayrollNav />
+
+      <ShiftReviewPanel />
 
       {error ? <div className={styles.error}>{error}</div> : null}
       {loading ? <p className={styles.muted}>{t("payroll.loading")}</p> : null}

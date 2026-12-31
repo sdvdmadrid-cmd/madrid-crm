@@ -1,6 +1,7 @@
 import { after } from "next/server";
 import Stripe from "stripe";
 import { INNGEST_EVENTS, isInngestEnabled, sendInngestEvent } from "@/lib/inngest";
+import { INVOICE_RETURN_EVENT_TYPES } from "@/lib/invoice-returns-sync";
 import {
   claimStripeWebhookEvent,
   completeStripeWebhookEvent,
@@ -32,6 +33,7 @@ const HANDLED_EVENT_TYPES = new Set([
   "invoice.payment_failed",
   "invoice.paid",
   "account.updated",
+  ...INVOICE_RETURN_EVENT_TYPES,
 ]);
 
 function jsonResponse(payload, status = 200) {

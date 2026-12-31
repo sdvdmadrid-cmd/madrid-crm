@@ -88,7 +88,7 @@ Recommend manual smoke on prod after deploy: create → send → approve.
 | Manual payments | Re-enabled `POST /api/invoices/[id]/payments` |
 | Connect onboarding | UI + API scaffold |
 | Bill payments (wallet) | Separate product surface; E2E updated for Wallet tab |
-| Refunds / disputes | Documented; full automation Phase 2+ |
+| Refunds / disputes | Refund action and webhooks built; a lost dispute is taken back from the contractor's Stripe balance |
 
 See money-flow doc for **$1,000 example** (Stripe ~$29.30, platform ~$7.50, contractor ~$963.20 illustrative).
 
@@ -168,7 +168,7 @@ See money-flow doc for **$1,000 example** (Stripe ~$29.30, platform ~$7.50, cont
 
 1. Phase 0 (done): webhooks, manual pay, idempotency schema, fee helper  
 2. Phase 1: Connect onboarding UI + conditional checkout destination  
-3. Phase 2: instant payouts, milestones, refund automation  
+3. Phase 2: instant payouts, milestones  
 4. Phase 3: subscriptions + usage metering  
 
 Full detail: `docs/payments-money-flow-and-monetization.md`.

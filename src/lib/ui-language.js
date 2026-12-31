@@ -3,16 +3,23 @@ import { useTranslation } from "react-i18next";
 // Ensure i18next is initialized (safe to import multiple times)
 import "@/i18n";
 import i18n, { ensureLocaleLoaded } from "@/i18n";
+import {
+  DEFAULT_UI_LANGUAGE,
+  LEGACY_UI_LANGUAGE_STORAGE_KEY,
+  SUPPORTED_UI_LANGUAGES,
+  UI_LANGUAGE_STORAGE_KEY,
+  readStoredUiLanguageFromStorage,
+  resolveUiLanguage,
+} from "@/lib/ui-language-storage";
 
-export const SUPPORTED_UI_LANGUAGES = ["en", "es", "pl"];
-export const UI_LANGUAGE_STORAGE_KEY = "ui-language";
-export const DEFAULT_UI_LANGUAGE = "en";
-
-/** @param {string} lang */
-export function resolveUiLanguage(lang) {
-  const base = String(lang || "").split("-")[0];
-  return SUPPORTED_UI_LANGUAGES.includes(base) ? base : DEFAULT_UI_LANGUAGE;
-}
+export {
+  DEFAULT_UI_LANGUAGE,
+  LEGACY_UI_LANGUAGE_STORAGE_KEY,
+  SUPPORTED_UI_LANGUAGES,
+  UI_LANGUAGE_STORAGE_KEY,
+  readStoredUiLanguageFromStorage,
+  resolveUiLanguage,
+};
 
 /** @param {string} lang */
 export async function applyUiLanguage(lang) {
@@ -44,6 +51,10 @@ export function useStoredUiLanguage() {
 /** @deprecated — direct localStorage access; use useStoredUiLanguage instead */
 export function getStoredUiLanguage() {
   if (typeof window === "undefined") return DEFAULT_UI_LANGUAGE;
-  const stored = window.localStorage.getItem(UI_LANGUAGE_STORAGE_KEY);
-  return resolveUiLanguage(stored);
+  const resolved = readStoredUiLanguageFromStorage(window.localStorage);
+  const canonical = window.localStorage.getItem(UI_LANGUAGE_STORAGE_KEY);
+  if (canonical !== resolved) {
+    window.localStorage.setItem(UI_LANGUAGE_STORAGE_KEY, resolved);
+  }
+  return resolved;
 }

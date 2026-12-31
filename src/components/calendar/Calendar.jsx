@@ -134,7 +134,7 @@ function WeatherIcon({ variant = "default", isDay = true }) {
 }
 
 export default function Calendar() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const router = useRouter();
   const searchParams = useSearchParams();
   const [currentDate, setCurrentDate] = useState(new Date());

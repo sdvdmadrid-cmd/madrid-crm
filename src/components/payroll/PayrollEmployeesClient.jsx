@@ -142,6 +142,48 @@ function WorkerCredentialsModal({ open, credentials, employeeName, onDismiss, t 
   return dialog;
 }
 
+function WorkerLoginConfirmModal({ request, loading, onCancel, onConfirm, t }) {
+  if (!request) return null;
+  const kind = request.hasLogin ? "resetPassword" : "createLogin";
+  return (
+    <div
+      className={styles.modalOverlay}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="payroll-worker-login-confirm-title"
+      data-testid="payroll-worker-login-confirm-modal"
+    >
+      <div className={styles.modalPanel}>
+        <h3 className={styles.modalTitle} id="payroll-worker-login-confirm-title">
+          {t(`payroll.employees.${kind}Title`)}
+        </h3>
+        <p className={styles.modalMessage}>
+          {t(`payroll.employees.${kind}Message`, { name: request.employeeName })}
+        </p>
+        <div className={styles.modalActions}>
+          <button
+            type="button"
+            className={styles.modalBtnCancel}
+            onClick={onCancel}
+            disabled={loading}
+          >
+            {t("payroll.actions.cancel")}
+          </button>
+          <button
+            type="button"
+            className={styles.modalBtnConfirm}
+            onClick={onConfirm}
+            disabled={loading}
+            data-testid="payroll-worker-login-confirm"
+          >
+            {loading ? t("payroll.actions.working") : t(`payroll.actions.${kind}`)}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function DeleteEmployeeModal({
   open,
   mode = "confirm",
@@ -245,6 +287,9 @@ export default function PayrollEmployeesClient() {
   const [cleanupBusy, setCleanupBusy] = useState(false);
   const [workerCredentials, setWorkerCredentials] = useState(null);
   const [workerCredentialsName, setWorkerCredentialsName] = useState("");
+  const [loginRequest, setLoginRequest] = useState(null);
+  const [loginBusy, setLoginBusy] = useState(false);
+  const canManageLogins = Boolean(capabilities?.canManageSensitiveData);
   const [formInstanceKey, setFormInstanceKey] = useState(0);
 
   const resetCreateIdempotencyKey = useCallback(() => {
@@ -441,6 +486,32 @@ export default function PayrollEmployeesClient() {
 
   const employeeDisplayName = (employee) =>
     employee.fullName || `${employee.firstName || ""} ${employee.lastName || ""}`.trim();
+
+  const issueWorkerLogin = async () => {
+    if (!loginRequest || loginBusy) return;
+    setLoginBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const res = await apiFetch(`/api/payroll/employees/${loginRequest.employeeId}/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+      });
+      const payload = await res.json();
+      if (!res.ok || !payload.success) {
+        throw new Error(payload.error || t("payroll.employees.errors.loginFailed"));
+      }
+      setWorkerCredentialsName(loginRequest.employeeName);
+      setWorkerCredentials(payload.workerCredentials);
+      await loadEmployees();
+    } catch (err) {
+      setError(err.message || t("payroll.employees.errors.loginFailed"));
+    } finally {
+      setLoginRequest(null);
+      setLoginBusy(false);
+    }
+  };
 
   const requestDeleteEmployee = async (employee) => {
     if (!employee?.id || !canDeleteEmployee) return;
@@ -657,6 +728,24 @@ export default function PayrollEmployeesClient() {
                       >
                         {t("payroll.actions.edit")}
                       </button>
+                      {canManageLogins && employee.status === "active" ? (
+                        <button
+                          type="button"
+                          className={styles.btnGhost}
+                          onClick={() =>
+                            setLoginRequest({
+                              employeeId: employee.id,
+                              employeeName: employeeDisplayName(employee),
+                              hasLogin: Boolean(employee.userId),
+                            })
+                          }
+                          data-testid={`payroll-worker-login-${employee.id}`}
+                        >
+                          {employee.userId
+                            ? t("payroll.actions.resetPassword")
+                            : t("payroll.actions.createLogin")}
+                        </button>
+                      ) : null}
                       {canDeleteEmployee ? (
                         <button
                           type="button"
@@ -817,6 +906,14 @@ export default function PayrollEmployeesClient() {
         credentials={workerCredentials}
         employeeName={workerCredentialsName}
         onDismiss={() => setWorkerCredentials(null)}
+        t={t}
+      />
+
+      <WorkerLoginConfirmModal
+        request={loginRequest}
+        loading={loginBusy}
+        onCancel={() => setLoginRequest(null)}
+        onConfirm={issueWorkerLogin}
         t={t}
       />
 

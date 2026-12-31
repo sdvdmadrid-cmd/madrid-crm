@@ -317,6 +317,9 @@ export default function MapsEarthHubClient() {
           >
             {busy === "enhance" ? t("mapsHub.generating") : t("mapsHub.generatePreview")}
           </button>
+          <p className={styles.hint} style={{ marginTop: 8 }}>
+            {t("mapsHub.aiRequiresConnect")}
+          </p>
         </div>
 
         {error ? <p className={styles.error}>{error}</p> : null}

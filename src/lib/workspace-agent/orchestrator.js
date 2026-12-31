@@ -16,6 +16,9 @@ import { resolveAgentMessage } from "./slash-commands.js";
 import { generateHeroCopyPatches } from "./hero-copy.js";
 import { patchRequiresConfirmation, isHeroOnlyPatch } from "./patch-risk.js";
 import { normalizeAgentSummaries } from "./client-executor.js";
+import { detectAssistantLanguage } from "./assistant-language.js";
+import { explainCalculatorFromSnapshot } from "./calculator-explain.js";
+import { missingAssistantModelResult, resolveAssistantBrain } from "./resolve-brain.js";
 
 function safeSummaries(value) {
   return normalizeAgentSummaries(value);
@@ -139,10 +142,28 @@ export async function runWorkspaceAgentTurn({
   }
 
   const prompt = resolved.message || rawPrompt;
+  const spoken = detectAssistantLanguage(prompt, language);
   const pageId = context?.page?.id || "general";
   const intents = uniqueIntents(detectWorkspaceIntents(prompt), resolved.intentIds);
-  const onWebsite = pageId === "website_builder" && snapshot;
+  const onWebsite = pageId === "website_builder" && Boolean(snapshot?.form);
   const crm = context?.crm || null;
+
+  const calculatorAnswer = explainCalculatorFromSnapshot({
+    message: prompt,
+    snapshot,
+    language,
+  });
+  if (calculatorAnswer) {
+    return {
+      answer: calculatorAnswer,
+      actions: [],
+      summaries: [],
+      plan: null,
+      requiresConfirmation: false,
+      patches: null,
+      source: "calculator_explain",
+    };
+  }
 
   if (pageId === "maps_earth") {
     const mapsAssist = await runMapsVisualAssist({
@@ -178,9 +199,10 @@ export async function runWorkspaceAgentTurn({
       userId,
       message: prompt,
       history,
-      context,
+      context: { ...context, snapshot },
       language,
       confirmPlan,
+      snapshot,
     });
     if (ops.handled) {
       return {
@@ -243,6 +265,19 @@ export async function runWorkspaceAgentTurn({
       intents.includes("website.conversion_homepage")) &&
     agentMode
   ) {
+    const heroBrain = await resolveAssistantBrain({ tenantId });
+    if (!heroBrain.client) {
+      const missing = missingAssistantModelResult(spoken);
+      return {
+        answer: missing.answer,
+        actions: [],
+        summaries: [],
+        plan: null,
+        requiresConfirmation: false,
+        patches: null,
+        source: missing.source,
+      };
+    }
     try {
       const hero = await generateHeroCopyPatches({
         request,
@@ -361,23 +396,54 @@ export async function runWorkspaceAgentTurn({
       content: String(m.content).slice(0, 2000),
     }));
 
+  const brain = await resolveAssistantBrain({ tenantId });
+  if (!brain.client) {
+    const missing = missingAssistantModelResult(spoken);
+    return {
+      answer: missing.answer,
+      actions: [],
+      summaries: [],
+      plan: null,
+      requiresConfirmation: false,
+      patches: null,
+      source: missing.source,
+    };
+  }
+
   let raw = "";
   try {
-    const response = await runAiCompletion({
-      request,
-      tenantId,
-      userId,
-      feature: "workspace_agent",
-      modelTier: "mini",
-      messages: [
-        { role: "system", content: systemPrompt },
-        ...historyMessages,
-        { role: "user", content: prompt },
-      ],
-      maxTokens: onWebsite ? 700 : 500,
-      temperature: onWebsite ? 0.35 : 0.3,
-    });
-    raw = response.text || "";
+    if (brain.brain === "local" || brain.brain === "tenant") {
+      const completion = await brain.client.chat.completions.create(
+        {
+          model: brain.model,
+          messages: [
+            { role: "system", content: systemPrompt },
+            ...historyMessages,
+            { role: "user", content: prompt },
+          ],
+          temperature: onWebsite ? 0.35 : 0.3,
+          max_tokens: onWebsite ? 700 : 500,
+        },
+        { timeout: brain.brain === "local" ? 90000 : 28000 },
+      );
+      raw = String(completion?.choices?.[0]?.message?.content || "").trim();
+    } else {
+      const response = await runAiCompletion({
+        request,
+        tenantId,
+        userId,
+        feature: "workspace_agent",
+        modelTier: "mini",
+        messages: [
+          { role: "system", content: systemPrompt },
+          ...historyMessages,
+          { role: "user", content: prompt },
+        ],
+        maxTokens: onWebsite ? 700 : 500,
+        temperature: onWebsite ? 0.35 : 0.3,
+      });
+      raw = response.text || "";
+    }
   } catch (error) {
     return {
       error: error?.message || "AI request failed",

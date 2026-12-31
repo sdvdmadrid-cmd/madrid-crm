@@ -73,8 +73,17 @@ export function haversineDistanceMeters(lat1, lng1, lat2, lng2) {
   return 2 * EARTH_RADIUS_M * Math.asin(Math.min(1, Math.sqrt(a)));
 }
 
+const NO_LOCATION_REASONS = new Set(["denied", "unavailable", "timeout", "unsupported"]);
+
+/** Why a punch has no location. Anything else a client sends is dropped. */
+export function normalizeNoLocationReason(value) {
+  const reason = String(value || "").toLowerCase();
+  return NO_LOCATION_REASONS.has(reason) ? reason : "unknown";
+}
+
 /**
- * @returns {{ status: string, allowed: boolean, distanceMeters: number|null, error: string|null, warning: string|null }}
+ * Describes where a punch was made. It never decides whether the punch is accepted.
+ * @returns {{ status: string, distanceMeters: number|null, warning: string|null }}
  */
 export function evaluatePunchGeofence(settings = {}, gpsInput = null) {
   const fence = parseWorkGeofence(settings);
@@ -83,9 +92,7 @@ export function evaluatePunchGeofence(settings = {}, gpsInput = null) {
   if (!fence.configured) {
     return {
       status: fence.enabled ? GEOFENCE_STATUS.NOT_CONFIGURED : GEOFENCE_STATUS.DISABLED,
-      allowed: true,
       distanceMeters: null,
-      error: null,
       warning: null,
     };
   }
@@ -93,11 +100,8 @@ export function evaluatePunchGeofence(settings = {}, gpsInput = null) {
   if (!gps) {
     return {
       status: GEOFENCE_STATUS.MISSING_GPS,
-      allowed: true,
       distanceMeters: null,
-      error: null,
-      warning:
-        "Location permission was not granted. Punch saved without GPS verification.",
+      warning: "No location was recorded for this punch.",
     };
   }
 
@@ -111,18 +115,14 @@ export function evaluatePunchGeofence(settings = {}, gpsInput = null) {
   if (distanceMeters > fence.radiusMeters) {
     return {
       status: GEOFENCE_STATUS.OUTSIDE,
-      allowed: false,
       distanceMeters,
-      error: `Punch location is outside the work area (${Math.round(distanceMeters)} m from site, limit ${Math.round(fence.radiusMeters)} m).`,
-      warning: null,
+      warning: `Punch location is outside the work area (${Math.round(distanceMeters)} m from site, limit ${Math.round(fence.radiusMeters)} m).`,
     };
   }
 
   return {
     status: GEOFENCE_STATUS.OK,
-    allowed: true,
     distanceMeters,
-    error: null,
     warning: null,
   };
 }

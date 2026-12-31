@@ -2,6 +2,11 @@
   min-height: calc(100vh - 48px);
   display: flex;
   flex-direction: column;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  align-self: stretch;
+  box-sizing: border-box;
   background: var(--fb-bg-base, #ffffff);
   color: var(--fb-text, #111827);
 }
@@ -15,6 +20,10 @@
   justify-content: space-between;
   gap: 16px;
   flex-wrap: wrap;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
   padding: 14px clamp(16px, 2.5vw, 28px);
   border-bottom: 1px solid var(--fb-border, #e5e7eb);
   background: #ffffff;
@@ -39,8 +48,8 @@
   padding: 10px 16px;
   border-radius: 12px;
   border: 1px solid var(--fb-border-strong);
-  background: rgba(52, 62, 82, 0.92);
-  color: var(--fb-text-heading);
+  background: #1f2937;
+  color: #f8fafc;
   font-size: 14px;
   font-weight: 600;
   cursor: pointer;
@@ -71,10 +80,11 @@
 .main {
   flex: 1;
   width: 100%;
-  max-width: min(100%, 1760px);
-  margin: 0 auto;
+  max-width: 100%;
+  margin: 0;
   padding: clamp(16px, 2vw, 28px) clamp(16px, 2.5vw, 36px) 48px;
   box-sizing: border-box;
+  min-width: 0;
 }
 
 .grid {
@@ -82,6 +92,266 @@
   grid-template-columns: minmax(300px, 32%) minmax(0, 1fr);
   gap: clamp(20px, 2.5vw, 32px);
   align-items: start;
+}
+
+.simpleEstimate {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.simpleEstimate .card,
+.simpleEstimate .lineItemsSection,
+.simpleEstimate .totalsGrid,
+.simpleEstimate .totalBox,
+.simpleEstimate .btnSecondary,
+.simpleEstimate input,
+.simpleEstimate select,
+.simpleEstimate textarea {
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.simpleEstimate .btnSecondary {
+  width: 100%;
+}
+
+.catalogPickers {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 10px;
+  min-width: 0;
+  width: 100%;
+}
+
+.extraMaterialBox {
+  margin-top: 10px;
+  min-width: 0;
+  width: 100%;
+}
+
+.extraMaterialRow {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+}
+
+.extraMaterialRow .input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.extraMaterialRow .btnSecondary {
+  flex: 0 0 auto;
+  width: auto;
+  white-space: nowrap;
+}
+
+.catalogToolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: end;
+  margin-top: 10px;
+  width: 100%;
+}
+
+.simpleEstimate .select,
+.lineItemsSection .select,
+.catalogPickers .select,
+.catalogToolbar .select {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.lineDescBox {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  width: 100%;
+}
+
+.lineDescShell {
+  position: relative;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.lineDescArea {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 96px;
+  resize: vertical;
+  padding: 10px 12px 48px;
+  border-radius: 8px;
+  border: 1px solid var(--fb-border-strong);
+  background: var(--fb-input-surface);
+  color: var(--fb-input-text);
+  font-size: 14px;
+  line-height: 1.45;
+  box-sizing: border-box;
+}
+
+.lineDescArea:focus {
+  min-height: 180px;
+}
+
+.lineDescActions {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: flex-end;
+  pointer-events: none;
+}
+
+.lineDescActions .field,
+.lineDescActions .btnAi,
+.lineDescActions select {
+  pointer-events: auto;
+}
+
+.lineDescActions .field {
+  margin-top: 0;
+  margin-right: auto;
+  min-width: 120px;
+  max-width: 160px;
+}
+
+.lineDescActions .select {
+  width: auto;
+  min-width: 110px;
+  max-width: 160px;
+  padding: 6px 8px;
+  font-size: 12px;
+}
+
+.btnAi {
+  border-radius: 999px;
+  box-shadow: 0 1px 4px rgba(91, 33, 182, 0.18);
+}
+
+.lineItemList {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 12px;
+  width: 100%;
+}
+
+.lineItemBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  padding: 10px 0 12px;
+  border-top: 1px solid var(--fb-border, #e5e7eb);
+}
+
+.lineItemMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+}
+
+.lineItemFields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: end;
+  width: 100%;
+  min-width: 0;
+  margin-top: 8px;
+}
+
+.lineMetaField {
+  margin-top: 0;
+  flex: 1 1 120px;
+  min-width: 108px;
+  max-width: 180px;
+}
+
+.lineNameCell {
+  flex: 1 1 160px;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.lineNameShell {
+  position: relative;
+  flex: 1 1 100%;
+  width: 100%;
+  min-width: 0;
+}
+
+.lineNameShell .btnAi {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+}
+
+.lineNameArea {
+  flex: 1 1 100%;
+  width: 100%;
+  min-height: 64px;
+  resize: vertical;
+  line-height: 1.45;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding-bottom: 40px;
+}
+
+.lineNameArea:focus {
+  min-height: 96px;
+}
+
+.lineItemMeta .lineItemFieldQty,
+.lineItemMeta .lineItemFieldMoney,
+.lineItemFields .lineItemFieldQty,
+.lineItemFields .lineItemFieldMoney {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.lineItemMeta input[type="number"]::-webkit-outer-spin-button,
+.lineItemMeta input[type="number"]::-webkit-inner-spin-button,
+.lineItemFields input[type="number"]::-webkit-outer-spin-button,
+.lineItemFields input[type="number"]::-webkit-inner-spin-button {
+  appearance: none;
+  margin: 0;
+}
+
+.lineItemMeta input[type="number"],
+.lineItemFields input[type="number"] {
+  appearance: textfield;
+}
+
+.lineKindCell {
+  font-size: 12px;
+  font-weight: 700;
+  color: #334155;
+  text-transform: capitalize;
+  white-space: nowrap;
 }
 
 .sidebar {
@@ -118,6 +388,26 @@
 
 .cardCompact {
   padding: 14px 16px;
+}
+
+.clientCard {
+  display: flex;
+  flex-direction: column;
+}
+
+.clientSection {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--fb-border, #e5e7eb);
+}
+
+.clientSectionTitle {
+  margin: 0 0 8px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--fb-text-label, #d4deee);
 }
 
 .cardHead {
@@ -222,8 +512,8 @@
   padding: 10px 12px;
   border-radius: 10px;
   border: 1px solid var(--fb-border-strong);
-  background: rgba(38, 48, 66, 0.75);
-  color: var(--fb-text-heading);
+  background: #f8fafc;
+  color: #0f172a;
   font-size: 14px;
   font-weight: 600;
 }
@@ -237,24 +527,20 @@
   font-weight: 700;
   text-transform: capitalize;
   background: rgba(79, 140, 255, 0.16);
-  color: #bfdbfe;
+  color: #1d4ed8;
   border: 1px solid rgba(96, 165, 250, 0.35);
 }
 
 .contentSection {
   border-radius: 14px;
   border: 1px solid var(--fb-border-strong);
-  background: var(--fb-bg-elevated, #2a3347);
+  background: #ffffff;
   padding: 16px 18px;
 }
 
 .contentSectionPrimary {
-  border-color: rgba(96, 165, 250, 0.28);
-  background: linear-gradient(
-    160deg,
-    rgba(42, 51, 71, 0.98),
-    rgba(30, 36, 51, 0.95)
-  );
+  border-color: #d1d5db;
+  background: #ffffff;
 }
 
 .contentSectionHead {
@@ -307,12 +593,16 @@
   padding: 16px 18px;
   border-radius: 14px;
   border: 1px solid var(--fb-border-strong);
-  background: rgba(38, 48, 66, 0.55);
+  background: #f8fafc;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: visible;
 }
 
 .lineItemsTableWrap {
   overflow-x: auto;
   margin-top: 10px;
+  max-width: 100%;
 }
 
 .lineItemsTable {
@@ -338,13 +628,50 @@
 
 .lineItemField {
   width: 100%;
-  min-width: 160px;
+  min-width: 120px;
   padding: 9px 10px;
   border-radius: 8px;
   border: 1px solid var(--fb-border-strong);
   background: var(--fb-input-surface);
   color: var(--fb-input-text);
   font-size: 14px;
+}
+
+.lineItemDetails {
+  width: 100%;
+  min-width: 160px;
+  margin-top: 6px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--fb-border-strong);
+  background: var(--fb-input-surface);
+  color: var(--fb-input-text);
+  font-size: 12px;
+  resize: vertical;
+}
+
+.extraTradeBox {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--fb-border-strong);
+}
+
+.extraTradeRow {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+
+.extraTradeRow .field {
+  flex: 1 1 280px;
+}
+
+.extraTradeList {
+  margin: 10px 0 0;
+  padding-left: 18px;
+  color: var(--fb-text-helper);
+  font-size: 12px;
 }
 
 .lineItemFieldQty {
@@ -368,8 +695,9 @@
 .lineItemTotalCell {
   white-space: nowrap;
   font-weight: 700;
-  color: #6ee7b7;
-  min-width: 88px;
+  color: #047857;
+  min-width: 0;
+  flex: 0 1 auto;
 }
 
 .lineItemRemoveBtn {
@@ -433,14 +761,14 @@
 .alertInfo {
   border: 1px solid rgba(96, 165, 250, 0.35);
   background: rgba(79, 140, 255, 0.12);
-  color: #bfdbfe;
+  color: #1e3a8a;
 }
 
 .errorText {
   margin-top: 4px;
   font-size: 12px;
   font-weight: 600;
-  color: #fda4af;
+  color: #be123c;
 }
 
 .pricingGrid {
@@ -451,7 +779,7 @@
 
 .totalsGrid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
   gap: 8px;
   margin-top: 12px;
 }
@@ -459,8 +787,8 @@
 .totalBox {
   padding: 10px 12px;
   border-radius: 10px;
-  background: rgba(38, 48, 66, 0.85);
-  border: 1px solid var(--fb-border);
+  background: #f8fafc;
+  border: 1px solid #d1d5db;
 }
 
 .totalLabel {
@@ -468,7 +796,7 @@
   font-weight: 800;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--fb-text-helper);
+  color: #374151;
 }
 
 .totalValue {
@@ -479,7 +807,22 @@
 }
 
 .totalValueAccent {
-  color: #6ee7b7;
+  color: #047857;
+}
+
+.markupPctInput {
+  display: block;
+  width: 100%;
+  max-width: 5.5rem;
+  margin-top: 6px;
+  padding: 4px 8px;
+  border: 1px solid #d1d5db;
+  border-radius: 8px;
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--fb-text-heading, #111827);
+  background: #fff;
+  box-sizing: border-box;
 }
 
 .channels {
@@ -500,10 +843,10 @@
 
 .btnAi {
   padding: 7px 12px;
-  border-radius: 10px;
+  border-radius: 999px;
   border: 1px solid rgba(167, 139, 250, 0.4);
-  background: rgba(167, 139, 250, 0.14);
-  color: #ddd6fe;
+  background: #f3e8ff;
+  color: #5b21b6;
   font-size: 12px;
   font-weight: 700;
   cursor: pointer;
@@ -515,13 +858,15 @@
   cursor: not-allowed;
 }
 
-.billingNote {
+.billingNote,
+.helperNote {
   margin-top: 6px;
   padding: 8px 10px;
   border-radius: 8px;
-  background: rgba(38, 48, 66, 0.6);
-  font-size: 12px;
-  color: var(--fb-text-helper);
+  background: #f1f5f9;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #1f2937;
 }
 
 .billingSubhead {
@@ -529,6 +874,11 @@
 }
 
 @media (min-width: 1440px) {
+  .header,
+  .main {
+    padding-right: 48px;
+  }
+
   .grid {
     grid-template-columns: minmax(320px, 30%) minmax(0, 1fr);
     gap: 36px;
@@ -536,16 +886,46 @@
 }
 
 @media (min-width: 1920px) {
-  .main {
-    max-width: 1880px;
-  }
-
   .grid {
     grid-template-columns: minmax(360px, 32%) minmax(0, 1fr);
   }
 }
 
+@media (max-width: 1400px) {
+  .catalogToolbar,
+  .catalogPickers {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .lineItemsTable {
+    min-width: 0;
+  }
+
+  .lineItemMeta {
+    display: flex;
+    flex-wrap: wrap;
+  }
+}
+
 @media (max-width: 1024px) {
+  .catalogToolbar,
+  .catalogPickers {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .lineItemsTable {
+    min-width: 0;
+  }
+
+  .lineItemMeta {
+    display: flex;
+    flex-wrap: wrap;
+  }
+
+  .lineMetaField {
+    max-width: none;
+  }
+
   .grid {
     grid-template-columns: 1fr;
   }
@@ -554,15 +934,20 @@
     position: static;
     max-height: none;
     overflow: visible;
-    order: 2;
+    order: 1;
   }
 
   .mainContent {
-    order: 1;
+    order: 2;
   }
 }
 
 @media (max-width: 640px) {
+  .cardHead {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
   .main {
     padding: 16px;
   }
@@ -598,10 +983,66 @@
 }
 
 .hintText {
-  font-size: 12px;
-  color: var(--fb-text-muted, #64748b);
+  font-size: 13px;
+  color: #1f2937;
   margin: 0 0 10px;
   line-height: 1.45;
+}
+
+.tradeWizardCard {
+  background: #ffffff;
+}
+
+.tradeWizardActions {
+  margin-top: 12px;
+  gap: 8px;
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.tradeTotals {
+  margin-top: 14px;
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 12px;
+  background: #f8fafc;
+  border: 1px solid #e5e7eb;
+}
+
+.tradeTotals div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  color: #111827;
+  font-size: 14px;
+}
+
+.tradeGrandTotal {
+  padding-top: 8px;
+  border-top: 1px solid #d1d5db;
+  font-size: 16px;
+}
+
+.tradeGrandTotal strong {
+  color: #047857;
+  font-size: 1.15rem;
+}
+
+.tradeResultTable {
+  margin-top: 12px;
+  width: 100%;
+  font-size: 14px;
+  color: #111827;
+  border-collapse: collapse;
+}
+
+.tradeResultTable th,
+.tradeResultTable td {
+  text-align: left;
+  padding: 8px 6px;
+  border-bottom: 1px solid #e5e7eb;
+  vertical-align: top;
 }
 
 .visualActions {

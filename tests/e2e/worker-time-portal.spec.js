@@ -1,15 +1,21 @@
 /**
  * Employee worker: email/password login → time clock only.
+ * Creates accounts, so it only runs against a local database.
  * Run: npx playwright test tests/e2e/worker-time-portal.spec.js
  */
 const { test, expect } = require("@playwright/test");
 const { devLogin, ensureLegalAccepted } = require("./helpers/auth");
+const { assertLocalDatabase } = require("./helpers/local-database");
 
 const ORIGIN = "http://localhost:3000";
 const ORIGIN_HEADERS = { Origin: ORIGIN };
 
 test.describe("Worker time portal", () => {
   test.setTimeout(120_000);
+
+  test.beforeAll(async () => {
+    await assertLocalDatabase(ORIGIN);
+  });
 
   test("worker login sees clock-only portal and can punch", async ({ page, browser }) => {
     await devLogin(page, { profile: "admin", redirect: "/payroll/employees" });

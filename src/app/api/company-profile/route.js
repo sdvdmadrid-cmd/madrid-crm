@@ -9,7 +9,9 @@ import {
   resolveDocumentWebsiteUrl,
 } from "@/lib/company-public-website-url";
 import { enforceSameOriginForMutation } from "@/lib/request-security";
+import { revalidateTenantPublicWebsite } from "@/lib/revalidate-tenant-website";
 import {
+  canRead,
   canWrite,
   forbiddenResponse,
   getAuthenticatedTenantContext,
@@ -248,11 +250,12 @@ function resolveServiceCatalogPreferencesPatch(body, base = {}) {
 
 export async function GET(request) {
   try {
-    const { tenantDbId, authenticated } =
+    const { tenantDbId, role, authenticated } =
       await getAuthenticatedTenantContext(request);
     if (!authenticated) {
       return unauthenticatedResponse();
     }
+    if (!canRead(role)) return forbiddenResponse();
 
     const [data, publishedSiteUrl] = await Promise.all([
       getCompanyProfileByTenant({ tenantId: tenantDbId }),
@@ -321,6 +324,7 @@ export async function PATCH(request) {
     });
 
     const publishedSiteUrl = await getTenantPublishedWebsiteUrl(tenantDbId);
+    await revalidateTenantPublicWebsite(tenantDbId);
 
     return new Response(
       JSON.stringify({

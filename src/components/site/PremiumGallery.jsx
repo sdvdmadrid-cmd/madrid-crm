@@ -11,6 +11,7 @@ import {
   normalizeGalleryPhotos,
   resolvePublicGalleryPhotos,
 } from "@/lib/website-gallery";
+import { alignPublicGalleryCaption } from "@/lib/public-site-locale-align";
 
 
 
@@ -372,16 +373,21 @@ export default function PremiumGallery({
   builderEditable = false,
   onUploadClick = null,
   uploadLabel = "Upload project photos",
+  locale = "en",
+  industryLabel = "",
 }) {
   const [lightboxIndex, setLightboxIndex] = useState(null);
   const [failedKeys, setFailedKeys] = useState(() => new Set());
 
   const list = useMemo(() => {
-    if (builderEditable) {
-      return normalizeGalleryPhotos(photos).filter((p) => isValidGallerySrc(p?.src || p?.thumbnail));
-    }
-    return resolvePublicGalleryPhotos(photos, portfolio);
-  }, [photos, portfolio, builderEditable]);
+    const source = builderEditable
+      ? normalizeGalleryPhotos(photos).filter((p) => isValidGallerySrc(p?.src || p?.thumbnail))
+      : resolvePublicGalleryPhotos(photos, portfolio);
+    return source.map((photo) => ({
+      ...photo,
+      alt: alignPublicGalleryCaption(photo?.alt, locale, industryLabel) || photo?.alt,
+    }));
+  }, [photos, portfolio, builderEditable, locale, industryLabel]);
 
   const markFailed = useCallback((key) => {
     setFailedKeys((prev) => {

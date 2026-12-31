@@ -10,12 +10,12 @@ import {
   buildInvoicePartyHtmlBlock,
   enrichInvoiceWithPartyInfo,
 } from "@/lib/invoice-party";
-import { computeInvoicePaymentState } from "@/lib/invoice-payments";
 import {
-  createStripeCheckoutSessionForAccess,
-  getStripeServerClient,
-  requireInvoicePaymentAccess,
-} from "@/lib/stripe-payments";
+  computeInvoicePaymentState,
+  PAYMENT_INVOICE_STATUSES,
+} from "@/lib/invoice-payments";
+import { resolveInvoicePayLink } from "@/lib/invoice-public-payment";
+import { requireInvoicePaymentAccess } from "@/lib/stripe-payments";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { logSupabaseError } from "@/lib/supabase-db";
 import { enforceSameOriginForMutation } from "@/lib/request-security";
@@ -28,26 +28,8 @@ import {
 } from "@/lib/tenant";
 
 const INVOICES = "invoices";
-const CHECKOUT_LINK_TIMEOUT_MS = 8_000;
 
 export const runtime = "nodejs";
-
-async function createCheckoutLinkWithTimeout(work, timeoutMs = CHECKOUT_LINK_TIMEOUT_MS) {
-  let timer;
-  try {
-    return await Promise.race([
-      work(),
-      new Promise((_, reject) => {
-        timer = setTimeout(
-          () => reject(new Error(`Checkout link timed out after ${timeoutMs}ms`)),
-          timeoutMs,
-        );
-      }),
-    ]);
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
-}
 
 function buildInvoiceEmailTemplate({
   companyName,
@@ -175,29 +157,13 @@ export async function POST(request, { params }) {
       tenantId: tenantDbId,
     });
 
-    const stripe = getStripeServerClient();
+    // Checkout starts when the client presses Pay, so sending needs no Stripe call.
     let checkoutUrl = "";
-    let checkoutSessionId = "";
-
     try {
-      const checkoutResult = stripe
-        ? await createCheckoutLinkWithTimeout(() =>
-            createStripeCheckoutSessionForAccess({
-              request,
-              access,
-              amount: invoice.balance_due || invoice.amount,
-              source: "invoice_email",
-            }),
-          )
-        : { checkoutUrl: "", sessionId: "" };
-      if (checkoutResult.response) {
-        throw new Error("Unable to create checkout session");
-      }
-      checkoutUrl = checkoutResult.checkoutUrl;
-      checkoutSessionId = checkoutResult.sessionId;
-    } catch (checkoutError) {
-      // Email send must not hang on slow/unreachable Stripe; instructions still go out.
-      console.error("Failed to create invoice checkout URL", checkoutError);
+      checkoutUrl = (await resolveInvoicePayLink({ request, invoice })).url;
+    } catch (linkError) {
+      // The email still goes out with the other payment instructions.
+      console.error("Failed to create invoice payment link", linkError);
     }
 
     const paymentState = computeInvoicePaymentState({
@@ -234,7 +200,7 @@ export async function POST(request, { params }) {
       clientName: invoice.client_name || "Client",
       invoiceNumber: invoice.invoice_number || "Invoice",
       invoiceTitle: invoice.invoice_title || "Service invoice",
-      amount: paymentState.balanceDue || invoice.amount || 0,
+      amount: paymentState.balanceDue,
       dueDate: invoice.due_date || "",
       checkoutUrl,
       partyHtml: buildInvoicePartyHtmlBlock(enrichedInvoice),
@@ -267,14 +233,14 @@ export async function POST(request, { params }) {
     if (checkoutUrl) {
       updatePayload.last_checkout_url = checkoutUrl;
     }
-    if (checkoutSessionId) {
-      updatePayload.last_checkout_session_id = checkoutSessionId;
-    }
 
     if (sendResult.success) {
       updatePayload.invoice_email_sent_at = nowIso;
       updatePayload.invoice_email_sent_to = recipientEmail;
-      if (!["Paid", "Partial", "Cancelled"].includes(invoice.status || "")) {
+      if (
+        invoice.status !== "Cancelled" &&
+        !PAYMENT_INVOICE_STATUSES.has(invoice.status)
+      ) {
         updatePayload.status = "Sent";
       }
     }

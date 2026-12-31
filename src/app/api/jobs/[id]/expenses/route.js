@@ -6,6 +6,7 @@ import {
 } from "@/lib/job-expense-service.js";
 import { applyMutationCsrfGuard } from "@/lib/mutation-guard";
 import {
+  canRead,
   canWrite,
   forbiddenResponse,
   getAuthenticatedTenantContext,
@@ -22,6 +23,7 @@ export async function GET(request, { params }) {
     if (subscriptionBlocked) return subscriptionBlocked;
     const { authenticated, tenantDbId  } = context;
         if (!authenticated) return unauthenticatedResponse();
+    if (!canRead(context.role)) return forbiddenResponse();
 
     const { id: jobId } = await params;
     const expenses = await listJobExpenses(tenantDbId, jobId);

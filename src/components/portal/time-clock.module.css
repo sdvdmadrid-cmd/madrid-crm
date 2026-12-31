@@ -1,0 +1,131 @@
+/* Read outdoors on a phone: solid colors and large text, no transparency. */
+.clock {
+  margin: 16px 0 20px;
+  padding: 20px;
+  border: 2px solid #0f172a;
+  border-radius: 16px;
+  background: #ffffff;
+  color: #0f172a;
+}
+
+.clockOn {
+  border-color: #14532d;
+  background: #14532d;
+  color: #ffffff;
+}
+
+.state {
+  margin: 0;
+  font-size: 1.6rem;
+  font-weight: 800;
+  line-height: 1.2;
+  color: inherit;
+}
+
+.since {
+  margin: 8px 0 0;
+  font-size: 1.35rem;
+  font-weight: 700;
+}
+
+.elapsed,
+.week,
+.location {
+  margin: 6px 0 0;
+  font-size: 1.05rem;
+  line-height: 1.4;
+}
+
+.week {
+  margin-top: 16px;
+  font-weight: 600;
+}
+
+.punch {
+  display: block;
+  width: 100%;
+  min-height: 84px;
+  margin-top: 20px;
+  border: 3px solid transparent;
+  border-radius: 14px;
+  background: #14532d;
+  color: #ffffff;
+  font-size: 1.6rem;
+  font-weight: 800;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.clockOn .punch {
+  background: #ffffff;
+  color: #0f172a;
+}
+
+.punch:disabled {
+  cursor: wait;
+  opacity: 0.8;
+}
+
+.punch:focus-visible {
+  outline: 4px solid #2563eb;
+  outline-offset: 3px;
+}
+
+.location {
+  margin-top: 12px;
+}
+
+.review,
+.saved,
+.failed {
+  margin: 16px 0 0;
+  padding: 14px 16px;
+  border: 2px solid;
+  border-radius: 12px;
+  font-size: 1.1rem;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.review {
+  border-color: #92400e;
+  background: #fef3c7;
+  color: #451a03;
+}
+
+.saved {
+  border-color: #14532d;
+  background: #dcfce7;
+  color: #052e16;
+}
+
+.failed {
+  border-color: #991b1b;
+  background: #fee2e2;
+  color: #450a0a;
+}
+
+.hours {
+  width: 100%;
+  border-collapse: collapse;
+  color: #0f172a;
+  font-size: 1rem;
+}
+
+.hours th,
+.hours td {
+  padding: 12px 8px 12px 0;
+  border-bottom: 1px solid #94a3b8;
+  text-align: left;
+  vertical-align: top;
+}
+
+.hours th:last-child,
+.hours td:last-child:not([colspan]) {
+  padding-right: 0;
+  text-align: right;
+}
+
+.hours td:last-child {
+  font-weight: 700;
+}

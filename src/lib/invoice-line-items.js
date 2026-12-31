@@ -39,6 +39,11 @@ export function computeInvoiceLineItemTotal(item = {}) {
   const qty = toPositiveNumber(qtyRaw, 1);
   const safeQty = qty > 0 ? qty : 1;
 
+  const storedLine = toOptionalNumber(item.price ?? item.amount);
+  if (Number.isFinite(storedLine)) {
+    return Number(storedLine.toFixed(2));
+  }
+
   const unit = toOptionalNumber(item.unitPrice);
   if (Number.isFinite(unit) && unit >= 0) {
     return Number((safeQty * unit).toFixed(2));
@@ -61,15 +66,24 @@ export function normalizeInvoiceLineItem(raw = {}, index = 0) {
   const safeQty = quantity > 0 ? quantity : 1;
 
   let unitPrice = toOptionalNumber(raw.unitPrice);
+  const explicitLine = toOptionalNumber(raw.price ?? raw.amount);
   if (!Number.isFinite(unitPrice) || unitPrice < 0) {
-    const legacyLine = toPositiveNumber(raw.amount ?? raw.price, NaN);
     unitPrice =
-      Number.isFinite(legacyLine) && legacyLine >= 0 && safeQty > 0
-        ? legacyLine / safeQty
+      Number.isFinite(explicitLine) && explicitLine >= 0 && safeQty > 0
+        ? explicitLine / safeQty
         : 0;
   }
 
-  const lineTotal = Number((safeQty * unitPrice).toFixed(2));
+  const fromUnit = Number((safeQty * unitPrice).toFixed(2));
+  const lineTotal =
+    Number.isFinite(explicitLine) &&
+    explicitLine >= 0 &&
+    Math.abs(explicitLine - fromUnit) > 0.009
+      ? Number(explicitLine.toFixed(2))
+      : fromUnit;
+  if (safeQty > 0 && Math.abs(lineTotal - fromUnit) > 0.009) {
+    unitPrice = lineTotal / safeQty;
+  }
   const id = String(raw.id || `line-${index + 1}`).trim() || `line-${index + 1}`;
 
   if (!description && lineTotal <= 0) {
@@ -83,7 +97,10 @@ export function normalizeInvoiceLineItem(raw = {}, index = 0) {
     details,
     quantity: safeQty,
     qty: safeQty,
-    unitPrice: Number(unitPrice.toFixed(2)),
+    unitPrice:
+      Math.abs(lineTotal - fromUnit) > 0.009
+        ? unitPrice
+        : Number(unitPrice.toFixed(2)),
     amount: lineTotal ? String(lineTotal) : "",
     price: lineTotal,
   };
