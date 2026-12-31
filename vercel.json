@@ -15,11 +15,11 @@
     },
     {
       "path": "/api/payments/webhooks/stripe/recover",
-      "schedule": "*/5 * * * *"
+      "schedule": "0 5 * * *"
     },
     {
       "path": "/api/payroll/shift-review/process",
-      "schedule": "20 * * * *"
+      "schedule": "20 7 * * *"
     }
   ],
   "functions": {
